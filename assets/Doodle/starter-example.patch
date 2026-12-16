@@ -1,0 +1,81 @@
+--- a/gnome/extension.js
++++ b/gnome/extension.js
+@@ -1,3 +1,4 @@
++import {Doodle} from './doodle/companion.js';
+ import Clutter from 'gi://Clutter';
+ import Gio from 'gi://Gio';
+ import GLib from 'gi://GLib';
+@@ -66,6 +67,8 @@
+                 this._call('recall');
+         });
+         Main.panel.addToStatusArea(this.uuid, this._button);
++        this._pet = new Doodle(this, menu);
++        this._hadMark = false;
+     }
+ 
+     _setMode(mode) {
+@@ -178,6 +181,8 @@
+     }
+ 
+     _clearView(status) {
++        this._hadMark = false;
++        this._pet?.setMood(this._mode === 'off' ? 'sleep' : 'think');
+         this._face.text = '(-‿-)';
+         this._status.text = status;
+         this._now.text = 'Now   —';
+@@ -192,6 +197,10 @@
+             this._clearView('Paused · nothing stored');
+             return;
+         }
++        this._pet?.setMood(view.current?.app === 'VS Code' ? 'focus' : 'curious');
++        if (view.mark && !this._hadMark)
++            this._pet?.play('celebrate');
++        this._hadMark = Boolean(view.mark);
+         this._face.text = view.mark ? '(•ᴗ•)★' : '(•ᴗ•)';
+         this._status.text = view.mode === 'titles' ? 'Remembering apps and titles' : 'Remembering app names only';
+         this._now.text = 'Now   ' + describe(view.current);
+@@ -202,6 +211,8 @@
+     }
+ 
+     disable() {
++        this._pet?.destroy();
++        this._pet = null;
+         this._live = false;
+         this._stopWatching();
+         if (this._mode !== 'off')
+--- a/install.sh
++++ b/install.sh
+@@ -30,6 +30,9 @@
+ mkdir -p "$app/companion" "$addon" "$unit"
+ install -m 600 companion/*.py "$app/companion/"
+ install -m 600 gnome/extension.js gnome/metadata.json "$addon/"
++mkdir -p "$addon/doodle/strips"
++install -m 600 gnome/doodle/companion.js "$addon/doodle/"
++install -m 600 gnome/doodle/strips/*.png "$addon/doodle/strips/"
+ install -m 600 where-was-i.service "$unit/"
+ systemctl --user daemon-reload
+ systemctl --user enable --now where-was-i.service
+--- a/uninstall.sh
++++ b/uninstall.sh
+@@ -17,6 +17,11 @@
+ gnome-extensions disable "$uuid" || true
+ systemctl --user disable --now where-was-i.service
+ rm -f -- "$unit" "$addon/extension.js" "$addon/metadata.json"
++for pose in focus curious welcome sleep think pout celebrate walk; do
++    rm -f -- "$addon/doodle/strips/$pose.png"
++done
++rm -f -- "$addon/doodle/companion.js"
++rmdir "$addon/doodle/strips" "$addon/doodle" 2>/dev/null || true
+ for name in __init__.py core.py service.py demo.py; do
+     rm -f -- "$app/companion/$name"
+ done
+--- a/tests/adapter.mjs
++++ b/tests/adapter.mjs
+@@ -48,6 +48,7 @@
+     queue.forEach(f => f());
+ };
+ const context = {
++    Doodle: class { setMood() {} play() {} destroy() {} },
+     Extension: class {}, GLib, global: {display}, Main: {panel: {addToStatusArea() {}}},
+     Gio: {DBus: {session: {call(...args) { events.push(args[4].data); }}},
+         DBusCallFlags: {NO_AUTO_START: 1}},

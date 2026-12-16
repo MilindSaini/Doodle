@@ -1,0 +1,9 @@
+{
+    "uuid": "where-was-i@companion.local",
+    "name": "Where Was I?",
+    "description": "An opt-in panel companion for recalling your last app or marked work. Optional title mode may expose private information. Session memory only.",
+    "shell-version": ["46"],
+    "session-modes": ["user"],
+    "settings-schema": "org.gnome.shell.extensions.where-was-i",
+    "version": 3
+}

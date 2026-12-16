@@ -1,0 +1,12 @@
+.doodle-bubble {
+    background-color: #fffdf6;
+    color: #30243f;
+    border-radius: 16px;
+    padding: 11px 15px;
+    box-shadow: 0 3px 10px rgba(23, 36, 63, 0.27);
+    font-weight: 500;
+    text-align: left;
+}
+.doodle-pointer { color: #fffdf6; font-size: 15px; }
+.doodle-bubble.dark { background-color: #302c45; color: #fffdf6; }
+.doodle-pointer.dark { color: #302c45; }

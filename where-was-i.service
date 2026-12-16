@@ -1,0 +1,24 @@
+[Unit]
+Description=Where Was I? user-session recall service
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=local.wherewasi.Companion
+WorkingDirectory=%h/.local/share/where-was-i-starter
+ExecStart=/usr/bin/python3 -Bs -m companion.service
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+Restart=on-failure
+# An external TERM is normally considered clean. Explicit systemd stops still win.
+RestartForceExitStatus=SIGTERM
+RestartSec=2s
+TimeoutStartSec=10s
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=graphical-session.target

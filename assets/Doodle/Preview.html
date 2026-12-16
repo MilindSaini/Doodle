@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Doodle • Playroom</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:16px system-ui;color:#30243f;background:#f9f6ed;margin:0;text-align:center}main{max-width:800px;padding:3vh 16px;margin:auto}h1{font:bold 36px Georgia;letter-spacing:-1px;margin:0 0 12px}section{background:radial-gradient(#d4ceef 1px,transparent 1px) center/18px 18px,#f0eeff;border-radius:28px;overflow:hidden;position:relative}img{height:min(55vh,108vw);max-height:490px;max-width:100%;display:block;margin:auto}button{background:white;border:1px solid #dad2eb;color:inherit;font:600 15px system-ui;border-radius:16px;padding:13px 4px;cursor:pointer}button[aria-pressed=true]{background:#30243f;color:white}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px auto}button:hover{border-color:#30243f}#toggle{position:absolute;right:12px;top:12px;padding:8px 12px}p{font-size:14px}
+</style><main><h1>Doodle’s playroom</h1><section><img id="pet" alt="Doodle"><button id="toggle">Pause</button></section><nav></nav><p>Try each pose with the arrow keys. Press Space to pause or resume.</p></main>
+<script>
+const poses=['focus','curious','welcome','sleep','think','pout','celebrate','walk'];
+const labels=['Coding','Side-eye','Hello','Sleep','Think','Pout','Celebrate','Walk'];
+const pet=document.querySelector('img'),nav=document.querySelector('nav'),toggle=document.querySelector('#toggle');
+let current=2,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function update(){pet.src=(playing?'animated/':'artwork/')+poses[current]+'.svg';pet.alt='Doodle • '+labels[current];toggle.textContent=playing?'Pause':'Play';[...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===current))}
+labels.forEach((l,i)=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{current=i;update()};nav.append(b)});
+toggle.onclick=()=>{playing=!playing;update()};
+document.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){current=(8+current+(e.key==='ArrowRight'?1:-1))%8;update()}if(e.code==='Space'){e.preventDefault();toggle.click()}};
+update()
+</script></html>

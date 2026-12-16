@@ -1,0 +1,12 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.where-was-i" path="/org/gnome/shell/extensions/where-was-i/">
+    <key name="visible" type="b"><default>true</default></key>
+    <key name="size" type="i"><range min="0" max="2"/><default>1</default></key>
+    <key name="animate" type="b"><default>true</default></key>
+    <key name="wander" type="b"><default>false</default></key>
+    <key name="walk-interval" type="i"><range min="20" max="3600"/><default>120</default></key>
+    <key name="bubbles" type="b"><default>true</default></key>
+    <key name="hide-fullscreen" type="b"><default>true</default></key>
+    <key name="position" type="(idd)"><default>(-1, -1.0, -1.0)</default></key>
+  </schema>
+</schemalist>
