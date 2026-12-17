@@ -6,6 +6,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Player, POSES, PRIORITY} from './player.js';
 import {bound, excursion, fractions, geometry, monitorAt, restore, walk} from './movement.js';
 import {Sprites} from './sprites.js';
+import {Conversation} from './conversation.js';
 import {Bubble} from './bubble.js';
 import {Interaction} from './interaction.js';
 
@@ -18,6 +19,8 @@ export class Character {
         this.settings = extension.getSettings();
         this.directory = extension.dir.get_child('character').get_child('assets');
         this.menu = menu;
+        this.owner = extension;
+        this.compact = Boolean(extension._phase);
         this.requestRecall = requestRecall;
         this.player = new Player();
         this.links = [];
@@ -35,13 +38,15 @@ export class Character {
             affectsStruts: false, trackFullscreen: false});
         this.sprites = new Sprites(this.stage, this.directory, () => this._failed());
         this.input = new Interaction(this.stage, this);
-        this.bubble = new Bubble();
-        this._buildMenu();
+        this.bubble = new Bubble(this, (key, target) => this.conversation.action(key, target));
+        this.conversation = new Conversation(this.owner, this, this.bubble);
+        if (!this.compact)
+            this._buildMenu();
         const watch = (obj, signal) => {
             this.links.push([obj, obj.connect(signal, () => this.sync())]);
         };
         watch(this.settings, 'changed');
-        watch(this.theme, 'notify::scale-factor');
+        watch(this.theme, 'changed');
         watch(this.motion, 'notify::enable-animations');
         watch(this.motion, 'notify::color-scheme');
         watch(Main.layoutManager, 'monitors-changed');
@@ -82,22 +87,38 @@ export class Character {
 
     controls() {
         // Use the real panel menu with its existing Mark, Unmark and Pause actions.
-        this.bubble.dismiss();
+        this.conversation.clear(true);
         this.menu.open();
     }
 
     recall() {
-        if (this.active && this.settings.get_boolean('bubbles'))
-            this.requestRecall();
-        else
+        if (!this.active || !this.settings.get_boolean('bubbles'))
             this.controls();
+        else if (this.compact)
+            this.say();
+        else
+            this.requestRecall();
     }
 
     say(text) {
         if (!this.active || this.held || !this.settings.get_boolean('bubbles'))
             return;
-        this.bubble.say(text, this.area, this.point, this.box, this.scale,
-            this.motion.color_scheme === St.SystemColorScheme.PREFER_DARK);
+        if (this.menu.isOpen)
+            this.menu.close();
+        if (this.path) {
+            this.home = this.point;
+            this.path = this.player.shot = null;
+        }
+        this._deferWalk();
+        this.conversation.open(this.compact ? null : text);
+    }
+
+    endReaction() {
+        if (this.player.shot?.priority === PRIORITY.reaction)
+            this.player.shot = null;
+        this.player.thinking = false;
+        if (this.active && !this.held)
+            this._draw();
     }
 
     show() {
@@ -139,13 +160,13 @@ export class Character {
         this.active = false;
         this._stop();
         this.input.cancel();
-        this.bubble.dismiss();
         this.path = null;
         this.scale = this.theme.scale_factor;
         const layout = Main.layoutManager;
-        for (const [key, item] of this.switches)
+        for (const [key, item] of this.switches ?? [])
             item.setToggleState(this.settings.get_boolean(key));
-        this.sizeItem.label.text = 'Size · ' + SIZE_NAMES[this.settings.get_int('size')] + '  ›';
+        if (this.sizeItem)
+            this.sizeItem.label.text = 'Size · ' + SIZE_NAMES[this.settings.get_int('size')] + '  ›';
         const allowed = !this.failed && !this.suspended && this.settings.get_boolean('visible') &&
             !Main.sessionMode.isLocked && !Main.overview.visible &&
             layout.primaryMonitor && layout.primaryIndex >= 0;
@@ -157,9 +178,15 @@ export class Character {
         }
         this.animated = this.active && !this.fullscreen &&
             this.motion.enable_animations && this.settings.get_boolean('animate');
-        this.switches.get('wander').setSensitive(this.animated);
-        for (const item of this.previews)
+        this.switches?.get('wander').setSensitive(this.animated);
+        for (const item of this.previews ?? [])
             item.setSensitive(this.active);
+        if (!this.active || !this.settings.get_boolean('bubbles'))
+            this.conversation.clear(true);
+        else if (this.conversation.page && this.bubble.card)
+            this.bubble.show(this.bubble.card, true);
+        else if (this.bubble.visible)
+            this.bubble.dismiss();
         if (!this.active) {
             this.stage.hide();
             this.player.reset();
@@ -185,7 +212,7 @@ export class Character {
     }
 
     reset(name = 'sleep') {
-        this.bubble.dismiss();
+        this.conversation.clear();
         this.player.reset();
         this.player.setMood(name, now());
         this._deferWalk();
@@ -195,6 +222,8 @@ export class Character {
     thinking(value) {
         if (value === this.player.thinking)
             return;
+        if (value && this.conversation.page === 'pending')
+            this.player.shot = null;
         this.player.thinking = value;
         if (value && this.path)
             this.player.shot = null;
@@ -205,7 +234,7 @@ export class Character {
         if (!this.active || this.held)
             return;
         if (manual)
-            this.bubble.dismiss();
+            this.conversation.clear(true);
         const priority = manual ? PRIORITY.manual :
             name === 'celebrate' ? PRIORITY.mark : PRIORITY.reaction;
         if (name === 'walk' && this.animated) {
@@ -217,7 +246,7 @@ export class Character {
     }
 
     walkTo(x, y, roundTrip = false, manual = false) {
-        if (!this.animated || this.held || !this.active)
+        if (!this.animated || this.held || !this.active || this.bubble.visible)
             return;
         const to = bound(this.box, x, y);
         if (this.player.play('walk', now(), manual ? PRIORITY.manual : PRIORITY.walk)) {
@@ -231,8 +260,14 @@ export class Character {
 
     hold() {
         this.held = true;
+        // Freeze a walk at the clicked point instead of snapping home under the pointer.
+        if (this.path) {
+            this.home = this.point;
+            this.path = null;
+            this.player.shot = null;
+        }
         this._stop();
-        this.bubble.dismiss();
+        this.conversation.clear(true);
         this.player.pause(now());
     }
 
@@ -286,7 +321,7 @@ export class Character {
             this._move(this.home);
         }
         if (this.animated && time >= this.nextWalk && this.settings.get_boolean('wander') &&
-            !this.player.shot && !this.player.thinking && !this.bubble.timer &&
+            !this.player.shot && !this.player.thinking && !this.bubble.visible &&
             this.player.mood !== 'sleep' && !this.menu.isOpen) {
             this.play('walk');
             return;
@@ -312,7 +347,8 @@ export class Character {
 
     _failed() {
         this.failed = true;
-        this.controlsItem.label.text = 'Doodle unavailable · check installation';
+        if (this.controlsItem)
+            this.controlsItem.label.text = 'Doodle unavailable · check installation';
         this.sync();
     }
 
@@ -323,6 +359,7 @@ export class Character {
             object.disconnect(id);
         this.links = [];
         this.input?.cancel();
+        this.conversation?.clear();
         this.bubble?.destroy();
         this.sprites?.destroy();
         if (this.stage) {

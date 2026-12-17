@@ -1,6 +1,6 @@
 # Doodle • Full-body animation kit
 
-Open Preview.html after extracting the entire ZIP. Select a pose with the buttons or arrow keys. Space switches between the animation and a still pose. If reduced motion is enabled, the preview starts with still artwork. SVG animations need a browser that supports CSS animation. The desktop player uses transparent PNG sprite sheets instead.
+Open preview.html after extracting the entire ZIP. Select a pose with the buttons or arrow keys. Space switches between the animation and a still pose. If reduced motion is enabled, the preview starts with still artwork. SVG animations need a browser that supports CSS animation. The desktop player uses transparent PNG sprite sheets instead.
 
 [Open the editable Figma file](https://www.figma.com/design/3y0CJqZcSjaUUBSpwEJtAG?node-id=8-2). The eight named frames have individual two-second motion timelines. The desktop and browser versions are separate implementations of the same poses. Timing and movement vary slightly.
 

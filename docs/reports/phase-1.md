@@ -1,10 +1,10 @@
 # Where Was I? — Phase 1 audit
 
-**Historical audit** · This records the Phase 1 build. The [Phase 2 report](PHASE_2_REPORT.md) covers the floating character and updated package.
+**Historical audit** · This records the Phase 1 build. The [Phase 2 report](phase-2.md) covers the floating character and updated package.
 
 **16 December 2026 · Repository changes tested · Live release verification pending**
 
-The updated build has not been installed. The live panel, user service, GNOME settings and enablement links were left in place. No real observation was started. The existing desktop was inspected through read-only diagnostics. The [manual checklist](MANUAL_TESTS.md) is the remaining release gate.
+The updated build has not been installed. The live panel, user service, GNOME settings and enablement links were left in place. No real observation was started. The existing desktop was inspected through read-only diagnostics. The [manual checklist](../manual-tests.md) is the remaining release gate.
 
 ## Why the service was dead after login
 
@@ -34,7 +34,7 @@ The missing login trigger is confirmed. The reported SIGTERM is consistent with 
 | Long labels lost detail and the failure status could imply an earlier session at first startup. | Use compact native submenus with wrapped details and theme colors. Distinguish connecting, unavailable, retry, reset, paused and observing states. Show deletion uncertainty when a session might still hold data. |
 | No updater existed. Removal relied on two substring checks and installation copied a wildcard. | Use an explicit file list, original release checksums, subsequent installation manifest, atomic file replacement, link validation, failure rollback and read-only diagnostics. Preserve unrelated files and intentional disablement. |
 
-The [architecture](ARCHITECTURE.md) explains event ordering, privacy and packaging. The panel handles consent, observation, presentation and asynchronous transport. Python trusts the current Shell bus connection, applies deterministic recall rules and stores three bounded places in memory. The v1 method, UUID, service name and package paths are unchanged. No Phase 2 features were added.
+The [architecture](../architecture.md) explains event ordering, privacy and packaging. The panel handles consent, observation, presentation and asynchronous transport. Python trusts the current Shell bus connection, applies deterministic recall rules and stores three bounded places in memory. The v1 method, UUID, service name and package paths are unchanged. No Phase 2 features were added.
 
 ## Verification
 
@@ -59,13 +59,13 @@ Desktop entries for Google Chrome, com.google.Chrome, firefox_firefox and org.gn
 
 ## Files
 
-- **New** — `update.sh`, `doctor.sh`, `manage.py`, `tests/test_management.py`, `tests/transport.js`, `MANUAL_TESTS.md`, `PHASE_1_REPORT.md`.
-- **Modified** — `where-was-i.service`, `gnome/extension.js`, `gnome/metadata.json`, `companion/core.py`, `companion/service.py`, `install.sh`, `uninstall.sh`, `test.sh`, `tests/adapter.mjs`, `tests/dbus_smoke.py`, `tests/test_contract.py`, `tests/test_core.py`, `README.md`, `ARCHITECTURE.md`.
+- **New** — `update.sh`, `doctor.sh`, `manage.py`, `tests/test_management.py`, `tests/transport.js`, `docs/manual-tests.md`, `docs/reports/phase-1.md`.
+- **Modified** — `where-was-i.service`, `gnome/extension.js`, `gnome/metadata.json`, `companion/core.py`, `companion/service.py`, `install.sh`, `uninstall.sh`, `test.sh`, `tests/adapter.mjs`, `tests/dbus_smoke.py`, `tests/test_contract.py`, `tests/test_core.py`, `README.md`, `docs/architecture.md`.
 - The demo and project brief remain unchanged. The separate original architecture copy was left alone.
 
 ## Applying and verifying the update
 
-Review the [README troubleshooting guide](README.md#troubleshooting-commands) first. When ready, pause and forget in the menu, then run as the desktop user.
+Review the [README troubleshooting guide](../../README.md#troubleshooting-commands) first. When ready, pause and forget in the menu, then run as the desktop user.
 
 ```bash
 cd ~/Programs/Doodle
@@ -82,7 +82,7 @@ systemctl --user is-active graphical-session.target where-was-i.service
 gnome-extensions info where-was-i@companion.local
 ```
 
-Expect an enabled service, two active states, an active extension and an empty paused menu. Complete the [live checklist](MANUAL_TESTS.md) before signing off Phase 1.
+Expect an enabled service, two active states, an active extension and an empty paused menu. Complete the [live checklist](../manual-tests.md) before signing off Phase 1.
 
 ## Remaining limitations
 

@@ -30,12 +30,32 @@ SCHEMA = 'gnome/schemas/org.gnome.shell.extensions.where-was-i.gschema.xml'
 COMPILED = 'gnome/schemas/gschemas.compiled'
 MODULES = ('player', 'movement', 'sprites', 'interaction', 'bubble', 'character')
 STRIPS = {f'gnome/character/assets/{name}.png':
-          ROOT / 'assets/Doodle/gnome/doodle/strips' / f'{name}.png' for name in POSES}
-RUNTIME = (*LEGACY, 'gnome/stylesheet.css', SCHEMA, COMPILED,
+          ROOT / 'assets/doodle/gnome/doodle/strips' / f'{name}.png' for name in POSES}
+PHASE_TWO = (*LEGACY, 'gnome/stylesheet.css', SCHEMA, COMPILED,
            *(f'gnome/character/{name}.js' for name in MODULES), *STRIPS)
 
 
+PRIVACY = 'gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml'
+SERVICE_MODULES = ('accessibility', 'adapters', 'context', 'credentials', 'events', 'inference',
+                   'providers', 'summaries', 'timeline', 'worker')
+PHASE_THREE = (*PHASE_TWO, PRIVACY, 'gnome/observer.js', 'gnome/panel.js',
+           *(f'companion/{name}.py' for name in SERVICE_MODULES))
+
+
+V7 = (*PHASE_THREE, 'companion/configuration.py', 'companion/catalog.py',
+           'companion/settings.py')
+
+
+V9 = (*V7, 'companion/history.py',
+           *(f'doodle_memory/{module}.py' for module in ('__init__', 'worker', 'store', 'tracker')))
+
+
+RUNTIME = (*V9, 'gnome/character/conversation.js')
+
+
 def source_path(name):
+    if name == UNIT:
+        return ROOT / 'systemd' / UNIT
     return STRIPS.get(name, ROOT / name)
 
 
@@ -48,7 +68,8 @@ def package():
               f'Expected a 1024 x 768 RGBA sprite sheet for {name}.')
     # Compile only our schema in isolation. Never touch system schemas or dconf.
     with tempfile.TemporaryDirectory() as temp:
-        (Path(temp) / Path(SCHEMA).name).write_bytes(sources[SCHEMA])
+        for schema in (SCHEMA, PRIVACY):
+            (Path(temp) / Path(schema).name).write_bytes(sources[schema])
         subprocess.check_call(['glib-compile-schemas', '--strict', temp], timeout=15)
         sources[COMPILED] = (Path(temp) / 'gschemas.compiled').read_bytes()
     return sources
@@ -91,11 +112,11 @@ class Installation:
         self.manifest = self.app / 'installed.json'
         self.old = self.unit.parent / 'default.target.wants' / UNIT
         self.link = self.unit.parent / (TARGET + '.wants') / UNIT
-        self.files = {name: self.app / name if name.startswith('companion/')
+        self.files = {name: self.app / name if name.startswith(('companion/', 'doodle_memory/'))
                       else self.addon / name.removeprefix('gnome/') if name.startswith('gnome/')
                       else self.unit for name in RUNTIME}
         self.directories = (self.addon / 'character/assets', self.addon / 'character',
-                            self.addon / 'schemas', self.addon, self.app / 'companion', self.app)
+                            self.addon / 'schemas', self.addon, self.app / 'companion', self.app / 'doodle_memory', self.app)
 
     def validate(self, fresh=False):
         for directory in (self.unit.parent, self.old.parent, self.link.parent,
@@ -117,7 +138,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]
@@ -144,6 +165,7 @@ class Installation:
             self.manifest.unlink(missing_ok=True)
             self.remove_empty()
             systemctl('daemon-reload')
+            print('Saved history is separate. Erase it before uninstall or remove only the private doodle/history folder under XDG_DATA_HOME. See README for optional timer cleanup.')
             print('Removed owned files. Sign out and back in to refresh GNOME Shell.')
             return
 
@@ -157,6 +179,16 @@ class Installation:
             if name.endswith('.py'):
                 compile(data, name, 'exec')
         new = {self.files[name]: data for name, data in sources.items()}
+        # Migrate only the exact optional standalone unit. Never enable a timer here.
+        cleaner = self.unit.parent / 'doodle-history-clean.service'
+        if os.path.lexists(cleaner):
+            check(cleaner.is_file() and not cleaner.is_symlink() and cleaner.stat().st_uid == os.getuid(),
+                  'Unsafe optional history unit.')
+            integrated = (ROOT / 'systemd' / cleaner.name).read_bytes()
+            legacy = (ROOT / 'reference/phase-4.1/systemd' / cleaner.name).read_bytes()
+            check(cleaner.read_bytes() in (legacy, integrated),
+                  'Unrecognized optional cleaner. Review it before updating history.')
+            new[cleaner] = integrated
         new[self.manifest] = json.dumps({k: sha256(v).hexdigest() for k, v in sources.items()},
                                         sort_keys=True, indent=2).encode()
         previous = {path: path.read_bytes() for path in new if path.exists()}
@@ -217,6 +249,15 @@ class Installation:
         report('Session', f'{desktop} / {session}', session == 'wayland' and 'GNOME' in desktop)
         gi = output('/usr/bin/python3', '-Bs', '-c', 'from gi.repository import Gio, GLib')
         report('Python Gio + GLib', 'available' if gi == '' else 'missing', gi == '')
+        for namespace, version, package in [('Atspi', '2.0', 'gir1.2-atspi-2.0'),
+                                            ('Secret', '1', 'gir1.2-secret-1'),
+                                            ('Gtk', '4.0', 'gir1.2-gtk-4.0'),
+                                            ('Adw', '1', 'gir1.2-adw-1')]:
+            probe = output('/usr/bin/python3', '-Bs', '-c',
+                           f'import gi; gi.require_version("{namespace}", "{version}"); '
+                           f'from gi.repository import {namespace}')
+            result = 'bindings available' if probe == '' else f'unavailable (Ubuntu package {package})'
+            print(f'INFO  Optional {namespace}  {result}')
         compiler = output('glib-compile-schemas', '--version')
         report('Schema compiler', compiler or 'missing', compiler is not None)
         report('Extension files', self.addon.name, (self.addon / 'extension.js').is_file())

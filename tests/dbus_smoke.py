@@ -117,3 +117,208 @@ with service():
     else:
         print('SKIP  Headless GJS transport requires gjs')
 print('PASS  Isolated backend-first startup, three-place recall and reset')
+
+
+def dispatch(bus, request):
+    value = bus.call_sync(NAME, PATH, NAME + '2', 'Dispatch',
+                          GLib.Variant('(s)', (json.dumps(request),)),
+                          GLib.VariantType.new('(s)'), Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
+    return json.loads(value.unpack()[0])
+
+
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from companion import configuration as cfg
+from tests.test_events import sample
+actor, outsider = client(), client()
+acquire_shell(actor)
+with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), service():
+    assert ready(actor) == empty
+    start = dict(version=2, op='start', mode='titles',
+                 permissions={app + '.desktop': 'titles' for app in ['code', 'google-chrome', 'firefox']})
+    state = dispatch(actor, start)
+
+    def step(op, **data):
+        global state
+        request = dict(op=op, version=2, session=state['session'], seq=state['seq']+1,
+                       generation=state['generation']+(op == 'invalidate'), **data)
+        state = dispatch(actor, request)
+        return state
+
+    def visit(window):
+        step('invalidate')
+        step('focus', **window)
+
+    def denied(fn):
+        try:
+            fn()
+        except GLib.Error as exc:
+            assert '.Denied' in str(exc) or '.Invalid' in str(exc)
+        else:
+            raise AssertionError('Invalid request accepted')
+
+    denied(lambda: dispatch(outsider, start))
+    denied(lambda: command(actor, 'titles'))
+    visit(sample('code', 'JWTAuthFilter.java — DemoStore — Visual Studio Code'))
+    marker = state['current']['event_id']
+    step('mark', event_id=marker)
+    step('notes', goal='Fix JWT authentication', note='Check the token expiry test')
+    visit(sample('google-chrome', 'JWT authentication reference'))
+    firefox = sample(title='JWT authentication test cases')
+    visit(firefox)
+    visit(dict(firefox, title='Cricket highlights'))
+    step('recall')
+    assert state['mark']['event_id'] == marker and len(state['links']) == 2
+    assert state['current']['title'] == 'Cricket highlights'
+    assert state['previous']['title'] == firefox['title']
+    step('correct', event_id=state['previous']['event_id'], choice='separate')
+    assert len(state['links']) == 1
+    step('preview', provider='hosted', model='nvidia/nemotron-3.5-lightning:free', demo=True, limit=1)
+    assert 'DemoStore' not in state['model']['preview']
+    settings = cfg.defaults()
+    settings.update(default_provider='openrouter', profiles={
+        'openrouter': cfg.profile('openrouter', 'fixture/example'),
+        'ollama': cfg.profile('ollama', 'test:1b')})
+    cfg.save(settings)
+    step('preview', demo=False)
+    assert 'ticket' not in state['model']
+    step('preview', demo=True)
+    assert json.loads(state['model']['preview'])['model'] == 'fixture/example'
+    notices = []
+    watch = actor.signal_subscribe(NAME, NAME + '2', 'Ready', PATH, None, Gio.DBusSignalFlags.NONE,
+                                   lambda *args: notices.append(args[5].unpack()[0]))
+    settings['default_provider'] = 'ollama'
+    cfg.save(settings)
+    for _ in range(100):
+        GLib.MainContext.default().iteration(False)
+        if notices:
+            break
+        time.sleep(.02)
+    actor.signal_unsubscribe(watch)
+    assert notices and json.loads(notices[-1])[-1] == 'changed'
+    assert 'ticket' not in step('recall')['model']
+    step('preview', demo=False)
+    assert json.loads(state['model']['preview'])['model'] == 'test:1b'
+    assert 'Check the token expiry test' not in state['model']['preview']
+    print('PASS  Saved provider switch, privacy gate and preview cancellation on isolated bus')
+    denied(lambda: dispatch(actor, dict(version=2, op='recall', session=state['session'],
+                                        seq=9000, generation=state['generation'])))
+    cleared = dispatch(actor, dict(version=2, op='off'))
+    assert cleared['mode'] == 'off' and not cleared['recent'] and not cleared['mark']
+    denied(lambda: step('recall'))
+    state = dispatch(actor, start)
+    visit(sample())
+    actor.close_sync(None)
+    acquire_shell(outsider)
+    assert ready(outsider) == empty
+    denied(lambda: dispatch(outsider, dict(version=2, op='recall', session=state['session'],
+                                           seq=state['seq']+1, generation=1)))
+    outsider.close_sync(None)
+print('PASS  Isolated v2 story, correction, preview only, stale sequence, reset and owner loss')
+
+# Compile synthetic defaults. The service gets a private schema tree and in-memory settings.
+from pathlib import Path
+from datetime import date
+from doodle_memory import default_root
+import manage
+assert not default_root().exists()
+
+def archive(bus, **data):
+    value = bus.call_sync(NAME, PATH, NAME + '2', 'History',
+                          GLib.Variant('(s)', (json.dumps(data),)), GLib.VariantType.new('(s)'),
+                          Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
+    return json.loads(value.unpack()[0])
+
+def configure_history(grants=True):
+    directory = Path(os.environ['XDG_DATA_HOME'])/'gnome-shell/extensions'/manage.UUID/'schemas'
+    directory.mkdir(parents=True,exist_ok=True)
+    privacy = manage.ROOT/manage.PRIVACY
+    (directory/privacy.name).write_bytes(privacy.read_bytes())
+    (directory/'90_history.gschema.override').write_text(
+        "[org.gnome.shell.extensions.where-was-i.privacy]\nhistory=true\nhistory-titles=true\nhistory-notes=true\n"
+        + ("permissions={'firefox.desktop':'titles','code.desktop':'titles'}\n" if grants else
+           "permissions={'firefox.desktop':'titles'}\n"))
+    subprocess.run(['glib-compile-schemas','--strict',str(directory)],check=True)
+
+def boot():
+    assert ready(actor) == empty
+    for _ in range(100):
+        if archive(actor,op='status')['status'] == 'History paused':
+            return
+        time.sleep(.02)
+    raise AssertionError('History failed to open')
+
+def pulse(activity):
+    return archive(actor,op='pulse',session=state['session'],generation=state['generation'],
+                   event=state['current']['event_id'],activity=activity,stamp=GLib.get_monotonic_time())
+
+actor, outsider = client(), client()
+acquire_shell(actor)
+configure_history()
+with service():
+    boot()
+    denied(lambda: archive(outsider,op='resume'))
+    denied(lambda: archive(actor,op='forget',scope={'everything':True},confirm=False))
+    state = dispatch(actor, start)
+    visit(sample('code','Synthetic work'))
+    step('mark',event_id=state['current']['event_id'])
+    assert pulse('foreground')['status'] == 'Recording history'
+    time.sleep(1.1)
+    pulse('boundary')
+    step('invalidate')
+    step('notes',goal='Synthetic goal',note='Verify changes')
+    step('focus',**sample('firefox','Other activity'))
+    pulse('foreground')
+    time.sleep(1.1)
+    pulse('idle')
+    time.sleep(1.1)
+    pulse('boundary')
+with service():
+    boot()
+    result = archive(actor,op='resume')['resume']
+    assert result['marked']['goal']=='Synthetic goal' and result['last']['app']=='firefox'
+    query = dict(day=date.today().isoformat(),query='',marked=False)
+    page = archive(actor,op='page',**query)
+    assert page['summary'][0]['idle_seconds'] >= 1 and 'session' not in json.dumps(page)
+    assert json.loads(archive(actor,op='context',**dict(query,marked=True))['context'])['evidence']
+configure_history(False)
+with service():
+    boot()
+    assert archive(actor,op='resume')['resume']['marked'] is None
+    assert archive(actor,op='forget',scope={'everything':True},confirm=True)['status'].startswith('Deletion confirmed')
+    boot()
+    assert not archive(actor,op='page',**query)['rows']
+actor.close_sync(None)
+outsider.close_sync(None)
+print('PASS  Private history opt-in, authorization, restart, idle, notes, revocation and deletion')
+
+# The final 1s cannot be present after restart unless Shell actually answered the stop challenge.
+actor = client()
+acquire_shell(actor)
+with service() as proc:
+    boot()
+    state = dispatch(actor, start)
+    visit(sample('firefox','Shutdown fixture'))
+    pulse('foreground')
+    time.sleep(1.15)
+    acknowledgements = []
+    def answer_shutdown(*args):
+        key = json.loads(args[5].unpack()[0])
+        if key[2] == 'shutdown':
+            archive(actor, op='pulse', challenge=key[3], session=key[0], generation=key[1],
+                    event=state['current']['event_id'], activity='foreground', stamp=GLib.get_monotonic_time())
+            acknowledgements.append(True)
+    sub = actor.signal_subscribe(NAME, NAME+'2', 'Ready', PATH, None,
+                                 Gio.DBusSignalFlags.NONE, answer_shutdown)
+    proc.terminate()
+    until = time.monotonic()+3
+    while proc.poll() is None and time.monotonic() < until:
+        GLib.MainContext.default().iteration(False)
+        time.sleep(.005)
+    actor.signal_unsubscribe(sub)
+    assert acknowledgements
+with service():
+    boot()
+    assert archive(actor,op='resume')['resume']['last']['title']=='Shutdown fixture'
+actor.close_sync(None)
+print('PASS  SIGTERM final Shell challenge and confirmed partial interval after restart')

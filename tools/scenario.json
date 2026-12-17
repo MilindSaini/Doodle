@@ -1,0 +1,10 @@
+[
+  {"s":0,"op":"focus","app":"VS Code","window":"code1","title":"JWTAuthFilter.java — DemoStore"},
+  {"s":2,"op":"mark","goal":"Fix JWT authentication","note":"Check the token expiry test"},
+  {"s":30,"op":"focus","app":"Chrome","window":"web1","title":"JWT authentication reference"},
+  {"s":31,"op":"selection","for":2,"window":"web1","tab":"a","label":"JWT authentication reference"},
+  {"s":45,"op":"focus","app":"Firefox","window":"web2","title":"JWT authentication test cases"},
+  {"s":60,"op":"focus","app":"Firefox","window":"web2","title":"Cricket highlights"},
+  {"s":61,"op":"selection","for":2,"window":"web1","tab":"b","label":"Stale result"},
+  {"s":70,"op":"ask"}
+]

@@ -1,6 +1,6 @@
 # Where Was I? — Linux desktop companion
 
-**Archived design** · For the current implementation, see [ARCHITECTURE.md](ARCHITECTURE.md) and [Phase 2](PHASE_2_REPORT.md).
+**Archived design** · For the current implementation, see [docs/architecture.md](../architecture.md) and [Phase 2](../reports/phase-2.md).
 
 **First target** · Ubuntu · GNOME Shell 46 · Wayland  
 **Design goal** · One install, one companion, no browser or editor add-ons.  

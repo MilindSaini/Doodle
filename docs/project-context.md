@@ -1,6 +1,12 @@
 # Where Was I? — Full project prompt for Codex
 
-**Implementation update** · Phase 2 now uses the supplied Doodle animation kit. See [current usage](README.md), [Phase 2 engineering notes](PHASE_2_REPORT.md) and [pending live checks](MANUAL_TESTS.md). The original roadmap below remains the design brief.
+**Native conversation · version 10** adds [six speech bubble actions](../README.md#speech-bubble--version-10) to the existing Shell character. The panel, bubble and GTK Settings share session state. Earlier history remains opt-in and model requests still require an exact review and one-time confirmation. See [architecture](architecture.md#conversation-and-consent).
+
+**Phase 4.1 · version 8** supersedes the earlier RAM-only scope. [Seven-day history](../README.md#seven-day-history) is separately opt-in. Existing observation and AI consent remain independent. See [integration report](reports/phase-4.md) for tests and live limitations.
+
+**Observation update · version 7** adds Approved only and All apps, a running-app picker, temporary exact-title matches and optional startup. All apps is a single opt-in for verified apps. Explicit exclusions and name-only limits take priority. Only settings persist. Offline suggestions can use the latest place without a marker. Real session AI remains a reviewed, one-time local Ollama request. See [observation controls](../README.md#choose-what-to-observe).
+
+**Implementation update** · [Phase 3.5](reports/phase-3.5.md) adds a GTK settings window, selectable model profiles and opt-in model discovery. [Phase 3](plans/phase-3.md) adds opt-in application permissions, temporary context and optional evidence-based summaries to the Phase 1 observer and Phase 2 character. See [usage](../README.md), [engineering report](reports/phase-3.md) and [pending live checks](manual-tests.md). The original brief and milestone numbering below are historical.
 
 Use this document as the project brief in a new coding session. You can read it without knowing any earlier conversations. Sections 1–3 explain the product in plain language. Sections 4–8 specify the first implementation task. Sections 9–12 describe later releases and how to report progress.
 
@@ -64,7 +70,7 @@ When I ask for an explanation, give an explanation. When I ask you to build, fol
 ### Before changing code
 
 1. Find the project root and read applicable repository instructions. Inspect the working tree and preserve unrelated edits. Check whether the starter is inside a nested `where-was-i` directory.
-2. Read `README.md`, `ARCHITECTURE.md`, this document, the source, tests, installer and user service if present. Use the actual checkout to establish what works today. The description below is a snapshot of the original starter.
+2. Read `README.md`, `docs/architecture.md`, this document, the source, tests, installer and user service if present. Use the actual checkout to establish what works today. The description below is a snapshot of the original starter.
 3. Summarize the current state, the most important gap and the first observable result in a few lines. When asked to implement, continue into the work without waiting for a routine design confirmation.
 4. Run the relevant baseline checks in section 8. Distinguish a real code failure from an environment that has no GUI, user bus, GNOME or optional dependencies.
 5. If the workspace is empty and the starter is absent, build the small version described in sections 5–8. If equivalent code exists, extend it. Do not replace an existing implementation just to match the file layout.
@@ -427,13 +433,13 @@ End with the following information.
 
 **To understand the project first**
 
-> Read PROJECT_CONTEXT.md, README.md and ARCHITECTURE.md. Inspect the current source. Explain the difference between Now, Before and Marked work using the example in section 2. Walk me through what runs when I change a Firefox tab and click the face. Identify what exists today and what is planned. Make no changes.
+> Read docs/project-context.md, README.md and docs/architecture.md. Inspect the current source. Explain the difference between Now, Before and Marked work using the example in section 2. Walk me through what runs when I change a Firefox tab and click the face. Identify what exists today and what is planned. Make no changes.
 
 **To start building**
 
-> Read PROJECT_CONTEXT.md, README.md and ARCHITECTURE.md, then inspect the actual repository. Implement only Milestone 1 in section 7. Preserve existing user changes. Trace one event in plain English, run the checks in section 8, add regression tests and update the documentation. Report what passed and what still needs a real GNOME 46 Wayland session. Do not install or enable anything on my desktop.
+> Read docs/project-context.md, README.md and docs/architecture.md, then inspect the actual repository. Implement only Milestone 1 in section 7. Preserve existing user changes. Trace one event in plain English, run the checks in section 8, add regression tests and update the documentation. Report what passed and what still needs a real GNOME 46 Wayland session. Do not install or enable anything on my desktop.
 
 **To continue in a new session**
 
-> Read PROJECT_CONTEXT.md and inspect the current checkout, recent changes and test results. Tell me the last milestone the code actually satisfies, any remaining gaps and the smallest next task. Do not infer completion from the roadmap. Wait for my implementation request.
+> Read docs/project-context.md and inspect the current checkout, recent changes and test results. Tell me the last milestone the code actually satisfies, any remaining gaps and the smallest next task. Do not infer completion from the roadmap. Wait for my implementation request.
 

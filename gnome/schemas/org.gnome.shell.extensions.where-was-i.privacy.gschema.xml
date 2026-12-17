@@ -1,0 +1,21 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.where-was-i.privacy" path="/org/gnome/shell/extensions/where-was-i/privacy/">
+    <key name="permissions" type="a{ss}">
+      <default>{}</default>
+      <summary>Explicitly saved desktop IDs and access levels</summary>
+    </key>
+    <key name="all-apps" type="b">
+      <default>false</default>
+      <summary>Include verified apps without an individual approval</summary>
+    </key>
+    <key name="startup" type="s">
+      <choices><choice value="off"/><choice value="apps"/><choice value="titles"/></choices>
+      <default>'off'</default>
+      <summary>Start a fresh session once per Shell login</summary>
+    </key>
+    <key name="history" type="b"><default>false</default></key>
+    <key name="history-titles" type="b"><default>false</default></key>
+    <key name="history-notes" type="b"><default>false</default></key>
+    <key name="pending-erase" type="s"><default>''</default></key>
+  </schema>
+</schemalist>

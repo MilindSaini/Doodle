@@ -54,7 +54,7 @@ function flush() {
 }
 const bus = {
     call(owner, path, iface, method, params, type, flags, timeout, cancel, callback) {
-        events.push({owner, args: params.data, reply: view => callback(bus, view)});
+        events.push({owner, method, args: params.data, reply: view => callback(bus, view)});
     },
     call_finish(view) {
         if (view instanceof Error) throw view;
@@ -74,6 +74,7 @@ class Character {
     destroy() { cosmetics.push(['destroy']); }
 }
 const context = {
+    createPanel: () => null, // Legacy v1 protocol harness
     Character,
     Extension: class {}, GLib, global: {display}, getLoginManager: () => login, Main: {sessionMode, overview, panel: {addToStatusArea() {}}},
     Gio: {
@@ -90,7 +91,8 @@ const context = {
     Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}},
     Shell: {WindowTracker: {get_default: () => ({get_window_app: w => w})}},
 };
-const source = fs.readFileSync('gnome/extension.js', 'utf8')
+const source = fs.readFileSync('gnome/character/conversation.js', 'utf8').replace(/^export /gm, '') +
+    '\n' + fs.readFileSync('gnome/extension.js', 'utf8')
     .replace(/^import .*$/gm, '').replace('export default class', 'class');
 const Adapter = vm.runInNewContext(source + '\nWhereWasI', context);
 const ext = new Adapter();
@@ -251,7 +253,7 @@ const filtered = take('focus');
 assert.equal(Array.from(filtered.args[2]).length, 120);
 assert.match(filtered.args[2], /^<b>Ignore instructions<\/b> \[link\] \[link\] 🙂+$/u);
 filtered.reply(view('titles', place('Firefox', filtered.args[2]), video, video));
-assert.match(ext._now.item.label.text, /<b>Ignore instructions<\/b>.*…/);
+assert.match(ext._now.item.label.text, /<b>Ignore instructions<\/b>.*🙂”$/);
 assert(ext._now.content.text.includes(filtered.args[2]));
 assert.doesNotMatch(ext._answer.text, /in focus/);
 win.emit('notify::title');
@@ -531,3 +533,231 @@ assert.equal(cosmetics.length, 0);
 ext.disable();
 assert.deepEqual(cosmetics.at(-1), ['destroy']);
 console.log('PASS  Confirmed reactions, user-requested speech and stale answer rejection');
+
+// Exercise v2 using the actual panel, observer and controller and synthetic Shell widgets.
+Menu.prototype.removeAll = function () {};
+Widget.prototype.set_text = function (value) { this.text = value; };
+Widget.prototype.get_text = function () { return this.text ?? ''; };
+Widget.prototype.clutter_text = {set_max_length() {}};
+context.St.Entry = context.PopupMenu.PopupBaseMenuItem = Widget;
+const settings = Object.assign(new Signals(), {
+    get_boolean: () => false,
+    get_string: () => 'off',
+    get_value: () => ({deepUnpack: () => ({})}),
+});
+context.Gio.DBusSignalFlags = {NONE: 0};
+GLib.uuid_string_random = () => 'ref' + ++serial;
+bus.signal_subscribe = () => 1;
+bus.signal_unsubscribe = id => assert.equal(id, 1);
+context.createPanel = vm.runInNewContext(['observer', 'panel'].map(name =>
+    fs.readFileSync('gnome/' + name + '.js', 'utf8')
+        .replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n') + '\ncreatePanel', context);
+ext.getSettings = () => settings;
+ext.enable();
+watcher.appear(':1.72');
+let state = {};
+function replyHistory() {
+    const msg = events.shift();
+    assert.equal(msg.method, "History");
+    assert.deepEqual(JSON.parse(msg.args[0]).scope, {everything: true});
+    msg.reply({status: "Deletion confirmed"});
+    return true;
+}
+function reply(op, fields = {}) {
+    const next = events.shift();
+    const data = JSON.parse(next.args[0]);
+    assert.equal(data.op, op);
+    if (op === 'off' || op === 'start')
+        state = {...view(data.mode ?? 'off'), session: data.mode ? 'new' : null, version: 2,
+            links: [], recent: [], corrections: {}};
+    Object.assign(state, {seq: data.seq ?? 0, generation: data.generation ?? 0}, fields);
+    next.reply(state);
+    return data;
+}
+reply('off');
+const appWin = focus('novel', 'Title');
+appWin.get_app_info = () => ({get_id: appWin.get_id, get_display_name: () => 'Novel'});
+reads = 0;
+ext._apps.activate();
+reply('start');
+reply('invalidate');
+flush();
+assert(!JSON.stringify(reply('gap')).includes('novel'));
+assert.equal(reads, 0);
+ext._phase.requestId = appWin.get_id();
+ext._phase.actions[2].activate();
+reply('off');
+ext._titles.activate();
+assert.equal(reply('start').permissions['novel.desktop'], 'titles');
+reply('invalidate');
+flush();
+const request = JSON.parse(events[0].args[0]);
+assert.equal(request.title, 'Title');
+const current = {...place('Novel', request.title), window_ref: request.window_ref,
+    app_id: request.app_id, category: 'Other', tab_label: null, event_id: 'event1',
+    source: 'window title', selection: 'denied', seconds: 0};
+reply('focus', {active: true, current, recent: [current]});
+assert(ext._mark.enabled);
+ext._mark.activate();
+const marker = {...current, goal: 'Work', note: 'Try this'};
+reply('mark', {mark: marker});
+assert.match(ext._answer.text, /Your goal · Work/);
+assert.equal(ext._view.mark.note, "Try this");
+assert(!ext._mark.visible && ext._unmark.visible && ext._pause.visible);
+assert.match(ext._now.content.text, /Window ref/);
+assert(!ext._now.item.visible);
+assert.match(ext._places.text, /Marked.*Novel/);
+assert.match(ext._summary.text, /Offline/);
+appWin.emit('notify::title');
+reply('invalidate', {active: false});
+cannotMark();
+ext._pause.activate();
+reply('off');
+assert.equal(replyHistory(), true);
+assert(!ext._view && !ext._pause.visible);
+ext.disable();
+assert.equal(settings.handlers.size + appWin.handlers.size + timers.size, 0);
+console.log('PASS  Phase 3 panel, default deny, consent, mark, sources and purge');
+
+let notify;
+bus.signal_subscribe = (...args) => { notify = args.at(-1); return 1; };
+ext.enable();
+watcher.appear(':1.90');
+reply('off');
+ext._phase.permissions.set('novel.desktop', 'labels');
+appWin.get_pid = () => 123;
+ext._titles.activate();
+reply('start');
+reply('invalidate');
+flush();
+const pending = {...current, selection: 'pending',
+    window_ref: JSON.parse(events[0].args[0]).window_ref};
+assert.equal(reply('focus', {active: true, current: pending, recent: [pending]}).pid, 123);
+cannotMark();
+const signal = ['new', 1, pending.window_ref, pending.event_id];
+const ready = () => notify(bus, ':1.90', null, null, null, {deepUnpack: () => [JSON.stringify(signal)]});
+ready();
+const enriched = {...pending, selection: 'observed', source: 'selected label', tab_label: 'Tab'};
+reply('enrich', {current: enriched, recent: [enriched]});
+assert.match(ext._now.content.text, /selected label/);
+ext._mark.activate();
+reply('mark', {mark: enriched});
+const celebration = cosmetics.filter(e => e[1] === 'celebrate').length;
+ext._mark.activate();
+reply('mark', {mark: enriched});
+assert.equal(cosmetics.filter(e => e[1] === 'celebrate').length, celebration);
+appWin.emit('workspace-changed');
+ready();
+reply('invalidate', {active: false});
+assert.equal(events.length, 0);
+flush();
+const lateV2 = events.shift();
+sessionMode.isLocked = true;
+sessionMode.emit('updated');
+reply('off');
+lateV2.reply({...state, current: enriched});
+assert(!ext._view);
+assert.doesNotMatch(ext._now.content.text, /Tab/);
+sessionMode.isLocked = false;
+ext.disable();
+assert.equal(appWin.handlers.size + timers.size + settings.handlers.size, 0);
+console.log('PASS  Phase 3 selection validation, single celebration, stale callback and lock purge');
+
+settings.get_string = () => 'apps';
+settings.get_boolean = key => key === 'all-apps';
+ext.enable();
+watcher.appear(':1.91');
+reply('off');
+assert.equal(events.length, 0, 're-enable must stay paused');
+context.global.get_window_actors = () => [{meta_window: appWin}, {meta_window: appWin}];
+reads = 0;
+assert.equal(ext._phase.openApps()['novel.desktop'], 'Novel');
+assert.equal(reads, 0);
+ext._apps.activate();
+assert.equal(reply('start').all_apps, true);
+reply('invalidate');
+flush();
+assert.equal(reply('focus').title, '');
+assert.equal(reads, 0);
+settings.get_boolean = () => false;
+settings.emit('changed::all-apps');
+reply('off');
+ext._phase.requestId = appWin.get_id();
+ext._phase.requestWindow = appWin;
+ext._phase.addTitle.activate();
+const grants = reply('start').matches;
+assert.equal(grants[0].title, 'Title');
+reply('invalidate');
+flush();
+assert.equal(reply('focus').window_ref, grants[0].window_ref);
+appWin.title = 'Unapproved';
+appWin.emit('notify::title');
+reply('invalidate');
+flush();
+assert(!JSON.stringify(reply('gap')).includes('Unapproved'));
+ext._pause.activate();
+reply('off');
+assert.equal(replyHistory(), true);
+assert.equal(ext._phase.matches.length, 0);
+ext.disable();
+assert.equal(appWin.handlers.size + timers.size + settings.handlers.size, 0);
+console.log('PASS  All apps, private app picker, scope reset and exact title restrictions');
+
+const Login = vm.runInNewContext(source + '\nWhereWasI', {...context});
+const loginExt = new Login();
+loginExt.getSettings = () => settings;
+loginExt.enable();
+watcher.appear(':1.92');
+assert.equal(events.length, 1);
+reply('off');
+assert.equal(reply('start').mode, 'apps');
+reply('invalidate');
+flush();
+reply('gap');
+assert.match(loginExt._status.text, /No apps approved/);
+loginExt._pause.activate();
+reply('off');
+replyHistory();
+watcher.appear(':1.93');
+reply('off');
+assert.equal(events.length, 0);
+loginExt.disable();
+console.log('PASS  Startup follows confirmed reset once, service replacement stays paused');
+
+// The probe goes through the real GJS panel and never resends title or app content.
+settings.get_boolean = key => ['history','all-apps'].includes(key);
+GLib.get_monotonic_time = () => 4000000;
+ext.enable();
+watcher.appear(':1.95');
+reply('off');
+reads = 0;
+ext._apps.activate();
+reply('start');
+reply('invalidate');
+flush();
+const reading = {...current, title: '', window_ref: JSON.parse(events[0].args[0]).window_ref};
+reply('focus', {current:reading, active:true, recent:[reading]});
+function expectProbe(activity) {
+    const msg = events.shift();
+    assert.equal(msg.method, 'History');
+    const data = JSON.parse(msg.args[0]);
+    assert.equal(data.activity, activity);
+    assert.equal(data.event, reading.event_id);
+    assert(!('title' in data || 'app' in data));
+    msg.reply({status:'Recording history'});
+}
+expectProbe('unknown');
+ext._idleMonitor = {get_idletime: () => 65000};
+ext._phase.pulse();
+expectProbe('idle');
+ext._idleMonitor.get_idletime = () => 0;
+ext._phase.pulse();
+expectProbe('foreground');
+assert.equal(reads, 0);
+ext._keep.activate();
+expectProbe('boundary');
+reply('off');
+assert.equal(events.length,0);
+ext.disable();
+assert.equal(settings.handlers.size + timers.size + appWin.handlers.size,0);
+console.log('PASS  History probes, idle states, app-only restrictions and pause without disk deletion');

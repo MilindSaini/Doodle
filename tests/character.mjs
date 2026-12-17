@@ -25,6 +25,11 @@ class Actor {
     set_size(w, h) { this.width = w; this.height = h; }
     set_scale(x, y) { this.scale = [x, y]; }
     set_pivot_point() {}
+    destroy_all_children() { for (const child of this.children) child.destroy(); this.children = []; }
+    add_style_pseudo_class(name) { this.pseudo = name; }
+    remove_all_transitions() {}
+    ease({onComplete}) { onComplete?.(); }
+    grab_key_focus() { global.stage.focus = this; }
     setSensitive(value) { this.enabled = value; }
     setToggleState(value) { this.state = value; }
     get_preferred_width() { return [0, 300]; }
@@ -49,6 +54,7 @@ class Settings extends Actor {
     reset(key) { this.set_boolean(key, [-1, -1, -1]); }
 }
 const GLib = {
+    idle_add(priority, fn) { return GLib.timeout_add(priority, 1, fn); },
     get_monotonic_time: () => 1000 * ms,
     timeout_add(priority, delay, fn) {
         assert(delay > 0);
@@ -74,7 +80,7 @@ const cache = {
         return actor;
     },
 };
-const St = {Widget: Actor, Button: Actor, Label: class extends Actor {clutter_text = {};},
+const St = {BoxLayout: Actor, ScrollView: Actor, Icon: Actor, PolicyType: {}, Widget: Actor, Button: Actor, Label: class extends Actor {clutter_text = {};},
     ThemeContext: {get_for_stage: () => theme}, Settings: {get: () => motion},
     TextureCache: {get_default: () => cache}, SystemColorScheme: {PREFER_DARK: 1}};
 const monitors = [{x: 0, y: 0, width: 1200, height: 800}, {x: -800, y: -200, width: 800, height: 600}];
@@ -87,18 +93,18 @@ const layout = Object.assign(new Actor(), {monitors, primaryMonitor: monitors[0]
     removeChrome(actor) { assert(chrome.delete(actor)); }});
 const Main = {layoutManager: layout, sessionMode: new Actor(), overview: new Actor({visible: false})};
 const global = {display: Object.assign(new Actor(), {get_monitor_in_fullscreen: i => fullscreen === i}),
-    stage: {grab() {
+    stage: {get_key_focus() { return this.focus; }, grab() {
         assert(!grab);
         grab = Object.assign(new Actor(), {is_revoked: () => false, dismiss() { grab = null; }});
         return grab;
     }}};
 const PopupMenu = {PopupSubMenuMenuItem: SubMenu, PopupSwitchMenuItem: Actor, PopupSeparatorMenuItem: Actor};
-const source = ['player', 'movement', 'interaction', 'sprites', 'bubble', 'character']
+const source = ['player', 'movement', 'interaction', 'sprites', 'conversation', 'bubble', 'character']
     .map(name => fs.readFileSync('gnome/character/' + name + '.js', 'utf8')
         .replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
-const {Character, Player, geometry, walk, restore, bound} = vm.runInNewContext(
-    source + '\n({Character, Player, geometry, walk, restore, bound})',
-    {GLib, Main, St, global, PopupMenu, Clutter: {FixedLayout: Actor},
+const {Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups} = vm.runInNewContext(
+    source + '\n({Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups})',
+    {GLib, Main, St, global, PopupMenu, Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1}},
         Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}}});
 
 const player = new Player();
@@ -186,17 +192,22 @@ assert(!grab);
 assert.equal(recalls, 1);
 assert.equal(prefs.values.position[0], 1);
 assert.deepEqual([pet.point.x, pet.point.y], [-800, -168]);
-pet.say('Example only');
-assert.equal(pet.bubble.label.text, 'Example only');
+const click = key => pet.bubble.buttons.get(key).emit('clicked');
+pet.say('Example only with several more words');
 assert(pet.bubble.actor.x >= -800 && pet.bubble.actor.y >= -168);
-pet.bubble.body.emit('clicked');
-assert.equal(pet.bubble.label.text, '');
-pet.say('Test');
+click('answer');
+assert.equal(pet.bubble.label.text, 'Example only with several more words');
+click('more');
+assert(!menu.isOpen && pet.bubble.actor.visible);
+assert.equal(pet.bubble.rows.length, 6);
+click('back');
 tick(7100);
-assert(!pet.bubble.actor.visible);
+assert(pet.bubble.actor.visible);
+click('close');
+assert(!pet.bubble.visible);
 pet.say('Requested context');
 pet.reset();
-assert.equal(pet.bubble.label.text, '');
+assert.equal(pet.bubble.label, null);
 press();
 layout.monitors = [monitors[0]];
 layout.emit('monitors-changed');
@@ -253,3 +264,157 @@ for (const obj of [global.display, layout, Main.sessionMode, Main.overview, moti
     assert.equal(obj.signals.size, 0);
 assert(loads.every(({actor}) => actor.destroyed));
 console.log('PASS  Fullscreen, reduced motion, wandering, visibility, lock, suspend and resource cleanup');
+
+for (const area of monitors) {
+    for (const scale of [1, 1.25, 2]) {
+        const box = geometry(area, 96, scale);
+        for (const rx of [0, .5, 1]) {
+            for (const ry of [0, .5, 1]) {
+                const point = restore(box, rx, ry, 0);
+                const p = positionBubble({area, box, point, scale}, true, 2000);
+                assert(p.left >= area.x + 10 * scale && p.top >= area.y + 10 * scale);
+                assert(p.left + p.width <= area.x + area.width - 10 * scale);
+                assert(p.top + p.height <= area.y + area.height - 10 * scale);
+            }
+        }
+    }
+}
+const complex = 'नमस्ते दुनिया 👩🏽‍💻 परिवार 👨‍👩‍👧 é <b>example</b>';
+assert.equal(revealGroups(complex).join(''), complex);
+assert.deepEqual(Array.from(revealGroups('a '.repeat(100))), []);
+const text = 'a'.repeat(104) + '.py';
+const place = {event_id: 'one', app: 'Visual Studio Code', filename: text, project: 'Doodle',
+    monitor: 2, workspace: 1, at: '2026-12-17T16:45:00+05:30'};
+assert.equal(recallCard('recall', {previous: place}).body,
+    'You were looking at ' + text + ' in the Doodle project in VS Code.');
+assert.equal(recallCard('last', {current: {app: 'Browser', at: place.at}}).body, 'You were last in Browser.');
+assert.match(recallCard('last', {previous: place}).body, /no current/);
+assert.match(recallCard('recall', {}, {last: {app: 'Browser', start_s: 1700000000}}).meta, /Earlier history/);
+assert.equal(resultCard({body: 'unvalidated'}), null);
+assert.equal(resultCard({kind: 'summary', body: complex, suggestion: 'Check'}).suggestion, 'Check');
+assert.equal(resultCard({kind: 'links', body: complex, suggestion: 'bad'}).suggestion, null);
+console.log('PASS  Monitor clamping, Unicode groups, full file hints, gaps, history and approved presentations');
+
+const calls = [];
+const snapshot = {session: 'test', current: place,
+    previous: {app: 'Editor', title: complex, at: place.at}, mark: null};
+const owner = {...extension, _generation: 1, _view: snapshot,
+    _canMark: () => !owner._busy && !owner._pending,
+    _canRemove: () => !owner._busy && !owner._pending,
+    _phase: {act: (key, params) => calls.push([key, params])},
+    _workAction(key, id) { calls.push([key, id]); return true; },
+    _cancelReview() { calls.push(['rules']); snapshot.model = null; }};
+const friend = new Character(owner, menu, () => assert.fail('legacy request'));
+friend.start();
+const dialog = friend.conversation, surface = friend.bubble;
+const choose = key => surface.buttons.get(key).emit('clicked');
+const ack = (action, fields) => {
+    Object.assign(snapshot, fields);
+    dialog.accept(action, snapshot);
+    dialog.refresh();
+};
+const keypress = key => surface._key({get_key_symbol: () => key, get_state: () => 0});
+friend.recall();
+assert(surface.card.body.includes(complex));
+assert(surface.timer);
+surface.buttons.get('answer').grab_key_focus();
+keypress(3);
+assert.equal(surface.label.text, surface.card.body);
+choose('more');
+assert.deepEqual(Array.from(surface.rows, r => r.accessible_name), ['Last observed place', 'Marked work',
+    'Where was I?', 'Mark work', 'AI summary', 'Review AI summary…']);
+keypress(2);
+assert.equal(global.stage.focus, surface.rows[1]);
+keypress(1);
+assert.equal(surface.card.page, 'recall');
+choose('more');
+choose('last');
+assert(surface.card.body.includes(text));
+assert.match(surface.card.meta, /Display 2 · Workspace 1/);
+choose('more');
+choose('marked');
+assert.match(surface.card.body, /haven’t/);
+owner._pending = true;
+dialog.refresh();
+assert(!surface.buttons.has('mark'));
+choose('more');
+assert(!surface.buttons.get('mark').reactive);
+owner._pending = false;
+dialog.refresh();
+choose('recall');
+assert.equal(surface.card.page, 'recall');
+choose('more');
+choose('ai');
+assert.equal(calls.length, 0);
+choose('more');
+choose('mark');
+assert.deepEqual(calls.pop(), ['mark', 'one']);
+ack('mark', {mark: {...place, event_id: 'different'}});
+assert.notEqual(surface.card.page, 'saved');
+ack('unmark', {mark: null});
+choose('mark');
+ack('mark', {mark: {...place, goal: 'Fix', note: 'Test'}});
+assert.equal(surface.card.page, 'saved');
+assert.equal(surface.card.note, 'Test');
+choose('more');
+assert.equal(surface.rows[3].accessible_name, 'Remove work');
+choose('unmark');
+ack('unmark', {mark: null});
+assert.equal(surface.card.page, 'removed');
+choose('more');
+choose('review');
+const preview = JSON.stringify({model: 'fake', messages: [complex.repeat(20)]});
+const reviewState = {ticket: 't1', status: 'Provider', demo: true, model: 'fake', preview};
+ack('preview', {model: reviewState});
+assert.equal(surface.content.children[1].text, preview);
+assert(!surface.timer);
+choose('cancel');
+assert.equal(surface.card.page, 'more');
+assert.equal(calls.filter(([op]) => op === 'confirm').length, 0);
+choose('back');
+assert.equal(surface.card.page, 'removed');
+choose('more');
+choose('review');
+ack('preview', {model: reviewState});
+const confirm = surface.buttons.get('confirm');
+confirm.emit('clicked');
+confirm.emit('clicked');
+assert.equal(calls.filter(([op]) => op === 'confirm').length, 1);
+ack('confirm', {model: {pending: true}});
+assert(friend.player.thinking && surface.timer);
+choose('close');
+assert(!surface.visible && !friend.player.thinking && !surface.timer);
+ack('recall', {model: {stage: 'Model responded', kind: 'links', body: 'late'}});
+assert(!surface.visible);
+friend.recall();
+choose('more');
+choose('review');
+ack('preview', {model: reviewState});
+choose('confirm');
+ack('confirm', {model: {pending: true}});
+keypress(1);
+assert.equal(surface.card.page, 'cancelled');
+assert.equal(calls.at(-1)[0], 'rules');
+assert(!friend.player.thinking && !surface.timer);
+choose('review');
+ack('preview', {model: reviewState});
+choose('confirm');
+ack('confirm', {model: {pending: true}});
+ack('recall', {model: {stage: 'Model responded', kind: 'links', body: 'Verified words', count: 2}});
+assert.equal(surface.card.heading, 'Related activity');
+assert(!friend.player.thinking);
+choose('more');
+choose('review');
+ack('preview', {model: reviewState});
+dialog.invalidate();
+assert(!surface.buttons.has('confirm') && !surface.card.preview);
+friend.reset();
+assert(!surface.label && !surface.visible && !dialog.review);
+motion.enable_animations = false;
+motion.emit('notify::enable-animations');
+friend.recall();
+assert.equal(surface.label.text, surface.card.body);
+assert(!surface.timer);
+friend.destroy();
+assert.equal(chrome.size + timers.size, 0);
+console.log('PASS  Six native actions, keyboard, marker identity, exact preview, single send, cancellation and teardown');

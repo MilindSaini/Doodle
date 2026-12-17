@@ -12,7 +12,7 @@ The starter patch assumed older panel code and direct shell-script file copying.
 
 ## Architecture and behavior
 
-The extension selects a mood only from confirmed state. A marker outranks the previous observation for recall. The renderer receives mood names and the requested answer. It has no independent view of desktop activity. [Architecture details](ARCHITECTURE.md#4-animated-desktop-companion) cover timing, storage, state transitions and cleanup.
+The extension selects a mood only from confirmed state. A marker outranks the previous observation for recall. The renderer receives mood names and the requested answer. It has no independent view of desktop activity. [Architecture details](../architecture.md#4-animated-desktop-companion) cover timing, storage, state transitions and cleanup.
 
 | Pose | Artwork | Trigger |
 |---|---|---|
@@ -43,9 +43,9 @@ GNOME Shell's [texture loader](https://raw.githubusercontent.com/GNOME/gnome-she
 | `gnome/schemas/org.gnome.shell.extensions.where-was-i.gschema.xml` | Visual preferences only |
 | `tests/character.mjs` | Deterministic player, simulated actors, timing, gestures and teardown |
 | `tests/test_character.py` | Native image extraction and private schema tests |
-| `PHASE_2_REPORT.md` | This report |
+| `docs/reports/phase-2.md` | This report |
 
-Modified files are `gnome/extension.js`, `gnome/metadata.json`, `manage.py`, `test.sh`, `tests/adapter.mjs`, `tests/test_management.py`, `README.md`, `ARCHITECTURE.md`, `MANUAL_TESTS.md`, `PROJECT_CONTEXT.md`, `PHASE_1_REPORT.md` and `Where-Was-I-Architecture.md`. The historical documents retain their original content with navigation notes.
+Modified files are `gnome/extension.js`, `gnome/metadata.json`, `manage.py`, `test.sh`, `tests/adapter.mjs`, `tests/test_management.py`, `README.md`, `docs/architecture.md`, `docs/manual-tests.md`, `docs/project-context.md`, `docs/reports/phase-1.md` and `docs/archive/original-architecture.md`. The historical documents retain their original content with navigation notes.
 
 The existing install, update, uninstall and doctor wrappers delegate to `manage.py`. This is where their shared file handling changed. The installer compiles a private schema in a temporary directory and deploys 24 managed files plus its checksum manifest. New destinations must be free, parent symlinks are refused, and uninstallation uses only the recognized release's owned files. Neither supported previous release had character files to retire. Unrelated files remain untouched. Visual preferences can remain in the user's settings after uninstall.
 
@@ -84,6 +84,6 @@ gnome-extensions info where-was-i@companion.local
 systemctl --user is-active graphical-session.target where-was-i.service
 ```
 
-Only for a fresh account, use `bash install.sh`, sign out and back in, then run `gnome-extensions enable where-was-i@companion.local`. For removal use `bash uninstall.sh`. See [troubleshooting commands](README.md#troubleshooting-commands).
+Only for a fresh account, use `bash install.sh`, sign out and back in, then run `gnome-extensions enable where-was-i@companion.local`. For removal use `bash uninstall.sh`. See [troubleshooting commands](../../README.md#troubleshooting-commands).
 
-The [live checklist](MANUAL_TESTS.md) covers rendering, transparency, motion, keyboard focus, input pass-through, monitor changes, fullscreen, lock, service recovery and reinstall. Preferred monitor indices can be reassigned. The PNGs have a fixed source resolution and may soften at high scales. Work areas depend on the dock's reported reserved space. Matching titles cannot prove the same file or tab. Private browsing detection is incomplete. Detailed answers are visible to anyone looking at the screen when explicitly requested. Phase 2 awaits these real desktop checks before final sign-off.
+The [live checklist](../manual-tests.md) covers rendering, transparency, motion, keyboard focus, input pass-through, monitor changes, fullscreen, lock, service recovery and reinstall. Preferred monitor indices can be reassigned. The PNGs have a fixed source resolution and may soften at high scales. Work areas depend on the dock's reported reserved space. Matching titles cannot prove the same file or tab. Private browsing detection is incomplete. Detailed answers are visible to anyone looking at the screen when explicitly requested. Phase 2 awaits these real desktop checks before final sign-off.

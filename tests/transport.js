@@ -29,9 +29,26 @@ adapter._render = () => {
         }
         adapter._mode = 'off';
     }
-    adapter._call(...steps.shift());
+    const next = steps.shift();
+    if (next[0] === 'invalidate')
+        adapter._generation++;
+    adapter._call(...next);
 };
 adapter._clearView = () => {
+    if (!adapter._phase && !steps.length) {
+        adapter._mode = 'titles';
+        adapter._seq = adapter._generation = 0;
+        adapter._phase = {pulse() {}, matches: [], valid: () => true, permissions: {all: true, snapshot: () =>
+            ({'code.desktop': 'titles'})}};
+        const window = (id, title) => ({app_id: id + '.desktop', app: id, title,
+            monitor: 1, workspace: 1, category: 'Other', window_ref: GLib.uuid_string_random()});
+        const browser = window('firefox', 'Documentation');
+        steps.push(['invalidate'], ['focus', window('code', 'Login.java')], ['mark'],
+            ['invalidate'], ['focus', browser], ['invalidate'], ['focus', {...browser, title: 'YouTube'}],
+            ['recall'], ['off']);
+        adapter._call('titles');
+        return;
+    }
     passed = steps.length === 0;
     loop.quit();
 };
@@ -55,4 +72,4 @@ if (watch)
 Gio.bus_unown_name(handle);
 if (!passed)
     throw new Error('Isolated GJS transport did not complete');
-print('PASS  Headless GJS extension transport to Python over private D-Bus');
+print('PASS  Headless GJS v1 and v2 extension transport to Python over private D-Bus');

@@ -1,12 +1,39 @@
 .doodle-bubble {
-    background-color: #fffdf6;
-    color: #30243f;
-    border-radius: 16px;
-    padding: 11px 15px;
-    box-shadow: 0 3px 10px rgba(23, 36, 63, 0.27);
-    font-weight: 500;
+    background-color: #302d43;
+    border: 1px solid #514c65;
+    color: #fcfaff;
+    border-radius: 20px;
+    padding: 12px 15px 14px;
+    spacing: 10px;
+    box-shadow: 0 7px 20px rgba(10, 8, 29, 0.38);
+    font-size: 1em;
     text-align: left;
 }
-.doodle-pointer { color: #fffdf6; font-size: 15px; }
-.doodle-bubble.dark { background-color: #302c45; color: #fffdf6; }
-.doodle-pointer.dark { color: #302c45; }
+.doodle-pointer { color: #514c65; font-size: 16px; }
+.doodle-line { spacing: 8px; }
+.doodle-copy { spacing: 10px; }
+.doodle-heading { color: #d9ccff; font-size: 1.1em; font-weight: 600; padding-top: 3px; }
+.doodle-lilac { color: #d9ccff; }
+.doodle-gold { color: #ffdb86; }
+.doodle-mint { color: #96e6cd; }
+.doodle-meta { color: #c0bad3; font-size: 0.9em; }
+.doodle-note, .doodle-preview {
+    border-radius: 7px; padding: 9px; background-color: #403c55;
+    border-left: 2px solid #d9ccff; font-size: 0.94em;
+}
+.doodle-note { color: #ffdb86; border-color: #ffdb86; background-color: #423b42; }
+.doodle-control { border-radius: 10px; color: #fcfaff; }
+.doodle-icon { color: #d9ccff; padding: 5px; }
+.doodle-option { padding: 9px 6px; min-height: 21px; text-align: left; }
+.doodle-divider { height: 1px; margin: 5px 0; background-color: #514c65; }
+.doodle-control:hover { background-color: #48435d; }
+.doodle-control:active { background-color: #57506e; }
+.doodle-primary, .doodle-secondary { padding: 7px 10px; min-height: 21px; font-weight: 600; }
+.doodle-caption { text-align: center; }
+.doodle-secondary { background-color: #403c55; }
+.doodle-primary { background-color: #d9ccff; color: #292638; }
+.doodle-primary:hover { background-color: #eee9ff; }
+.doodle-primary:active { background-color: #baa8ee; }
+.doodle-control:focus { box-shadow: inset 0 0 0 2px #96e6cd; }
+.doodle-primary:focus { box-shadow: inset 0 0 0 2px #8266d6; }
+.doodle-control:insensitive { background-color: #353146; color: #a19bb3; }

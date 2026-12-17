@@ -1,0 +1,304 @@
+# Doodle · Where Was I? — Linux desktop companion
+
+**First target** · Ubuntu · GNOME Shell 46 · Wayland  
+**Design goal** · One install, one companion, no browser or editor add-ons.  
+**First question to answer** · “What was I working on before I switched away?”
+
+## 1. Start with a work marker
+
+Suppose you mark `Login.java` as your work, read some documentation and then open a cricket video. Your previous page is the documentation. Your work marker is still `Login.java`. Keeping those facts separate makes the companion useful on day one, even when it cannot judge why you switched tabs.
+
+| Time | Observed event | Now | Before | Marked work |
+|---|---|---|---|---|
+| 10:00 | Focus editor and mark | Login.java | — | Login.java |
+| 10:04 | Focus Firefox | OAuth docs | Login.java | Login.java |
+| 10:08 | Change selected tab | Cricket highlights | OAuth docs | Login.java |
+| 10:11 | Ask where you left off | Cricket highlights | OAuth docs | Login.java |
+
+These are example labels with title mode enabled. A title is evidence about a window. It does not prove what the user read, which error they saw or whether they were distracted.
+
+## 2. One install, two components
+
+Keep the desktop code small because it runs inside GNOME Shell. Use a per-user Python service for the work that can grow over time. Both components ship together. The extension uses asynchronous calls over the user's session bus. Doodle exposes no HTTP port.
+
+```mermaid
+flowchart TD
+    A["GNOME focus and title signals"] --> B["GJS observer and privacy filter"]
+    B --> C["Session D-Bus"]
+    C --> D["Python recall engine"]
+    D --> E["Session timeline, marker and explained links"]
+    E --> F["Panel face and recall menu"]
+    F -->|"Mark, unmark or pause"| C
+    F -->|"Confirmed moods and requested answers"| G["Doodle on Shell chrome"]
+    G -->|"Explicit recall or open controls"| F
+    H["Local visual preferences"] --> G
+```
+
+The panel and Doodle share one recall engine. The panel stays available when the character is hidden. The extension translates confirmed replies into cosmetic events. The companion has no method for editing code, opening apps, clicking, typing, running commands or switching windows.
+
+| Boundary | Source | Responsibility |
+|---|---|---|
+| GNOME adapter | `gnome/extension.js` | Observe focus, approved titles and location. Filter before sending. Draw the face and menu. |
+| Character | `gnome/character/` | Playback, movement, interaction, native sprites and explicit speech. |
+| Preferences | `gnome/schemas/` | Separate visual settings and explicitly saved app grants. |
+| Shell compatibility | `gnome/metadata.json` | Declare the extension UUID, GNOME 46 and normal user sessions. |
+| Transport | `companion/service.py` | Accept requests from the GNOME Shell bus owner. Decode and validate the event. |
+| Desktop evidence | `gnome/observer.js`, `gnome/panel.js` | Resolve identity, manage permission and window references, display evidence and previews. |
+| Session | `companion/events.py`, `timeline.py`, `context.py` | Validate observations, retain spans and explain links. |
+| Optional selected labels | `companion/adapters.py`, `accessibility.py` | Parse trusted formats and isolate scoped AT-SPI lookups. |
+| Legacy core | `companion/core.py` | Update the three places and answer recall requests. Works without GNOME or a model. |
+| Preview | `companion/demo.py` | Exercise the whole recall rule using invented events. |
+| Lifetime | `where-was-i.service` | Tie the backend to the graphical session and bound crash retries. |
+| Packaging | `manage.py` and the install, update, uninstall and doctor scripts | Manage per-user files, verify ownership and diagnose the installed copy. |
+| Tests | `tests/` | Check behaviour, D-Bus message encoding, simulated Shell events and an optional isolated D-Bus session with a simulated Shell owner. |
+
+### Graphical login and logout
+
+Ubuntu's GNOME session binds to `graphical-session.target`. Its shutdown target stops the graphical session and requests a restart of the user message bus. The per-user manager can stay alive across both events. The old `default.target` link therefore missed the next graphical login.
+
+- `WantedBy=graphical-session.target` places a weak dependency in that target's wants directory. The target orders itself after its wanted services by default. Adding the opposite ordering would risk a cycle. The service uses `After=graphical-session-pre.target` for the early session boundary. The [systemd target manual](https://manpages.ubuntu.com/manpages/noble/man5/systemd.target.5.html) describes this ordering.
+- `PartOf=graphical-session.target` propagates session shutdown to the backend. `Type=dbus` associates readiness with ownership of `local.wherewasi.Companion`. Shell and the service may appear in either order. Neither waits synchronously for the other to become ready.
+- `Restart=on-failure` handles errors and crashes. `RestartForceExitStatus=SIGTERM` also covers unexpected TERM, ordinarily treated as clean. An explicit systemd stop still suppresses restart. Five starts in 30 seconds and a two-second restart interval limit persistent failure. See the [systemd service manual](https://manpages.debian.org/bookworm/systemd/systemd.service.5.en.html).
+- The extension watches the name without activating it. A missing owner costs no polling and a deliberate service stop remains effective. D-Bus activation would complicate this guarantee. Once the owner appears, the panel requests only an empty reset. A transient caller-registration race can produce a denial even after the service name exists.
+
+### Installation boundary
+
+The four management wrappers call `manage.py` with system Python. This helper stays in the repository. The 46-file payload adds eighteen Python modules, two Shell modules and a permission schema to the seven Phase 1 files plus seven character modules, CSS, schema XML, a privately compiled schema and eight PNGs. It maps `assets/doodle/gnome/doodle/strips/` into the installed extension’s `character/assets/` directory. Development previews, SVGs, rig, test files and the starter renderer stay in the source tree. The app path matches systemd's `%h/.local/share/where-was-i-starter`. The extension and unit respect XDG data and configuration roots.
+
+A fixed set of original SHA-256 digests identifies the pre-manifest release. Later releases store installation hashes in `installed.json` inside the private application directory. They describe package files only. The seven-file, 24-file, 37-file, 40-file, 45-file and current 46-file manifests are accepted. New paths must be unoccupied on upgrade. The manifest cannot extend the removal list. These checks detect accidental changes and do not protect against malicious code already running as the user.
+
+Updates replace individual files atomically and migrate the exact old login link only when it points to the owned unit. They preserve disabled installations, reload the manager and use `try-restart` to respect stopped services. Recovery of prior files and links on caught errors is best effort. Multi-file changes are not atomic across power loss. An enabled extension already loaded by GNOME keeps its old JavaScript until a new session. The [README](../README.md) includes diagnostics and recovery commands.
+
+## Phase 4.1 · optional local history
+
+`gnome/panel.js` uses the authenticated Companion2 History method alongside Dispatch. A Shell probe revalidates the existing focused window, metadata, permissions, generation and idle state every three seconds while saving is enabled. It sends references, state and monotonic freshness only. Live invalidation brackets changes. A gap or stale Shell stops continuity. A focused idle window can continue contributing visible seconds while the live focus clock stops.
+
+`companion/history.py` joins each probe with the approved RAM row and saved privacy schema. Temporary approvals cannot widen disk access. A fresh capture token and opaque per-state identity are private to the service. FocusTracker and GLibHeartbeat checkpoint one interval every 30 seconds. A bounded writer queue orders edits, cleanup and SQLite commits off the GLib loop. Signal handlers ask the current Shell owner to verify the final tail within 350 ms and allow 3.8 seconds overall within the five-second service stop budget. Without confirmation, shutdown flushes queued work only.
+
+Policy reconciliation runs before access, including after restart. A policy table stores hashed preference keys and access levels for downgrade detection. A pending erase scope survives in GSettings until a committed deletion. The Settings helper communicates over the existing private pipe. Epoch and request checks discard stale results. Dates use local calendar arithmetic. The recovery card reads separate last and marked rows. Historical rows never enter the live reducer. Historical AI uses an isolated Summaries instance, one explicit local Ollama ticket, topic aliases, no tools and validated links. The service rejects stale or expired confirmation.
+
+## 3. The event contract
+
+### Phase 3 · Companion2
+
+The same owner, path and service expose `local.wherewasi.Companion2.Dispatch(s) → (s)`. The request is one JSON object in a GVariant string, limited to 32 KiB including framing. Shell bounds reply text to 262,144 code units. Version 1 remains available to older installed extensions. The new panel probes with a version 2 reset. An older service receives only a best-effort legacy reset and the panel asks for an update. This prevents collecting through an interface without per-app consent.
+
+| Operation | Inputs and consequence |
+|---|---|
+| `off` | Only version 2 and the operation. Cancel work and clear both engines. |
+| `start` | Session mode, desktop-ID overrides, optional `all_apps` flag and exact `matches`. Purge, then mint a random session ID. The service trusts only the current Shell owner to set this policy. |
+| `invalidate` | Advance focus generation, stop elapsed time, discard pending selection and cancel model work. Preserve the last known place. |
+| `focus`, `gap` | After invalidation, accept one settled sample or an empty anonymous gap. No payload field can raise a grant. |
+| `enrich` | Acknowledge a pending result for the same event after rechecking focus. Labels originate in the worker, never in the acknowledgement. |
+| `mark`, `notes`, `unmark` | Snapshot the displayed event ID, edit two short local strings, or remove the anchor and attachments. |
+| `recall`, `correct` | Read the local snapshot or change a retained event's relationship to the current marker. |
+| `preview`, `confirm`, `rules` | Prepare a specific request, consume its single-use ticket or cancel. Local recall stays available. |
+
+After start each operation except reset and a new start requires the issued session, consecutive sequence starting at 1 and current generation. An invalid sequence is rejected. The client clears locally, resynchronizes with an empty reset and requires another explicit start. Requests go directly to the unique owner. Replies from superseded requests cannot repaint. Both engines observe the existing Shell-owner check. Version 1 observation is blocked while version 2 is active.
+
+### Observation scope and startup
+
+The privacy schema defaults to Approved only and paused startup. Shell reads the startup choice once after the initial confirmed empty reset. The module guards against repeat starts on re-enable. Lock and sleep cancel pending startup. Access changes pause and discard the current session. A Settings request for open apps uses the private pipe and deduplicates verified desktop IDs from window actors without reading titles.
+
+In All apps, an absent ID defaults to title access capped by session mode. Explicit overrides take precedence. Only explicit label access permits a PID. The service validates the same rules independently. In Approved only, up to 16 user-selected title matches bind an exact filtered title to a desktop ID and fresh window reference. The extension checks the raw title locally before sending a match. The service rejects matches that conflict with app rules. This is a title filter, not a stable tab identity. No title match is saved to disk.
+
+The timeline computes local suggestions against the marker or latest observation. Local Ollama previews may use a temporary reference when related events exist. Only validated overlaps become recommendations. Neither startup nor focus changes initiate inference.
+
+### From a window to a selected item
+
+1. Shell's WindowTracker must agree with the ID on its Gio desktop entry. The observer reads localized metadata without launching or enumerating applications. The permission map has up to 128 exact IDs. Snap and Flatpak aliases can share parsing rules, never permissions. A stable Mutter sequence or object key maps to a random reference until destruction or reset.
+2. Focus and metadata signals immediately invalidate the previous lookup. The 450 ms timer checks the still-focused window. Only title-enabled apps can reach the getter. Shell removes control characters, masks link and path tokens and blocks familiar private patterns. The service repeats policy and payload checks. App-only samples have an empty title. A blocked window sends no identifying fields. Overview or missing focus suspends timing without replacing the last valid sample.
+3. The Python adapter keeps app, title, selected label and optional editor hints separate. Only recognized browser and editor IDs with explicit label permission in title mode can start one accessibility child. The PID is transient. Its first scan finds a single matching application, one active top-level with a matching title and one native tab strip. It checks selected state, skips document and entry subtrees, and reads the selected label. The child binds selection events to this app. New scans are event-driven, limited to 80 nodes, eight container levels and 250 ms with a separate 750 ms startup guard.
+4. A private `Ready` signal carries session, generation, window and event references to the Shell owner. Shell rechecks the app, PID, window, permission and title. Python rechecks the pending key before updating the span. A unique nonnumeric accessible ID plus object and strip paths gives a session-scoped digest. Missing identity leaves the tab unknown. A confirmed new tab can split an identical title, while a changed counter on the same confirmed tab can merge back into its span. A title difference alone proves no tab switch.
+5. Service wall times include UTC offsets. A monotonic clock counts observed focus between accepted samples and invalidations. The optional Mutter idle watch stops timing after 60 seconds of inactivity. The idle threshold, unavailable monitors and delivery delays make this an estimate. Lock and suspend purge the session.
+
+### Evidence and providers
+
+The service keeps a deque of 100 distinct spans and a separate marker with observation and mark times. Corrections expire with their target or marker. Local matching normalizes Unicode, case and CamelCase, checks project conflicts and requires two terms or the same project plus another term. Explicit corrections win. The Session page shows at most three links with event references. Only an explicit request can speak a label. No inference controls animation or operates an application.
+
+### Phase 3.5 · Model settings and the inference gateway
+
+The Shell panel launches a fixed `/usr/bin/python3 -Bs -m companion.settings` command from the installed application directory. This user-invoked GTK4 and Libadwaita window is a separate process. When launched with `--panel`, it receives the current session snapshot over inherited private pipes and returns limited session actions to Shell. Only the Shell owner calls the observation service. The panel recognizes the helper PID to suspend timing while preserving the last place. Reset clears the session page and disable terminates the helper. A standalone settings launch has no session connection. Its Desktop page binds the appearance schema. Its Observation page manages scope, startup and saved app rules. Its AI Models page handles profiles, discovery, key entry and defaults. GTK is optional for the observer and the Python service.
+
+| Boundary | Decision |
+|---|---|
+| `configuration.py` | Validate a closed set of fields. Store one profile per provider and one default, or use offline rules. Atomically replace a private JSON file. No key, catalogue, prompt, response or session data is serialized. |
+| `credentials.py` | The original libsecret identifier still resolves OpenRouter. A hash of each exact custom HTTPS base scopes that endpoint's key. No secret goes through Shell or Doodle's observation bus. |
+| `catalog.py` | Normalize identifiers, context, price and reported capabilities. Exclude router aliases and Ollama remote entries. Search and filters run in memory. |
+| `inference.py` | Provider adapters share listing, connection test, capability lookup and generation. The gateway selects one profile for context analysis. Settings performs blocking checks off the GTK thread. The service runs inference in a cancellable child. |
+| `summaries.py` and `service.py` | Shell sends a demo flag. Python resolves saved preferences, builds the preview and issues a single-use ticket. A directory monitor invalidates it on a profile change. Confirmation, recall and completion recheck the saved settings. Only one attempt is reserved before launching the worker. |
+| `providers.py` | The existing validator checks references and shared topics. Local templates render the result. Provider-reported token totals are transient. |
+
+Ollama receives either fictional events or a user-previewed subset of local topics. Hosted adapters reconstruct the fictional fixture before every request. The OpenRouter trial retains NVIDIA-only routing and a zero price ceiling. Other OpenRouter models default to a zero ceiling and require a separate paid switch for paid routing. The compatible adapter accepts HTTPS API prefixes without query strings, fragments or embedded authority credentials. Neither redirects nor proxies are followed. No layer retries with another provider.
+
+The old Phase 3 preview format remains available for a loaded older panel when no saved AI configuration exists. Its original restrictions apply. A saved default, including Local rules, takes precedence. See [setup and controls](../README.md#optional-summaries).
+
+### Legacy Companion1 contract
+
+The following contract and single-request behavior describe the retained v1 path. The v2 operations above supersede the fixed app list, three-slot limit and title-only identity in the current panel.
+
+
+Bus name `local.wherewasi.Companion` · object `/local/wherewasi/Companion` · interface `local.wherewasi.Companion1`
+
+The version 1 method is `Step(action, app, title, monitor, workspace) → JSON string`. Its D-Bus input signature is `(sssii)`. The label and title are strings. Display and workspace are one-based integers, with zero for unknown. An observation looks like this after decoding.
+
+```json
+{
+  "action": "focus",
+  "app": "Firefox",
+  "title": "OAuth documentation",
+  "monitor": 2,
+  "workspace": 1
+}
+```
+
+The service stamps changes with local ISO timestamps including the UTC offset. Every response contains `mode`, `current`, `previous` and `mark`. Each place is either null or an object with `app`, `title`, `monitor`, `workspace` and `at`. Only the latest outstanding request may repaint the panel.
+
+| Command | Meaning |
+|---|---|
+| `apps` | Start a fresh session with app labels and location. Titles stay empty. |
+| `titles` | Start a fresh session with window titles enabled. |
+| `focus` | Update the current place. A changed title within the same focused window can produce a new place. |
+| `mark` / `unmark` | Copy the current place into the bookmark or clear just that bookmark. |
+| `recall` | Ask for a snapshot. Reading does not advance history. |
+| `off` | Stop observation and clear all three places. |
+
+**Rules that prevent misleading recall**
+
+- Only listen to the focused window. An open browser on display two does not prove the user stopped coding on display one.
+- Coalesce changes for 450 ms. Identical app and title pairs do not advance history. A monitor or workspace move only updates location.
+- A known app with a new title may be a tab switch or a changing page. Call it a title change. Two tabs with identical titles remain indistinguishable.
+- An unsupported app ends the current place without sending its name. A momentary lack of focus when a panel opens leaves the last observation intact.
+- A work marker is an explicit snapshot. It remains unchanged until replaced, cleared or reset. In app-only mode it cannot distinguish two files in one app.
+
+### One title change, end to end
+
+1. After opt-in, `_track()` samples the focused window and follows `notify::focus-window` on the display. It disconnects the old window before attaching position, monitor, workspace, fullscreen, minimize, window-class and destruction handlers. The overview pauses sampling and resamples on exit. Only title mode attaches `notify::title`.
+2. Firefox changes its window title. `_schedule()` immediately blocks Mark, restarts a 450 ms timer and checks focus again when the timer fires. Mark stays blocked until the service replies or the stable observation matches the acknowledged place. A null focus preserves the snapshot and removes any claim about current focus. The current panel and bubble require a stable focused observation for marking.
+3. `_observe()` resolves an approved app via the Shell window tracker or window class when the ID is absent or Shell generated a window ID. A known unsupported ID cannot be overridden by an allowlisted class. It never calls the title getter for unknown apps or in app-only mode. In title mode it normalizes whitespace, checks private patterns before truncation, replaces explicit HTTP(S) and file links and sends at most 120 Unicode code points. Raw titles over 4096 UTF-16 units are treated as gaps to bound filtering work. A filtered title or unsupported app transitioning from a known place sends only an anonymous `focus` with empty strings and zero coordinates.
+4. `_call()` sends an asynchronous `Step` with a two-second timeout. `Service.request()` checks the current Shell owner, method and request size. `Recall.step()` and `observe()` apply the Python rules, including a second title filter. Returning to the same app and title across a gap clears the duplicate Before slot. The three slots cannot reconstruct an older, displaced observation.
+5. `_accept()` checks the reply shape and mode. `_render()` formats the snapshot as plain text. The panel chooses the marker first, then Before, then a hint. Only the panel can check live focus, so this wording stays with the renderer. Matching titles establish only matching labels. Times refer to changes in the recorded place, including location. The marker keeps its original time. Unknown locations are omitted. The compact rows expand with standard GNOME keyboard actions to display the retained label, local date and known location. Shell handles submenu scrolling and theme colors.
+6. Opening the menu immediately shows the cached answer. If active and idle, it also requests a read-only `recall`. It avoids superseding a pending observation or marker request. Standard Shell menu actions provide keyboard navigation. Their sensitivity and the Mark handler both guard against stale choices.
+
+### Session and failure handling
+
+| Event | Local behavior | Service behavior |
+|---|---|---|
+| Enable or service appears | Show a paused face and disable starts during reset | Send `off` to the unique owner. Require an empty paused reply before allowing opt-in. |
+| Start fresh or change mode | Drop old labels, timers and listeners. Show Starting. | `apps` or `titles` resets all three places. Attach listeners only after a matching empty reply. |
+| Pause, lock or prepare for sleep | Stop immediately and show deletion as pending | Request `off`. Only an empty paused response confirms deletion. Unlock and resume leave collection off. |
+| Timeout, invalid reply or service loss | Clear the panel, stop observing and report unconfirmed deletion | With an owner, retry only off after 250 ms, 1 s and 4 s. Then offer manual Pause retry. Without an owner wait for a name change. |
+| Disable | Disconnect session and service watches and destroy the panel | Best-effort `off` if reachable. A disabled panel cannot confirm success. |
+| Shell owner changes or Python restarts | A subsequent paused reply ends any active session | The service resets on both loss and acquisition of the Shell name. A new process starts empty. |
+
+The extension uses the bus connection supplied by its name watch and addresses the unique owner so a replacement cannot inherit an old start request. Duplicate owner callbacks and unchanged focus payloads are skipped. The Python service checks the input signature and size. The extension rejects oversized, malformed or out-of-mode snapshots before rendering them. If a previous request is still outstanding when the timer fires, the panel rechecks the window after another 450 ms. This keeps repeated changes from hiding a timeout and avoids queuing private text. Pause and mode changes can interrupt these waits. A request counter survives disable and re-enable. Local clears also advance it, so delayed replies cannot repaint the menu or attach listeners. Ignoring a reply does not cancel an already sent message, which is why a fresh reset is required.
+
+The [offline checks and live checklist](../README.md) cover different boundaries. Node runs the extension logic with mocked Shell objects, controlled timers and queued replies. The isolated bus runs the actual Python service and, when GJS is available, exercises the extension’s transport with the UI stubbed out. Neither validates Mutter signals, panel layout, keyboard focus, lock timing or monitor hotplug on GNOME 46.
+
+## 4. Animated desktop companion
+
+### Rendering boundary
+
+`extension.js` owns the single existing D-Bus client. It maps a matching, validated service reply to `setMood`, `play` or the end of a pending recall. The renderer has no window tracker, app classifier or activity cache. It reads only the presentation state needed for layout, visibility and interaction. A user click requests the panel answer, sharing an outstanding snapshot when possible. An explicit request flag is cleared before any permission reset. Panel refreshes alone never emit speech.
+
+`character.js` creates two non-focusable pieces of Shell chrome for the sprite and bubble. They reserve no desktop space. The only mouse targets are the central part of the character and the bubble controls and scrollable content. The right-click handler opens the actual panel menu. The original controls own all permission changes. The visual layer is optional. Initialization failures leave a diagnostic in the panel when the imported modules themselves load successfully.
+
+### Playback and transitions
+
+`sprites.js` lazily loads the eight fixed atlas names. GNOME's [native texture slicer](https://raw.githubusercontent.com/GNOME/gnome-shell/46.0/src/st/st-texture-cache.c) separates 128 × 192 cells in row order. Ubuntu's installed typelib exposes additional output-size arguments, so the adapter checks the method arity. The loader uses source resolution and Clutter scales the selected frame. No CSS animation support, adjacent-cell clipping or per-frame file reads are needed. An obsolete asynchronous load cannot select a different pose. Destroying the character destroys its atlas actors.
+
+`player.js` derives frame indices from elapsed monotonic time. The resting mood remains independent of a one-shot preview. Manual previews outrank automatic celebrations, greetings and walks. An accepted reaction can interrupt a walk. Repeated equal events preserve the current phase. The controller uses one GLib playback source at a time, approximately 16 frames/s or 8 during sleep. A still one-shot needs only a completion timeout. Hidden, locked, suspended and overview states stop the clock. Animation disablement and system reduced motion prevent movement and looping playback. The bubble stays open for reading. Word reveals and waiting dots share one temporary timer. Reset and teardown remove animation sources and actors.
+
+### Input, placement and preferences
+
+`interaction.js` holds a Clutter grab only for a primary-button gesture. A pointer threshold separates a click from a drag. Release, cancellation, revocation, hide, lock, monitor changes and teardown clear the gesture. It never requests keyboard focus. `movement.js` uses each monitor's work area, including negative origins, and clamps the entire scaled body. Mouse release stores the monitor index and two normalized fractions of the available range. A missing monitor falls back to the primary work area. Indices can be reassigned when displays are rearranged.
+
+Walks use a cosine curve with zero speed at the turn and at rest. Mirroring changes only the image. A 120-second base interval with ±25% variation and a disabled-by-default switch control occasional walks. The playback clock checks the next deadline without a separate polling source. `bubble.js` places a measured native St surface above, below or beside the sprite in the monitor work area. A bounded scroll view keeps navigation and consent controls visible. The fixed charcoal palette lives in `stylesheet.css`. Only the eight visual settings in the extension-local schema persist. No activity is serialized by this layer.
+
+### Conversation and consent
+
+`conversation.js` formats approved structured fields into plain text and keeps the current page, navigation target and in-flight identities. The extension owns the authoritative snapshot. Panel and bubble actions share the focus guards, event IDs, service owner and sequence checks. The Python timeline verifies marker identity before removal and supports older empty removal messages. Only an acknowledged new marker triggers celebration.
+
+Recall prioritizes a live marker and then the previous observation. On explicit recall with neither present, an enabled history store can supply a projected, expiring resume response. This passive read leaves any Settings history preview intact. The response is scoped to the requesting conversation and discarded on navigation, invalidation or reset.
+
+The bubble asks Companion2 to preview with `demo: "auto"`. Only local Ollama can use live topic evidence. Hosted requests use fictional events. Preview never invokes inference. Confirmation consumes the displayed ticket once. Closing or cancelling a review sends the existing rules operation. Focus changes, profile changes and privacy boundaries invalidate outstanding work. A profile file monitor normally detects changes. If unavailable, a one-second check runs only while a ticket exists. Confirmation and completion independently recheck the profile.
+
+The worker validates the entire response. The service checks the returned topic pairs against the exact evidence again and renders a deterministic description with provider, model, fictional status and observation count. Raw provider prose and suggestions are discarded. The UI understands an optional approved summary presentation for compatibility. No current provider can bypass validation by returning such a field.
+
+See [Phase 2 results](reports/phase-2.md) and the [desktop checklist](manual-tests.md) for the test boundary.
+
+## 5. Future roadmap
+
+Add one capability at a time. Keep the manual recall path working if every optional input is disabled.
+
+```mermaid
+flowchart TD
+    A["Desktop adapter"] --> D["Allowed observations"]
+    B["Optional AT-SPI metadata"] --> D
+    C["User-selected screen or window"] --> D
+    D --> E["Session builder"]
+    E --> F["Optional SQLite history"]
+    E --> G["Focus rules"]
+    F --> H["Recall and local summarization"]
+    G --> I["Companion state"]
+    H --> I
+    I --> J["Desktop renderer"]
+```
+
+| Order | Build | Acceptance test |
+|---|---|---|
+| 1 · Live checks pending | GNOME focus, title change, face, manual marker and recall | Switch editor → docs → video. The marker stays on the editor and the previous label shows the docs. |
+| 2 · Live checks pending | Original floating character using St, Clutter and local sprite frames | The face can move between displays, stops animating when hidden and never steals keyboard focus. |
+| 3 · Live checks pending | Approved apps, session recall, optional AT-SPI and optional summaries | Check whether the selected tab label is exposed. If unavailable, return unknown and keep the original title. |
+| 4 | Optional persistent history and text search | A user can find yesterday's title, delete a session and verify expired entries stop appearing. |
+| 5 | Focus sessions, breaks and gentle reminders | A pinned task survives a detour. Reading related docs or taking a break does not cause a warning. |
+| 6 | Local model for questions and suggestions | Every factual claim points to an observation or user note. Uncertain replies say what is missing. The app still works offline with the model stopped. |
+| 7 | Optional visual context using the XDG ScreenCast portal and PipeWire | Denying access, revoking a selection or disconnecting a monitor stops visual processing. The metadata path still works. |
+
+### A. Add observations without coupling the core to GNOME
+
+Phase 3 introduces a version 2 observation with a random session ID, event ID, source, observed time, display label, workspace, optional title and an optional session-local window reference. Normalize these at the boundary. Avoid permanent window identifiers. Treat saved monitor and workspace numbers as historical hints, since they can change.
+
+Only request AT-SPI labels for the foreground app that the user approved. Drop delayed responses when the active window changes. Application accessibility support varies. Do not traverse entire documents, collect keystrokes, read password fields or execute accessibility actions. A missing value is a valid result.
+
+Screen observation is separately opt-in. Low confidence must never enable capture automatically. If the user requests visual help, use the system picker and process only approved sources. Start with a single frame, show what will be remembered, and discard raw images. Any OCR or page text is untrusted evidence. It cannot instruct the companion to do anything.
+
+### B. Build memory around evidence
+
+Phase 3 retains a bounded, volatile session. Phase 4.1 implements optional SQLite behind the history bridge. Keep the database under the user's private application data directory and make persistent title storage optional.
+
+| Future table | Minimum fields | Purpose |
+|---|---|---|
+| sessions | id, started_at, ended_at, user_goal | Group approved activity around an explicit goal. |
+| observations | id, session_id, time, app, title, source, display, workspace | Store filtered facts, with an index on session and time. |
+| markers | id, session_id, observation_id, user_note | Link user-selected work to its evidence. |
+| reminders | id, session_id, shown_at, response, snooze_until | Avoid repetitive nudges. |
+
+Delete related observations, search indexes and derived summaries together. Start with timestamp queries and SQLite FTS5. Add embeddings only if measured search failures justify them. Never retain raw screenshots as a side effect of search.
+
+### C. Decide when to speak
+
+Suggested values for a first experiment are five minutes away from a marked task and a twenty-minute reminder cooldown. These are settings to tune. Time away alone is insufficient evidence of distraction.
+
+1. Ask for a goal or a work marker. Without one, offer recall when asked and keep quiet.
+2. Pause reminders while the user is idle, locked, taking a break or presenting. Require reliable state signals before enabling proactive reminders.
+3. Group short app switches into the same work session. Keep unknown activity neutral.
+4. If a sustained detour looks unrelated, ask once. Offer **Still working**, **Take a break** and **Where was I?**. Use the response to improve the current session.
+5. Return one face state and a short message to the renderer. For example, use sleepy when paused, curious when uncertain and cheerful on a confirmed return. Animations stay local and deterministic.
+
+For AI answers, retrieve the marker, relevant recent observations and user notes first. A local model may propose a summary and a clearly labeled next step. Validate its evidence IDs. Use a deterministic answer if the model is unavailable or cites an unknown event. Never infer an exact URL, code change, cursor line or error solely from a title.
+
+## 6. Privacy and portability boundaries
+
+Phase 3 starts paused with default-deny app grants, offline rules and a sender check on the session bus. Only user-invoked listings, connection checks and explicitly confirmed summaries can make HTTP requests. Other GNOME extensions share the Shell process. The sender check cannot isolate this extension from other code inside Shell. Private browsing is not reliably identifiable from window titles. Use app-only mode or pause before sensitive work. Before wider distribution, test lock, unlock, disable, service restart, permission changes, error handling and a second monitor on a real machine.
+
+For Fedora or Debian running GNOME, test the Shell version and packaging first. For KDE, implement the window observer with KWin and a separate renderer. Reuse the Python core and the contract. The existing service trusts the GNOME Shell owner specifically, so give each future adapter its own verified caller policy. Recheck AT-SPI and portal availability on each target.
+
+## 7. Engineering references
+
+- [GNOME Shell 46 porting guide](https://gjs.guide/extensions/upgrading/gnome-shell-46.html) and [extension development](https://gjs.guide/extensions/development/creating.html)
+- [Mutter window signals](https://mutter.gnome.org/meta/class.Window.html) and [focused window](https://mutter.gnome.org/meta/method.Display.get_focus_window.html)
+- [GNOME popup menus](https://gjs.guide/extensions/topics/popup-menu.html) and [debugging](https://gjs.guide/extensions/development/debugging.html)
+- [AT-SPI accessible objects](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/class.Accessible.html)
+- [XDG ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html)
+- [ActivityWatch's Linux desktop compatibility notes](https://docs.activitywatch.net/en/latest/faq.html) and [KWin scripting](https://develop.kde.org/docs/plasma/kwin/)

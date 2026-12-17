@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Doodle's seven-day limit even when Doodle is closed
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

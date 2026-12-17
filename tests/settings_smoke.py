@@ -1,0 +1,150 @@
+"""Run only via test.sh --settings, under Xvfb, with no desktop bus."""
+import os
+from pathlib import Path
+import tempfile
+import time
+from unittest.mock import patch
+
+if not (os.getenv('GSETTINGS_BACKEND') == 'memory' and os.getenv('DOODLE_TEST_DISPLAY') == '1'
+        and os.getenv('DBUS_SESSION_BUS_ADDRESS') == 'unix:path=/dev/null'):
+    raise SystemExit('Use bash test.sh --settings')
+
+cache = tempfile.TemporaryDirectory()
+os.environ['XDG_CACHE_HOME'] = cache.name
+import manage
+from companion import configuration as cfg
+from companion.settings import Adw, Gio, GLib, Settings
+from companion.catalog import normalize
+
+
+def settle():
+    deadline = time.monotonic() + 3
+    while window.busy or GLib.MainContext.default().pending():
+        assert time.monotonic() < deadline
+        GLib.MainContext.default().iteration(False)
+
+
+with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), \
+        patch('companion.inference.request') as network, patch('companion.credentials.store') as store:
+    Adw.init()
+    Path(tmp, 'gschemas.compiled').write_bytes(manage.package()[manage.COMPILED])
+    source = Gio.SettingsSchemaSource.new_from_directory(tmp, None, False)
+    privacy = Gio.Settings.new_full(source.lookup('org.gnome.shell.extensions.where-was-i.privacy', False),
+                                    None, None)
+    privacy.set_value('permissions', GLib.Variant('a{ss}', {'fixture.desktop': 'titles'}))
+    window = Settings(None, source)
+    window.present()
+    settle()
+    assert window.scope.get_selected() == window.startup.get_selected() == 0
+    window.scope.set_selected(1)
+    window.startup.set_selected(2)
+    assert privacy.get_boolean('all-apps') and privacy.get_string('startup') == 'titles'
+    window.show_apps({'new.desktop': 'Test app'})
+    window.app_rows['new.desktop'].set_selected(2)
+    assert privacy.get_value('permissions').unpack()['new.desktop'] == 'apps'
+    window.app_rows['new.desktop'].set_selected(1)
+    assert privacy.get_value('permissions').unpack()['new.desktop'] == 'ignore'
+    window.show_apps({})
+    window.app_rows['new.desktop'].set_selected(0)
+    assert 'new.desktop' not in privacy.get_value('permissions').unpack()
+    assert window.name == 'rules' and not cfg.path().exists()
+    window.provider.set_selected(1)
+    window.key.set_text('x'*40)
+    with patch('companion.credentials.remember', return_value=True) as save:
+        window.store_key()
+        settle()
+        save.assert_called_once()
+    assert not window.key.get_text()
+    items = normalize('openrouter', {'data': [{'id': cfg.TRIAL, 'name': 'Nemotron'},
+                                              {'id': 'sample/b', 'name': 'Other'}]})
+    with patch('companion.settings.adapter') as provider:
+        provider.return_value.list_models.return_value = items
+        window.refresh()
+        settle()
+        window.search.set_text('nemotron')
+        assert len(window.filtered) == 1
+        window.picker.set_selected(1)
+        assert window.model.get_text() == cfg.TRIAL
+        provider.return_value.test_connection.return_value = items[0]
+        window.test()
+        settle()
+        window.save()
+    assert cfg.load()['default_provider'] == 'openrouter'
+    window.provider.set_selected(2)
+    assert not window.key.get_visible()
+    window.model.set_text('example:1b')
+    window.temp.set_value(0.7)
+    window.save()
+    assert cfg.load()['profiles']['ollama']['temperature'] == 0.7
+    window.provider.set_selected(3)
+    window.url.set_text('https://example.org/v1')
+    window.auth.set_active(False)
+    window.model.set_text('fixture')
+    window.save()
+    assert not cfg.load()['profiles']['custom']['auth']
+    window.provider.set_selected(1)
+    assert window.model.get_text() == cfg.TRIAL
+    window.provider.set_selected(0)
+    window.save()
+    assert cfg.load()['default_provider'] == 'rules'
+    window.provider.set_selected(4)
+    assert window.name == "nvidia" and window.key.get_visible() and not window.url.get_visible()
+    window.model.set_text("nvidia/fixture-chat")
+    window.save()
+    assert cfg.load()["default_provider"] == "nvidia"
+    window.destroy()
+    from tests.test_timeline import Session
+    from tests.test_events import sample
+    fixture = Session()
+    fixture.setUp()
+    fixture.visit(sample(title='Project'))
+    fixture.mark()
+    fixture.do('notes', goal='Fix JWT', note='Try example')
+    view = fixture.visit(sample(title='Reference'))
+    window = Settings(None, source, connected=True)
+    window.present()
+    view['model'] = dict(ticket='abc', preview='fictional request', status='Review first')
+    window.update_session(view)
+    settle()
+    assert window.goal.get_text() == 'Fix JWT'
+    assert not privacy.get_boolean('history') and not privacy.get_boolean('history-notes')
+    with patch.object(window, 'send') as sent:
+        window.set_visible_page(window.archive_page)
+        settle()
+        window.fetch_day()
+        assert sent.call_args.args[1]['op'] == 'page'
+        day = window.days[0]
+        row = dict(app='Synthetic <app>', activity='foreground', id='12345678', source='app_only',
+                   local_time='08:00', seconds=100, marked=True, goal='Review <example>')
+        total = dict(day=day, screen_seconds=100, focus_seconds=100, unknown_seconds=0, idle_seconds=0)
+        window.display_archive(dict(status='History paused', summary=[total], rows=[row],
+                                    apps=[dict(total,app='Test',app_id='test.desktop')]))
+        assert '<example>' in window.archive_text.get_text() and '100 s' in window.totals.get_subtitle()
+        window.recovery.set_expanded(True)
+        window.display_archive(dict(resume=dict(last=row, marked=None)))
+        assert 'Synthetic' in window.resume_rows[0].get_subtitle()
+        window.display_archive({})
+        assert not window.archive_text.get_text() and not window.recovery.get_expanded()
+    assert window.review.get_visible() and not window.review.get_expanded()
+    assert window.confirm.get_visible() and window.payload.get_text() == 'fictional request'
+    assert not window.confirm.get_sensitive()
+    window.review.set_expanded(True)
+    assert window.confirm.get_sensitive()
+    with patch.object(window, 'send') as send:
+        window.confirm.emit('clicked')
+        send.assert_called_once_with('confirm', {'ticket': 'abc'})
+    window.update_session(None)
+    assert not window.confirm.get_visible() and not window.goal.get_text()
+    assert not window.payload.get_text() and not window.recent_ids
+    window.destroy()
+    import subprocess
+    import json
+    child = subprocess.run(['/usr/bin/python3', '-Bs', '-m', 'companion.settings', '--panel'],
+                           input=json.dumps(dict(view=view, present=True)) + '\n',
+                           env={**os.environ, 'XDG_DATA_HOME': tmp}, capture_output=True,
+                           text=True, timeout=8)
+    assert child.returncode == 0 and 'Traceback' not in child.stderr, child.stderr
+    store.assert_not_called()
+    network.assert_not_called()
+cache.cleanup()
+print('PASS  GTK4 settings under Xvfb with temporary profiles, memory schemas and fake providers')

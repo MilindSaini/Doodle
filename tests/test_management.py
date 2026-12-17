@@ -38,7 +38,7 @@ class PackagingTests(unittest.TestCase):
         for path in extras:
             path.write_text('keep')
         layout.apply('update')
-        self.assertEqual(layout.unit.read_bytes(), (manage.ROOT / manage.UNIT).read_bytes())
+        self.assertEqual(layout.unit.read_bytes(), manage.source_path(manage.UNIT).read_bytes())
         layout.apply('uninstall')
         self.assertFalse(layout.link.is_symlink())
         self.assertFalse(any(path.exists() for path in layout.files.values()))
@@ -135,7 +135,7 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(before, {p: p.read_bytes() for p in layout.files.values()})
 
     def test_unit_contract_and_order(self):
-        unit = (manage.ROOT / manage.UNIT).read_text().splitlines()
+        unit = manage.source_path(manage.UNIT).read_text().splitlines()
         for line in ['PartOf=graphical-session.target', 'After=graphical-session-pre.target',
                      'WantedBy=graphical-session.target', 'Restart=on-failure',
                      'RestartForceExitStatus=SIGTERM', 'Type=dbus', 'BusName=' + manage.BUS,
@@ -175,3 +175,86 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             layout.apply('update')
         self.commands.assert_not_called()
+
+    def test_phase_two_manifest_upgrade(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        for name in set(manifest) - set(manage.PHASE_TWO):
+            layout.files[name].unlink()
+            del manifest[name]
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+        self.assertTrue((layout.addon/'panel.js').is_file())
+        self.assertTrue((layout.app/'companion/accessibility.py').is_file())
+        self.assertFalse((layout.app/'scenario.json').exists())
+
+    def test_packaged_imports(self):
+        import ast
+        import re
+        from pathlib import PurePosixPath
+        files = manage.package()
+        for name, raw in files.items():
+            if name.endswith('.js'):
+                for relative in re.findall(r"from './([^']+)'", raw.decode()):
+                    self.assertIn(str(PurePosixPath(name).parent / relative), files)
+            if name.endswith('.py'):
+                for node in ast.walk(ast.parse(raw)):
+                    if isinstance(node, ast.ImportFrom) and node.level:
+                        modules = [node.module] if node.module else [a.name for a in node.names]
+                        for dependency in modules:
+                            self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
+        self.assertEqual(len(files), 46)
+
+    def test_upgrade_pre_conversation_manifest(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        name = 'gnome/character/conversation.js'
+        layout.files[name].unlink()
+        del manifest[name]
+        self.assertEqual(set(manifest), set(manage.V9))
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(layout.files[name].read_bytes(), manage.package()[name])
+
+    def test_phase_three_manifest_upgrade(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        self.assertEqual(len(manage.PHASE_THREE), 37)
+        for name in set(manifest) - set(manage.PHASE_THREE):
+            layout.files[name].unlink()
+            del manifest[name]
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+        self.assertTrue((layout.app/'companion/settings.py').is_file())
+        layout.apply('uninstall')
+        self.assertFalse(layout.app.exists())
+
+    def test_migrate_only_existing_kit_timer_service(self):
+        cleaner = self.layout.unit.parent / 'doodle-history-clean.service'
+        cleaner.parent.mkdir(parents=True, exist_ok=True)
+        cleaner.write_bytes((manage.ROOT/'reference/phase-4.1/systemd'/cleaner.name).read_bytes())
+        self.layout.apply('install')
+        self.assertIn('where-was-i-starter',cleaner.read_text())
+        self.assertIn('companion.history --purge',cleaner.read_text())
+        self.assertFalse(cleaner.with_suffix('.timer').exists())
+
+    def test_v7_staged_service_import(self):
+        from subprocess import Popen, PIPE
+        self.layout.apply('install')
+        installed = self.layout.validate()
+        for name in set(installed) - set(manage.V7):
+            self.layout.files[name].unlink()
+            del installed[name]
+        self.layout.manifest.write_text(json.dumps(installed))
+        self.layout.apply('update')
+        with Popen(['/usr/bin/python3','-BsE','-c',
+                    'import companion.service,doodle_memory;print(doodle_memory.__file__)'],
+                   cwd=self.layout.app, stdout=PIPE, text=True) as proc:
+            self.assertEqual(Path(proc.communicate(timeout=5)[0].strip()),
+                             self.layout.app/'doodle_memory/__init__.py')
+            self.assertEqual(proc.returncode, 0)
