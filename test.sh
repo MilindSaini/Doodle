@@ -32,6 +32,9 @@ fi
 if [[ "${1:-}" = "--bus" ]]; then
     dbus-run-session -- env WWI_ISOLATED_TEST=1 /usr/bin/python3 -B -m tests.dbus_smoke
 fi
+if [[ "${1:-}" = "--shell" ]]; then
+    /usr/bin/python3 -B -m tests.shell_smoke
+fi
 if [[ "${1:-}" = "--settings" ]]; then
     if command -v xvfb-run >/dev/null && command -v xauth >/dev/null; then
         env GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none DOODLE_TEST_DISPLAY=1 \

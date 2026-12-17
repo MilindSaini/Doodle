@@ -15,6 +15,13 @@ class Fake:
 
 
 class Answers(unittest.TestCase):
+    def test_optional_suggestion_can_be_null(self):
+        data = dict(json.loads(response()), suggestion=None)
+        self.assertEqual(validate(json.dumps(data), fixture()), [('e2', ['authentication', 'jwt'])])
+        for invalid in (dict(summary=None), dict(suggestion=[]), dict(unknown=None)):
+            with self.assertRaises(ValueError):
+                validate(json.dumps({**data, **invalid}), fixture())
+
     def test_grounded(self):
         self.assertEqual(answer(Fake(), fixture(), Event()), [('e2', ['authentication', 'jwt'])])
         for bad in ['bad', '[]', response('e99'), response('e3'), response('e1'),

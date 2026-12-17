@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import {POSES} from './player.js';
 
@@ -20,41 +21,58 @@ export class Sprites {
         if (!this.atlases.has(name)) {
             const cache = St.TextureCache.get_default();
             const file = this.directory.get_child(name + '.png');
-            const ready = () => {
-                if (!this.parent)
-                    return;
-                const entry = this.atlases.get(name);
-                entry.ready = entry.actor.get_n_children() === 32;
-                if (!entry.ready) {
-                    this.onError();
-                    return;
-                }
-                if (this.wanted?.name === name)
-                    this._paint(entry.actor);
-            };
-            // Ubuntu backported the extra output-size parameters to Shell 46.
-            const actor = cache.load_sliced_image.length === 8
-                ? cache.load_sliced_image(file, 128, 192, 128, 192, 1, 1, ready)
-                : cache.load_sliced_image(file, 128, 192, 1, 1, ready);
-            actor.hide();
-            actor.set_size(128, 192);
-            actor.set_pivot_point(0.5, 0.5);
-            this.parent.add_child(actor);
-            this.atlases.set(name, {actor, ready: false});
+            if (!cache.load_sliced_image) {
+                const actor = new St.Widget({layout_manager: new Clutter.FixedLayout(),
+                    clip_to_allocation: true, width: 128, height: 192});
+                const sheet = cache.load_file_async(file, 1024, 768, 1, 1);
+                sheet.set_size(1024, 768);
+                actor.add_child(sheet);
+                actor.set_pivot_point(0.5, 0.5);
+                this.parent.add_child(actor);
+                this.atlases.set(name, {actor, sheet, ready: true});
+            } else {
+                this._loadSliced(cache, file, name);
+            }
         }
         const entry = this.atlases.get(name);
         if (entry.ready)
-            this._paint(entry.actor);
+            this._paint(entry);
     }
 
-    _paint(actor) {
+    _loadSliced(cache, file, name) {
+        const ready = () => {
+            if (!this.parent)
+                return;
+            const entry = this.atlases.get(name);
+            entry.ready = entry.actor.get_n_children() === 32;
+            if (!entry.ready) {
+                this.onError();
+                return;
+            }
+            if (this.wanted?.name === name)
+                this._paint(entry);
+        };
+        // Ubuntu backported the extra output-size parameters to Shell 46.
+        const actor = cache.load_sliced_image.length === 8
+            ? cache.load_sliced_image(file, 128, 192, 128, 192, 1, 1, ready)
+            : cache.load_sliced_image(file, 128, 192, 1, 1, ready);
+        actor.hide();
+        actor.set_size(128, 192);
+        actor.set_pivot_point(0.5, 0.5);
+        this.parent.add_child(actor);
+        this.atlases.set(name, {actor, ready: false});
+    }
+
+    _paint({actor, sheet}) {
         const {width, index, left} = this.wanted;
         if (this.current !== actor) {
             this.current?.hide();
             this.current = actor;
             actor.show();
         }
-        const cell = actor.get_child_at_index(index);
+        if (sheet)
+            sheet.set_position(-(index % 8) * 128, -Math.floor(index / 8) * 192);
+        const cell = sheet ?? actor.get_child_at_index(index);
         if (this.frame !== cell) {
             this.frame?.hide();
             this.frame = cell;

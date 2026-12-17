@@ -2,7 +2,7 @@
     "uuid": "where-was-i@companion.local",
     "name": "Where Was I?",
     "description": "An opt-in panel companion for recalling your last app or marked work. Optional title mode may expose private information. Optional local seven-day history.",
-    "shell-version": ["46"],
+    "shell-version": ["46", "50"],
     "session-modes": ["user"],
     "settings-schema": "org.gnome.shell.extensions.where-was-i",
     "version": 10

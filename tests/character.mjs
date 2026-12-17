@@ -89,7 +89,13 @@ const layout = Object.assign(new Actor(), {monitors, primaryMonitor: monitors[0]
         const m = this.monitors[i];
         return {...m, y: m.y + 32, height: m.height - 80};
     },
-    addChrome(actor, params) { assert.equal(params.affectsInputRegion, false); chrome.add(actor); },
+    addChrome(actor, params) {
+        if (shell.PACKAGE_VERSION === '50.1')
+            assert(!('affectsInputRegion' in params));
+        else
+            assert.equal(params.affectsInputRegion, false);
+        chrome.add(actor);
+    },
     removeChrome(actor) { assert(chrome.delete(actor)); }});
 const Main = {layoutManager: layout, sessionMode: new Actor(), overview: new Actor({visible: false})};
 const global = {display: Object.assign(new Actor(), {get_monitor_in_fullscreen: i => fullscreen === i}),
@@ -102,10 +108,11 @@ const PopupMenu = {PopupSubMenuMenuItem: SubMenu, PopupSwitchMenuItem: Actor, Po
 const source = ['player', 'movement', 'interaction', 'sprites', 'conversation', 'bubble', 'character']
     .map(name => fs.readFileSync('gnome/character/' + name + '.js', 'utf8')
         .replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
+const shell = {PACKAGE_VERSION: '46.0', GLib, Main, St, global, PopupMenu,
+    Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1}},
+    Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}}};
 const {Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups} = vm.runInNewContext(
-    source + '\n({Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups})',
-    {GLib, Main, St, global, PopupMenu, Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1}},
-        Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}}});
+    source + '\n({Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups})', shell);
 
 const player = new Player();
 player.setMood('focus', 0);
@@ -304,8 +311,15 @@ const owner = {...extension, _generation: 1, _view: snapshot,
     _phase: {act: (key, params) => calls.push([key, params])},
     _workAction(key, id) { calls.push([key, id]); return true; },
     _cancelReview() { calls.push(['rules']); snapshot.model = null; }};
+shell.PACKAGE_VERSION = '50.1';
+delete cache.load_sliced_image;
+cache.load_file_async = () => new Actor();
 const friend = new Character(owner, menu, () => assert.fail('legacy request'));
 friend.start();
+assert.equal(chrome.size, 2);
+assert(friend.sprites.current.clip_to_allocation);
+friend.sprites.draw('sleep', 31, 96, false);
+assert.deepEqual([friend.sprites.frame.x, friend.sprites.frame.y], [-896, -576]);
 const dialog = friend.conversation, surface = friend.bubble;
 const choose = key => surface.buttons.get(key).emit('clicked');
 const ack = (action, fields) => {
@@ -313,13 +327,16 @@ const ack = (action, fields) => {
     dialog.accept(action, snapshot);
     dialog.refresh();
 };
-const keypress = key => surface._key({get_key_symbol: () => key, get_state: () => 0});
+const keypress = key => global.stage.focus.emit('key-press-event',
+    {get_key_symbol: () => key, get_state: () => 0});
 friend.recall();
 assert(surface.card.body.includes(complex));
 assert(surface.timer);
 surface.buttons.get('answer').grab_key_focus();
 keypress(3);
 assert.equal(surface.label.text, surface.card.body);
+keypress(4);
+assert.equal(global.stage.focus, surface.buttons.get('more'));
 choose('more');
 assert.deepEqual(Array.from(surface.rows, r => r.accessible_name), ['Last observed place', 'Marked work',
     'Where was I?', 'Mark work', 'AI summary', 'Review AI summary…']);

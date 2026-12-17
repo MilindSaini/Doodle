@@ -36,6 +36,13 @@ assert.equal(take('titles', windowFor('org.mozilla.firefox.desktop')), null);
 assert.equal(reads, 0);
 w.get_title = () => 'Private browsing canary';
 assert.equal(take(), null);
+for (const prefix of ['nvapi-', 'sk-or-v1-']) {
+    w.get_title = () => 'Example ' + prefix + 'x'.repeat(24);
+    assert.equal(take(), null);
+}
+assert.equal(api.filterTitle('x'.repeat(119) + ' tail'), 'x'.repeat(119));
+assert.equal(api.filterTitle('task-authentication-tests'), 'task-authentication-tests');
+assert.equal(api.filterTitle('Hello\ue000World'), 'Hello World');
 w.get_title = () => 'Doc https://example.org/q?key=test /home/test';
 assert.equal(take().title, 'Doc [link] [link]');
 policy.set(id, 'titles');

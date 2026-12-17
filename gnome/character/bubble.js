@@ -61,12 +61,11 @@ export class Bubble {
         this.timer = this.layoutTimer = 0;
         this.actor = new St.Widget({visible: false, reactive: false,
             layout_manager: new Clutter.FixedLayout()});
-        this.actor.connect('key-press-event', (_actor, event) => this._key(event));
         this.surface = new St.BoxLayout({vertical: true, style_class: 'doodle-bubble'});
         this.pointer = new St.Label({style_class: 'doodle-pointer'});
         this.actor.add_child(this.surface);
         this.actor.add_child(this.pointer);
-        Main.layoutManager.addChrome(this.actor, {affectsInputRegion: false, affectsStruts: false});
+        pet.addChrome(this.actor);
     }
 
     get visible() {
@@ -81,6 +80,8 @@ export class Bubble {
             button.add_style_pseudo_class('insensitive');
         else {
             this.controls.push(button);
+            // Handle navigation before St consumes the focused button's key event.
+            button.connect('key-press-event', (_actor, event) => this._key(event));
             button.connect('clicked', () => {
                 if (this.buttons?.get(key) !== button)
                     return;
@@ -164,7 +165,10 @@ export class Bubble {
         this.scroll = new St.ScrollView({hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC, overlay_scrollbars: true});
         this.content = new St.BoxLayout({vertical: true, style_class: card.rows ? 'doodle-list' : 'doodle-copy'});
-        this.scroll.add_child(this.content);
+        if (this.scroll.set_child)
+            this.scroll.set_child(this.content);
+        else
+            this.scroll.add_child(this.content);
         this.surface.add_child(this.scroll);
         for (const [i, spec] of (card.rows ?? []).entries()) {
             if (i === 4)

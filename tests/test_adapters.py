@@ -14,7 +14,10 @@ class Adapters(unittest.TestCase):
 
     def test_filters(self):
         self.assertEqual(filtered('Notes https://test.invalid/?x=1'), 'Notes [link]')
-        for forbidden in ['Private window', 'API_KEY=x', 'SELECT token FROM account', 'Password']:
+        self.assertEqual(filtered('x' * 119 + ' tail'), 'x' * 119)
+        self.assertEqual(filtered('task-authentication-tests'), 'task-authentication-tests')
+        for forbidden in ['Private window', 'API_KEY=x', 'SELECT token FROM account', 'Password',
+                          'notes nvapi-' + 'x' * 24, 'sk-or-v1-' + 'x' * 24]:
             self.assertIsNone(filtered(forbidden))
 
     def test_generic(self):

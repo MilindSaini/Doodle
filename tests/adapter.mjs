@@ -576,6 +576,7 @@ function reply(op, fields = {}) {
 }
 reply('off');
 const appWin = focus('novel', 'Title');
+appWin.main_monitor = null;
 appWin.get_app_info = () => ({get_id: appWin.get_id, get_display_name: () => 'Novel'});
 reads = 0;
 ext._apps.activate();
@@ -646,7 +647,7 @@ const celebration = cosmetics.filter(e => e[1] === 'celebrate').length;
 ext._mark.activate();
 reply('mark', {mark: enriched});
 assert.equal(cosmetics.filter(e => e[1] === 'celebrate').length, celebration);
-appWin.emit('workspace-changed');
+appWin.emit('notify::main-monitor');
 ready();
 reply('invalidate', {active: false});
 assert.equal(events.length, 0);

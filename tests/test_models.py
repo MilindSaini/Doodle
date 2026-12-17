@@ -187,6 +187,13 @@ class ContextIntegration(Session):
 
 
 class NvidiaDirect(unittest.TestCase):
+    def test_lightning_preview_reserves_output_for_json(self):
+        model = 'nvidia/nemotron-3.5-lightning-30b-a3b'
+        preview = Gateway('nvidia', cfg.profile('nvidia', model)).preview(None)
+        self.assertEqual(preview['chat_template_kwargs'], {'enable_thinking': False})
+        other = Gateway('nvidia', cfg.profile('nvidia', 'other/chat')).preview(None)
+        self.assertNotIn('chat_template_kwargs', other)
+
     @patch('companion.credentials.lookup', return_value='nvapi-' + 'x'*30)
     @patch('companion.inference.HTTPSConnection')
     def test_direct_discovery_and_generation(self, connect, key):

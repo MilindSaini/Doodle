@@ -88,6 +88,12 @@ def output(*args):
         return None
 
 
+def supported_shell(version):
+    major = re.match(r'GNOME Shell (\d+)\b', version or '')
+    versions = json.loads(source_path('gnome/metadata.json').read_text())['shell-version']
+    return major is not None and major[1] in versions
+
+
 def systemctl(*args):
     subprocess.run(['systemctl', '--user', *args], check=True, timeout=30)
 
@@ -243,7 +249,7 @@ class Installation:
                 problems.append(name)
 
         shell = output('gnome-shell', '--version')
-        report('Shell', shell or 'unknown', re.search(r'\b46\b', shell or ''))
+        report('Shell', shell or 'unknown', supported_shell(shell))
         session = os.getenv('XDG_SESSION_TYPE', 'unknown')
         desktop = os.getenv('XDG_CURRENT_DESKTOP', 'unknown')
         report('Session', f'{desktop} / {session}', session == 'wayland' and 'GNOME' in desktop)
@@ -275,6 +281,9 @@ class Installation:
                        '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner', 's', BUS)
         report('Session bus', 'reachable' if owner else 'unavailable', owner is not None)
         report('Companion bus name', 'owned' if owner == 'b true' else 'absent or unknown', owner == 'b true')
+        if not any(os.path.lexists(p) for p in (self.app, self.addon, self.unit, self.old, self.link)):
+            report('Installation', 'Not installed. Run bash install.sh.', False)
+            return 1
         try:
             installed_files = self.validate()
             target = self.link.is_symlink()
@@ -299,8 +308,8 @@ def main(action):
     check(os.geteuid() != 0, 'Run as the desktop user without sudo.')
     os.umask(0o077)
     if action != 'uninstall':
-        check(re.search(r'\b46\b', output('gnome-shell', '--version') or '') and
-              os.getenv('XDG_SESSION_TYPE') == 'wayland', 'Requires GNOME 46 on Wayland.')
+        check(supported_shell(output('gnome-shell', '--version')) and
+              os.getenv('XDG_SESSION_TYPE') == 'wayland', 'Requires GNOME Shell 46 or 50 on Wayland.')
         check(output('/usr/bin/python3', '-Bs', '-c', 'from gi.repository import Gio, GLib') == '',
               'Missing system Python Gio or GLib.')
         systemctl('is-active', '--quiet', TARGET)

@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
+import {PACKAGE_VERSION} from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Player, POSES, PRIORITY} from './player.js';
@@ -31,11 +32,16 @@ export class Character {
         this.theme = St.ThemeContext.get_for_stage(global.stage);
     }
 
+    addChrome(actor) {
+        // Shell 50 removed affectsInputRegion from the accepted chrome options.
+        const options = PACKAGE_VERSION.startsWith('46.') ? {affectsInputRegion: false} : {};
+        Main.layoutManager.addChrome(actor, options);
+    }
+
     start() {
         this.stage = new St.Widget({visible: false, reactive: false, can_focus: false,
             layout_manager: new Clutter.FixedLayout()});
-        Main.layoutManager.addChrome(this.stage, {affectsInputRegion: false,
-            affectsStruts: false, trackFullscreen: false});
+        this.addChrome(this.stage);
         this.sprites = new Sprites(this.stage, this.directory, () => this._failed());
         this.input = new Interaction(this.stage, this);
         this.bubble = new Bubble(this, (key, target) => this.conversation.action(key, target));

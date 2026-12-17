@@ -54,6 +54,13 @@ class StorageTests(Sandbox):
         policy.update(options)
         return self.db.record(e or example(), **policy)
 
+    def test_provider_key_filter(self):
+        secret = 'nvapi-' + 'x' * 24
+        self.add(example(title=secret))
+        self.assertFalse(self.db.recent())
+        self.add(example(next_step=secret))
+        self.assertIsNone(self.db.recent()[0]['next_step'])
+
     def test_persistence_and_permissions(self):
         self.add()
         path = self.db.path

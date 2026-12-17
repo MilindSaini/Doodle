@@ -23,6 +23,9 @@ def body(provider, model, evidence, temperature=0.3, max_tokens=1024, paid=False
     if provider != 'ollama':
         evidence = fixture()
         options = dict(max_tokens=max_tokens, temperature=temperature)
+        if provider == 'nvidia' and model == 'nvidia/nemotron-3.5-lightning-30b-a3b':
+            # Keep the small output budget for the JSON answer.
+            options['chat_template_kwargs'] = {'enable_thinking': False}
         if provider == 'openrouter':
             route = dict(allow_fallbacks=False)
             if model == TRIAL:

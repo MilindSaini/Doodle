@@ -18,7 +18,7 @@ let startupChecked = false;
 const SERVICE = 'local.wherewasi.Companion';
 const PATH = '/local/wherewasi/Companion';
 const RESET_DELAYS = [250, 1000, 4000];
-const PRIVATE = /incognito|inprivate|private (window|browsing|tab)|password|keyring/i;
+const PRIVATE = /incognito|inprivate|private (window|browsing|tab)|password|keyring|\b(?:nvapi|sk)-[\w.-]{16,}/i;
 const APPS = Object.freeze({
     'code': 'VS Code', 'com.visualstudio.code': 'VS Code', 'code_code': 'VS Code',
     'google-chrome': 'Chrome', 'google-chrome-stable': 'Chrome',
@@ -180,7 +180,8 @@ export default class WhereWasI extends Extension {
         try {
             this._character = new Character(this, menu, () => this._requestAnswer());
             this._character.start();
-        } catch {
+        } catch (error) {
+            console.error('Doodle character startup failed', error);
             this._character?.destroy();
             this._character = null;
             row('Doodle unavailable · run doctor.sh');
@@ -437,7 +438,8 @@ export default class WhereWasI extends Extension {
         }
         this._window = win;
         const changed = () => this._schedule(win);
-        for (const signal of ['position-changed', 'monitor-changed', 'workspace-changed',
+        const monitorSignal = 'main_monitor' in win ? 'notify::main-monitor' : 'monitor-changed';
+        for (const signal of ['position-changed', monitorSignal, 'workspace-changed',
             'notify::minimized', 'notify::fullscreen', 'notify::wm-class'])
             this._windowSignals.push(win.connect(signal, changed));
         if (this._mode === 'titles')

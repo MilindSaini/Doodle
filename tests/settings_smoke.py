@@ -1,4 +1,4 @@
-"""Run only via test.sh --settings, under Xvfb, with no desktop bus."""
+"""Exercise settings on an isolated Xvfb or Wayland display with no desktop bus."""
 import os
 from pathlib import Path
 import tempfile
@@ -147,4 +147,4 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     store.assert_not_called()
     network.assert_not_called()
 cache.cleanup()
-print('PASS  GTK4 settings under Xvfb with temporary profiles, memory schemas and fake providers')
+print('PASS  GTK4 settings with temporary profiles, memory schemas and fake providers')

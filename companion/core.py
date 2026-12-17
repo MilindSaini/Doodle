@@ -6,7 +6,8 @@ from typing import Callable
 
 # Only the GNOME adapter knows how to translate desktop IDs into these names.
 APPS = frozenset({"VS Code", "Chrome", "Chromium", "Firefox", "Files"})
-PRIVATE = re.compile(r"incognito|inprivate|private (window|browsing|tab)|password|keyring", re.I)
+PRIVATE = re.compile(r"incognito|inprivate|private (window|browsing|tab)|password|keyring|"
+                     r"(?a:\b(?:nvapi|sk)-[\w.-]{16,})", re.I)
 LINK = re.compile(r"(?:https?|file)://\S+", re.I)
 
 

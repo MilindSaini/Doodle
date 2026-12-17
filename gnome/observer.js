@@ -11,7 +11,7 @@ export function identify(win, tracker) {
         const entry = app.get_app_info();
         if (entry?.get_id() !== id)
             return null;
-        const clean = value => (value ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+        const clean = value => (value ?? '').replace(/[\p{C}\s]+/gu, ' ').trim();
         const name = clean(entry.get_display_name() || entry.get_name());
         if (!name || name.length > 100 || name !== filterTitle(name) || /[\/\\?]/.test(name))
             return null;
@@ -62,11 +62,13 @@ export class Permissions {
 export function filterTitle(value) {
     if (typeof value !== 'string' || value.length > 4096)
         return null;
-    const raw = value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+    const raw = value.replace(/[\p{C}\s]+/gu, ' ').trim();
+    if (/\b(?:nvapi|sk)-[\w.-]{16,}/i.test(raw))
+        return null;
     if (/incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer |api[_ -]?key|secret[=:]|token[=:]|(?:^|\s)(?:select .+ from |insert into |update .+ set |delete from )|[$#]>? /i.test(raw))
         return null;
     return Array.from(raw.replace(/\S*(?:\/|\\|\?|www\.|@)\S*/gi, '[link]'))
-        .slice(0, 120).join('');
+        .slice(0, 120).join('').trimEnd();
 }
 
 export function sample(win, tracker, permissions, mode) {

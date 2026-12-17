@@ -5,7 +5,8 @@ BROWSERS = {'google-chrome', 'google-chrome-stable', 'com.google.chrome', 'chrom
             'chromium-browser', 'chromium_chromium', 'org.chromium.chromium',
             'firefox', 'firefox_firefox', 'org.mozilla.firefox'}
 EDITORS = {'code', 'code_code', 'com.visualstudio.code'}
-BLOCK = re.compile(r'incognito|inprivate|private (window|browsing|tab)|password|keyring|'
+BLOCK = re.compile(r'(?a:\b(?:nvapi|sk)-[\w.-]{16,})|'
+                   r'incognito|inprivate|private (window|browsing|tab)|password|keyring|'
                    r'bearer |api[_ -]?key|secret[=:]|token[=:]|(?:^|\s)(?:select .+ from |'
                    r'insert into |update .+ set |delete from )|[$#]>? ', re.I)
 
@@ -16,7 +17,7 @@ def filtered(text):
     text = ' '.join(''.join(c if c.isprintable() else ' ' for c in text).split())
     if BLOCK.search(text):
         return None
-    return re.sub(r'\S*(?:/|\\|\?|www\.|@)\S*', '[link]', text, flags=re.I)[:120]
+    return re.sub(r'\S*(?:/|\\|\?|www\.|@)\S*', '[link]', text, flags=re.I)[:120].rstrip()
 
 
 def hints(app_id, title):

@@ -14,7 +14,9 @@ from typing import Iterable
 RETENTION = 7 * 24 * 3600
 VERSION = 2
 APP_ID = 0x444F4F44
-BLOCK = re.compile(r'(?i)\b(incognito|inprivate|private (window|browsing)|password|keyring|bearer|api[_ -]?key|access[_ -]?token)\b|://|\bwww\.|(?:^|\s)(?:/|~/|[a-z]:\\)|\b\S+@\S+\.\S+')
+BLOCK = re.compile(r'(?i)(?a:\b(?:nvapi|sk)-[\w.-]{16,})|'
+                   r'\b(incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer|api[_ -]?key|access[_ -]?token)\b|'
+                   r'://|\bwww\.|(?:^|\s)(?:/|~/|[a-z]:\\)|\b\S+@\S+\.\S+')
 ROLES = ('app','title','label')
 
 def default_root():

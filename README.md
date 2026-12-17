@@ -1,8 +1,32 @@
 # Doodle · Where Was I?
 
-Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
+Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
 See the [native bubble report](docs/reports/bubble.md), [Phase 4.1 report](docs/reports/phase-4.md), [architecture](docs/architecture.md), [project context](docs/project-context.md) and [manual verification checklist](docs/manual-tests.md).
+
+## Run Doodle
+
+Use a terminal in your Ubuntu GNOME Wayland desktop session. GNOME Shell 50.1 is supported. Run these commands as your regular desktop user.
+
+**1. Install once.** If the installer already printed `Files installed`, go straight to step 2. For a fresh installation, run:
+
+```bash
+cd ~/Programs/Doodle
+bash install.sh
+```
+
+The installer starts the companion service and enables it for future graphical logins. To upgrade an existing installation, follow [Update an existing installation](#update-an-existing-installation).
+
+**2. Sign out of GNOME and sign back in.** This lets GNOME Shell discover the extension. If you tried enabling it immediately after installing and saw `Extension “where-was-i@companion.local” does not exist`, complete this sign-out and sign-in first.
+
+**3. Enable Doodle and verify it.** Open a terminal in the new session and run:
+
+```bash
+gnome-extensions enable where-was-i@companion.local
+bash ~/Programs/Doodle/doctor.sh
+```
+
+Look for `OK  Extension active  True` and `OK  where-was-i.service  active`. Click the Doodle character to open its menu, or click the panel face to manage observation. Observation starts paused.
 
 ## Repository layout
 
@@ -62,7 +86,7 @@ systemctl --user enable --now doodle-history-clean.timer
 
 Before uninstall or rollback, disable the optional timer if installed with `systemctl --user disable --now doodle-history-clean.timer`. Remove only those two optional unit files from the user unit directory and run `systemctl --user daemon-reload`. The main uninstaller leaves the history directory and keyring intact. To remove the database itself, stop the service and optional cleaner first, verify the path and remove only the dedicated `doodle/history` directory in Files.
 
-For a functional rollback, turn off history, choose Stay paused at login and continue using live recall. To return to a trusted version 7 checkout, use this version's `bash uninstall.sh`, then run `bash install.sh` from that checkout and follow the fresh-login enable steps below. Version 7 does not access the database. Schema 1 migrates to schema 2 on open. Never point a schema 1 writer or cleaner at a migrated store. No downgrade is performed.
+For a functional rollback, turn off history, choose Stay paused at login and continue using live recall. To return to a trusted version 7 checkout, use this version's `bash uninstall.sh`, then run `bash install.sh` from that checkout and follow the [login and enable steps](#run-doodle). Version 7 does not access the database. Schema 1 migrates to schema 2 on open. Never point a schema 1 writer or cleaner at a migrated store. No downgrade is performed.
 
 ## Update an existing installation
 
@@ -182,6 +206,7 @@ The standalone window can edit saved access in **Observation**. Open Settings fr
 | Provider | How to choose a model | What may leave Doodle |
 |---|---|---|
 | Ollama | Use a trusted, running local server at 127.0.0.1 port 11434. Pick an installed GGUF `name:tag`. The list uses [local tags](https://docs.ollama.com/api/tags). Test checks [model details](https://docs.ollama.com/api/show). | Fictional test or previewed local session topics. Doodle rejects cloud tags and remote metadata, never downloads models and cannot audit the runtime. Review [Ollama's cloud controls](https://docs.ollama.com/faq) for strict offline use. |
+| NVIDIA Build (direct) | Store a new key in the masked field. Refresh the catalogue and select a chat model such as `nvidia/nemotron-3.5-lightning-30b-a3b`. Test connection checks the listing. Use Preview fictional test to review a generation request. | Fixed fictional demo only. NVIDIA credits may apply. |
 | OpenRouter | Refresh uses the [public model catalogue](https://openrouter.ai/docs/api/api-reference/models/get-models). Test verifies the stored key via [current key information](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key). Search for a vendor or an exact ID. | Fixed fictional demo only. Paid routing is disabled unless explicitly allowed for the chosen model. Free variants stay capped at zero. A model can disappear or require credits. |
 | OpenAI-compatible | Enter the trusted HTTPS API prefix, for example `https://api.openai.com/v1`. The adapter appends `/models` and `/chat/completions`. Turn off bearer authentication only for a server that needs no key. If listing is unsupported, enter the ID manually. | Fixed fictional demo only. Charges may apply. Use the exact same base URL to retrieve or remove that endpoint's separate credential. |
 
@@ -216,11 +241,14 @@ python3 -B -m unittest tests.test_core -v
 bash test.sh
 bash test.sh --settings
 bash test.sh --bus
+bash test.sh --shell
 /usr/bin/python3 -B -m doodle_memory reboot-demo
 /usr/bin/python3 -B -m tools.benchmark_history
 ```
 
 The settings option exercises the GTK window under Xvfb using temporary files, memory settings and mock services. It needs GTK4, Libadwaita, Xvfb and xauth. The bus command repeats the suite and adds isolated service tests. Look for `OK`, `PASS` and any skips. Never run the fake Shell script directly on your desktop bus.
+
+The `--shell` option launches a headless GNOME Wayland desktop with a temporary profile and private D-Bus session. It checks the packaged character, paused answer, app-only and title observation, marking, pause and GTK settings using a synthetic editor. It requires GNOME Shell with virtual monitor support, GTK4 and Libadwaita.
 
 ## Using Doodle
 
@@ -361,7 +389,7 @@ The updater checks a fixed file list and the previous release's checksums. It re
 ```bash
 cd ~/Programs/Doodle
 bash doctor.sh
-diff -u "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/where-was-i.service" where-was-i.service
+diff -u "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/where-was-i.service" systemd/where-was-i.service
 diff -u "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/where-was-i@companion.local/extension.js" gnome/extension.js
 diff -u "$HOME/.local/share/where-was-i-starter/companion/service.py" companion/service.py
 ```
@@ -370,9 +398,7 @@ Differences between releases are normal. Preserve any local edits separately. Re
 
 For a caught update failure the updater attempts to restore prior files and links and reload systemd. A power loss or second filesystem error can interrupt recovery. Verify with the doctor. If files are restored but a reload failed, run `systemctl --user daemon-reload` once the manager is reachable. After resolving the cause, rerun `bash update.sh` and sign out and back in.
 
-## First installation and removal
-
-Only for a fresh installation, run `bash install.sh` from this directory. It starts the per-user backend and enables it for graphical logins. Sign out and back in, then run `gnome-extensions enable where-was-i@companion.local`. Observation starts paused.
+## Remove Doodle
 
 To remove an identified installation, run `bash uninstall.sh` from this directory as the desktop user. It disables the extension if enabled, stops the service and removes managed files and known links. The source folder stays intact. Sign out and back in to refresh Shell.
 
