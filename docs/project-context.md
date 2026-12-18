@@ -1,5 +1,11 @@
 # Where Was I? — Full project prompt for Codex
 
+**Phase 5.1 · version 13** adds [local answers, evidence and decision checks](reports/phase-5.1.md). Exact questions use local observations. Topical questions can use optional retrieval and reviewed reasoning. New answers are ephemeral. Follow-ups, personalization and background inference remain deferred.
+
+**Phase 5 · version 12** adds [Ask Doodle](reports/phase-5.md). Retrieval defaults to offline keywords. Local MiniLM and chat reasoning are independent opt-ins. Reviewed hosted questions have their own disabled-by-default consent. The existing automatic rules, summary policies and seven-day retention remain in force.
+
+**Activity awareness · version 11** integrates [Phases 4.2–4.5](reports/layer-4.md). The user names and confirms activities independently of foreground observations. Optional app capabilities, selected folders and playback context extend the existing service. The daily greeting and local grouping prompts are opt-in. Advanced semantic grouping, automatic learning and window capture remain outside this release.
+
 **Native conversation · version 10** adds [six speech bubble actions](../README.md#speech-bubble--version-10) to the existing Shell character. The panel, bubble and GTK Settings share session state. Earlier history remains opt-in and model requests still require an exact review and one-time confirmation. See [architecture](architecture.md#conversation-and-consent).
 
 **Phase 4.1 · version 8** supersedes the earlier RAM-only scope. [Seven-day history](../README.md#seven-day-history) is separately opt-in. Existing observation and AI consent remain independent. See [integration report](reports/phase-4.md) for tests and live limitations.

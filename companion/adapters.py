@@ -40,7 +40,7 @@ def capability(app_id, category, title, allowed):
     kind, filename, project = hints(app_id, title)
     if not allowed:
         status = 'denied'
-    elif kind == 'generic' or category == 'TerminalEmulator':
+    elif category == 'TerminalEmulator':
         status = 'not supported'
     elif not title or '[link]' in title:
         status = 'unknown'

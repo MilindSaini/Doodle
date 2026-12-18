@@ -28,9 +28,14 @@ export const levels = ['ignore', 'apps', 'titles', 'labels'];
 
 export class Permissions {
     constructor(saved = {}, all = false) {
-        this.all = all;
+        this.savedAll = all;
+        this.sessionAll = false;
         this.entries = new Map(Object.entries(saved).filter(([id, level]) =>
             desktopId(id) && levels.includes(level)).slice(0, 128));
+    }
+
+    get all() {
+        return this.savedAll || this.sessionAll;
     }
 
     set(id, level) {

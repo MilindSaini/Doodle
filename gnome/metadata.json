@@ -5,5 +5,5 @@
     "shell-version": ["46", "50"],
     "session-modes": ["user"],
     "settings-schema": "org.gnome.shell.extensions.where-was-i",
-    "version": 10
+    "version": 13
 }

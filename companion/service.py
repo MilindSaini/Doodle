@@ -2,6 +2,7 @@
 import json
 import signal
 from .history import Archive
+from .hybrid import Hybrid
 from gi.repository import Gio, GLib
 from .core import Recall
 from . import configuration
@@ -9,6 +10,7 @@ from .events import require
 from .timeline import Timeline
 from .worker import Worker
 from .summaries import Summaries
+from .sources import Sources
 
 NAME = "local.wherewasi.Companion"
 PATH = "/local/wherewasi/Companion"
@@ -55,6 +57,8 @@ class Service:
                                                  self.request, None, None)
         self.reset()
         self.archive = Archive(self)
+        self.hybrid = Hybrid(self)
+        self.sources = Sources(self.archive.settings, bus)
         self.monitor = None
         self.watcher = Gio.bus_watch_name_on_connection(
             bus, SHELL, Gio.BusNameWatcherFlags.NONE,
@@ -102,8 +106,13 @@ class Service:
                 self.notify([self.timeline.session, self.timeline.generation, 'model', 'changed'])
 
     def reset(self):
+        if hasattr(self, 'hybrid'):
+            self.hybrid.cancel()
+        if hasattr(self, 'sources'):
+            self.sources.stop()
         if hasattr(self, 'archive'):
             self.archive.stop()
+            self.archive.clear_activities()
         self.stop_monitor()
         if hasattr(self, 'access'):
             self.access.cancel()
@@ -157,6 +166,8 @@ class Service:
     def dispatch(self, request):
         view = self.timeline.dispatch(request, self.extra)
         op = request['op']
+        if hasattr(self, 'hybrid') and op != 'recall':
+            self.hybrid.cancel()
         if hasattr(self, 'archive'):
             self.archive.change(op)
         if op in ('off', 'start', 'invalidate'):
@@ -165,6 +176,15 @@ class Service:
             self.core.reset()
         if op in ('off', 'start', 'invalidate', 'focus', 'gap', 'correct', 'notes', 'mark', 'unmark', 'enrich'):
             self.summaries.clear()
+        if hasattr(self, 'sources'):
+            if op == 'start':
+                self.sources.start(view['mode'], self.timeline.policy)
+            elif op == 'off':
+                self.sources.stop()
+            if self.sources.active:
+                view['signals'] = list(self.sources.events.values())
+            if self.sources.unavailable:
+                view['folder_warning'] = True
         if op == 'preview':
             self.watch_preferences()
         elif not self.summaries.ticket:
@@ -231,6 +251,8 @@ def main():
     def stop(*_):
         if service.challenge or service.archive.closing:
             return False
+        service.hybrid.cancel()
+        service.sources.stop()
         service.access.cancel()
         service.stop_monitor()
         service.summaries.clear()

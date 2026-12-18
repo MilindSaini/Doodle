@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Iterable
 
 RETENTION = 7 * 24 * 3600
-VERSION = 2
+VERSION = 3
 APP_ID = 0x444F4F44
 BLOCK = re.compile(r'(?i)(?a:\b(?:nvapi|sk)-[\w.-]{16,})|'
                    r'\b(incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer|api[_ -]?key|access[_ -]?token)\b|'
@@ -143,6 +143,7 @@ class History:
     """Single-threaded SQLite repository. Use inside the backend worker only."""
     def __init__(self, root=None, *, clock=time.time):
         self.clock = clock
+        self.pending_links = {}
         root = Path(root) if root is not None else default_root()
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
         if root.is_symlink() or root.stat().st_uid!=os.getuid() or root.stat().st_mode & 0o077:
@@ -158,6 +159,7 @@ class History:
         db = self.db = sqlite3.connect(self.path, timeout=1.5, cached_statements=24)
         db.row_factory=sqlite3.Row
         try:
+            db.execute('PRAGMA foreign_keys=ON')
             db.execute('PRAGMA trusted_schema=OFF')
             db.execute('PRAGMA cache_size=-1024')
             db.execute('PRAGMA mmap_size=0')
@@ -173,7 +175,7 @@ class History:
                     for sql in _SCHEMA.split(';'):
                         if sql.strip(): db.execute(sql)
                     db.execute(f'PRAGMA application_id={APP_ID}')
-                    db.execute(f'PRAGMA user_version={VERSION}')
+                    db.execute('PRAGMA user_version=2')
                 db.commit()
             if (db.execute('PRAGMA user_version').fetchone()[0] == 1
                     and db.execute('PRAGMA application_id').fetchone()[0] == APP_ID):
@@ -181,6 +183,16 @@ class History:
                 if db.execute('PRAGMA user_version').fetchone()[0] == 1:
                     db.execute("ALTER TABLE spans ADD COLUMN activity TEXT NOT NULL "
                                "DEFAULT 'foreground' CHECK(activity IN ('foreground','idle','unknown'))")
+                    db.execute('PRAGMA user_version=2')
+                db.commit()
+            if (db.execute('PRAGMA user_version').fetchone()[0] == 2
+                    and db.execute('PRAGMA application_id').fetchone()[0] == APP_ID):
+                db.execute('BEGIN IMMEDIATE')
+                if db.execute('PRAGMA user_version').fetchone()[0] == 2:
+                    db.execute('''CREATE TABLE goals(id TEXT PRIMARY KEY, name TEXT, state TEXT,
+                        saved REAL, note TEXT, note_saved REAL, selected REAL, day TEXT, session TEXT)''')
+                    db.execute('''CREATE TABLE memberships(span TEXT PRIMARY KEY REFERENCES spans(id)
+                        ON DELETE CASCADE, goal TEXT REFERENCES goals(id) ON DELETE CASCADE)''')
                     db.execute(f'PRAGMA user_version={VERSION}')
                 db.commit()
             if (db.execute('PRAGMA user_version').fetchone()[0] != VERSION
@@ -201,13 +213,18 @@ class History:
 
     def purge(self):
         cut = self._cut()
-        if not self.db.execute('SELECT 1 FROM spans WHERE start_s<=? LIMIT 1',(cut,)).fetchone():
+        expiry = self.next_expiry()
+        if expiry is None or expiry > self.clock():
             return 0
         with self.db:
+            self.db.execute('DELETE FROM goals WHERE saved<=?', (cut,))
+            self.db.execute("UPDATE goals SET note='' WHERE note!='' AND note_saved<=?", (cut,))
             return self.db.execute('DELETE FROM spans WHERE start_s<=?',(cut,)).rowcount
 
     def next_expiry(self):
-        first=self.db.execute('SELECT min(start_s) FROM spans').fetchone()[0]
+        first = self.db.execute('''SELECT min(t) FROM (SELECT min(start_s) t FROM spans
+            UNION ALL SELECT min(saved) FROM goals UNION ALL
+            SELECT min(note_saved) FROM goals WHERE note!='')''').fetchone()[0]
         return first+RETENTION if first is not None else None
 
     def write(self, rows: Iterable[tuple]):
@@ -224,12 +241,21 @@ class History:
                'ON CONFLICT(id) DO UPDATE SET end_s=excluded.end_s '
                'WHERE excluded.end_s>spans.end_s AND ' + match)
         with self.db:
-            return self.db.executemany(sql, accepted).rowcount
+            # Assignments may precede the first confirmed checkpoint. Pending IDs
+            # are volatile and cannot create a span, extend it or bypass deletion.
+            count = self.db.executemany(sql, accepted).rowcount
+            for span, goal in list(self.pending_links.items()):
+                if self.db.execute('''INSERT OR IGNORE INTO memberships
+                        SELECT s.id,g.id FROM spans s, goals g WHERE s.id=? AND g.id=?
+                        AND s.activity='foreground' ''', (span, goal)).rowcount:
+                    del self.pending_links[span]
+            return count
 
     def record(self,event,**policy):
         return self.write(prepare(event,**policy))
 
     def forget(self, *, day=None, app_id=None, session=None, session_hash=None, everything=False):
+        self.pending_links.clear()
         if sum([day is not None,app_id is not None,session is not None,session_hash is not None,everything is True])!=1:
             raise ValueError('Choose exactly one deletion scope')
         if day is not None: scope,args='day=?',(_day(day),)
@@ -238,6 +264,8 @@ class History:
         elif session_hash is not None: scope,args='session=?',(session_hash,)
         else: scope,args='1',()
         with self.db:
+            if app_id is None:
+                self.db.execute('DELETE FROM goals WHERE '+scope,args)
             return self.db.execute('DELETE FROM spans WHERE '+scope,args).rowcount
 
     def summary(self, day=None):
@@ -331,6 +359,7 @@ class History:
 
     def reconcile(self, *, levels, fallback, titles, notes):
         """Run before reads and after privacy changes on the same queue as writes."""
+        self.pending_links.clear()
         self.purge()
         with self.db:
             # Only hashed preference keys, never a list of observed applications.
@@ -353,6 +382,7 @@ class History:
             if not titles:
                 self.db.execute("DELETE FROM spans WHERE source!='app_only'")
             if not notes:
+                self.db.execute('DELETE FROM goals')
                 self.db.execute("DELETE FROM spans WHERE goal IS NOT NULL OR next_step IS NOT NULL")
             self.db.execute("""DELETE FROM spans WHERE lower(category) LIKE '%terminal%'
                                 AND (source!='app_only' OR goal IS NOT NULL OR next_step IS NOT NULL)""")
@@ -365,3 +395,52 @@ class History:
             return self.db.execute("""UPDATE spans SET goal=?, next_step=?
                 WHERE session=? AND id=? AND marked=1 AND start_s>?""",
                 (_string(goal,160), _string(note,200), _ref(session), _ref(session,event,start), self._cut())).rowcount
+
+    def hybrid_rows(self, *, first, last, select, goal=None, marked=False, duration=False):
+        """Apply the immutable query on this thread. Never materialize a day in RAM."""
+        self.purge()
+        where = ["s.day BETWEEN ? AND ?", "s.start_s>?", "s.end_s<=?"]
+        args = [_day(first), _day(last), self._cut(), int(self.clock())]
+        if not duration:
+            where.append("s.activity='foreground'")
+        if marked:
+            where.append('s.marked=1')
+        if goal:
+            where.append("(s.activity!='foreground' OR m.goal=?)")
+            args.append(goal)
+        order = 'ASC' if duration else 'DESC'
+        sql = """SELECT s.id,s.start_s,s.end_s,s.app_id,s.app,s.activity,s.category,s.title,
+                  s.tab_label,s.source,s.marked,s.next_step,s.session AS segment,m.goal AS membership
+                  FROM spans s LEFT JOIN memberships m ON m.span=s.id WHERE """ + ' AND '.join(where)
+        cursor = self.db.execute(sql + f' ORDER BY s.start_s {order},s.id {order}', args)
+        try:
+            return select(dict(row) for row in cursor)
+        finally:
+            cursor.close()
+
+    def load_goals(self):
+        self.purge()
+        goals = {r['id']:dict(r) for r in self.db.execute('SELECT * FROM goals LIMIT 32')}
+        links = dict(self.db.execute('SELECT span,goal FROM memberships LIMIT 512'))
+        places = {}
+        for row in self.db.execute('''SELECT m.goal AS gid, s.app, s.day, s.start_s FROM memberships m
+                JOIN spans s ON s.id=m.span ORDER BY s.start_s DESC'''):
+            places.setdefault(row['gid'], (row['app'] + ' · ' + row['day'], row['start_s'] + RETENTION))
+        return goals, links, places
+
+    def save_goals(self, *, goals, links):
+        # Single service owner, serialized on the history queue. Never insert missing evidence.
+        if len(goals) > 32 or len(links) > 512:
+            raise ValueError('Activity limit')
+        with self.db:
+            self.db.execute('DELETE FROM goals')
+            self.db.executemany('''INSERT INTO goals VALUES
+                (:id,:name,:state,:saved,:note,:note_saved,:selected,:day,:session)''',
+                [g for g in goals.values() if g['saved'] > self._cut()])
+            self.db.executemany('''INSERT INTO memberships SELECT s.id,g.id FROM spans s, goals g
+                WHERE s.id=? AND g.id=? AND s.activity='foreground' AND s.start_s>?''',
+                [(span, goal, self._cut()) for span, goal in links.items()])
+        result = self.load_goals()
+        self.pending_links = {span:key for span,key in links.items()
+                              if span not in result[1] and key in result[0]}
+        return result

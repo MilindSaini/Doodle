@@ -23,6 +23,7 @@ class Timeline:
         self.session = self.since = self.lookup = self.mark = None
         self.seq = self.generation = 0
         self.gap = self.waiting = False
+        self.segment = 0
         self.spans.clear()
         self.corrections = {}
 
@@ -41,16 +42,21 @@ class Timeline:
     def close(self):
         if self.since is not None and self.timing:
             self.current['seconds'] += max(0, self.clock() - self.since)
+        if self.since is not None and self.current:
+            self.current['end_at'] = self.wall()
         self.since = self.lookup = None
         self.timing = True
 
     def focus(self, data):
         row, self.lookup = normalize(data, self.policy, self.mode, self.wall())
         last = self.spans[-1] if self.spans else None
-        if last and all(row[k] == last[k] for k in ('window_ref', 'app_id', 'title')):
+        row.update(segment=self.segment, end_at=None, generation=self.generation, object_kind='window')
+        if last and last['segment'] == self.segment and all(row[k] == last[k] for k in ('window_ref', 'app_id', 'title')):
             for key in ('monitor', 'workspace', 'selection', 'app', 'category'):
                 last[key] = row[key]
+            last.update(end_at=None, generation=self.generation)
             if not self.lookup:
+                last.update(object_kind='window', page=None)
                 last.update(tab_label=None, tab_ref=None, source=row['source'])
         else:
             self.spans.append(row)
@@ -70,28 +76,35 @@ class Timeline:
         if (not label or label != filtered(label) or
                 (ref is not None and not re.fullmatch('[0-9a-f]{32}', ref))):
             row['selection'] = 'inaccessible' if result.get('status') == 'inaccessible' else 'unknown'
-            row.update(tab_ref=None, tab_label=None,
+            row.update(tab_ref=None, tab_label=None, page=None, object_kind='window',
                        source='window title' if row['title'] else 'app only')
             return False
-        if ref and row['tab_ref'] and row['tab_ref'] != ref:
+        kind = result.get('kind', 'tab')
+        if kind not in ('document', 'file', 'tab'):
+            return False
+        if ((ref and row['tab_ref'] and row['tab_ref'] != ref) or
+                (not ref and row['tab_label'] and row['tab_label'] != label)):
             # Two confirmed selections can share one window title.
             lookup = self.lookup
             self.close()
             self.lookup = lookup
             self.since = self.clock()
-            row = dict(row, event_id=token(), at=self.wall(), seconds=0.0)
+            row = dict(row, event_id=token(), at=self.wall(), end_at=None, seconds=0.0)
             self.spans.append(row)
         elif ref and not row['tab_ref'] and len(self.spans) > 1:
             old = self.spans[-2]
-            if (old['tab_ref'] == ref and old['window_ref'] == row['window_ref']
+            if (old['segment'] == row['segment'] and old['tab_ref'] == ref and old['window_ref'] == row['window_ref']
                     and old['app_id'] == row['app_id']):
                 # A title counter changed on the same confirmed tab.
                 self.spans.pop()
                 row.update(at=old['at'], event_id=old['event_id'],
                            seconds=old['seconds'] + row['seconds'])
                 self.spans[-1] = row
-        row.update(tab_label=label, tab_ref=ref, source='selected label',
-                   selection='observed' if ref else 'tab unknown')
+        page = result.get('page')
+        page = page if kind == 'document' and type(page) is int and 0 < page <= 1000000 else None
+        row.update(tab_label=label, tab_ref=ref, object_kind=kind, page=page,
+                   source='selected label' if kind == 'tab' else kind + ' label',
+                   selection='observed' if ref or kind != 'tab' else 'tab unknown')
         return True
 
     def view(self):
@@ -133,9 +146,12 @@ class Timeline:
         else:
             data = envelope(request, self.session, self.seq, self.generation)
             if op == 'invalidate' and not data:
+                if self.waiting:
+                    self.segment += 1
                 self.close()
                 self.waiting = True
             elif op == 'gap' and self.waiting and not data:
+                self.segment += 1
                 self.gap, self.waiting = True, False
             elif op == 'focus' and self.waiting:
                 self.focus(data)

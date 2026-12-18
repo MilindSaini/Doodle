@@ -49,18 +49,47 @@ def lookup(root, pid, title, nonce, limit=80, seconds=.25, api=None, bound=None)
     if top.get_name() != title:
         return app, None
 
-    def strips(parent, depth):
+    documents, files = [], []
+
+    def strips(parent, depth, chooser=False):
         if depth > 8:
             raise TimeoutError
         for child in children(parent):
             if role(child, 'PAGE_TAB_LIST'):
                 yield child
+            elif role(child, 'DOCUMENT_TEXT', 'DOCUMENT_SPREADSHEET', 'DOCUMENT_PRESENTATION',
+                      'DOCUMENT_FRAME') and state(child, 'SHOWING'):
+                documents.append(child)
+            elif role(child, 'FILE_CHOOSER'):
+                yield from strips(child, depth + 1, True)
+            elif chooser and role(child, 'LIST', 'TREE', 'TREE_TABLE', 'TABLE'):
+                yield from strips(child, depth + 1, True)
+            elif chooser and role(child, 'ICON', 'LIST_ITEM', 'TABLE_CELL') and state(child, 'SELECTED'):
+                files.append(child)
             elif role(child, 'PANEL', 'FILLER', 'TOOL_BAR', 'ROOT_PANE', 'LAYERED_PANE',
                       'SCROLL_PANE', 'SPLIT_PANE', 'SECTION', 'GROUPING'):
-                yield from strips(child, depth + 1)
+                yield from strips(child, depth + 1, chooser)
             # No descent into web documents, text fields or tab contents.
 
     found = list(strips(top, 1))
+    if not found and len(documents) + len(files) == 1:
+        # Read only a document's accessible name or one selected chooser item.
+        node = (files or documents)[0]
+        check()
+        if not state(top, 'ACTIVE') or not state(node, 'SHOWING'):
+            return app, None
+        label = node.get_name()
+        page = None
+        if documents:
+            try:
+                page = node.get_document_iface().get_current_page_number()
+            except Exception:
+                pass
+        check()
+        if (not label or len(label) > 120 or not state(top, 'ACTIVE') or
+                (files and not state(node, 'SELECTED'))):
+            return app, None
+        return app, dict(label=label, kind='file' if files else 'document', page=page)
     if len(found) != 1:
         return app, None
     strip = found[0]
@@ -116,8 +145,14 @@ def observe(request):
             if app is not None and bound is None:
                 bound = app
                 subscribe(listener, app)
+                try:
+                    listener.register_with_app('document:page-changed', [], app)
+                except Exception:
+                    pass
             if app != bound or bound is None:
                 raise ValueError
+            if result and result.get('kind') and filtered(result['label']) != result['label']:
+                result = None
             if result:
                 result['label'] = filtered(result['label'])
                 if not result['label']:

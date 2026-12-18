@@ -50,7 +50,15 @@ V9 = (*V7, 'companion/history.py',
            *(f'doodle_memory/{module}.py' for module in ('__init__', 'worker', 'store', 'tracker')))
 
 
-RUNTIME = (*V9, 'gnome/character/conversation.js')
+V10 = (*V9, 'gnome/character/conversation.js')
+V11 = (*V10, 'companion/sources.py', 'companion/activities.py')
+
+
+V12 = (*V11, 'companion/hybrid.py', 'companion/hybrid_worker.py',
+           *(f'doodle_hybrid/{module}.py' for module in ('__init__', 'engine', 'history')))
+
+
+RUNTIME = (*V12, 'companion/answers.py', 'doodle_hybrid/topics.py')
 
 
 def source_path(name):
@@ -118,11 +126,11 @@ class Installation:
         self.manifest = self.app / 'installed.json'
         self.old = self.unit.parent / 'default.target.wants' / UNIT
         self.link = self.unit.parent / (TARGET + '.wants') / UNIT
-        self.files = {name: self.app / name if name.startswith(('companion/', 'doodle_memory/'))
+        self.files = {name: self.app / name if name.startswith(('companion/', 'doodle_memory/', 'doodle_hybrid/'))
                       else self.addon / name.removeprefix('gnome/') if name.startswith('gnome/')
                       else self.unit for name in RUNTIME}
         self.directories = (self.addon / 'character/assets', self.addon / 'character',
-                            self.addon / 'schemas', self.addon, self.app / 'companion', self.app / 'doodle_memory', self.app)
+                            self.addon / 'schemas', self.addon, self.app / 'companion', self.app / 'doodle_memory', self.app / 'doodle_hybrid', self.app)
 
     def validate(self, fresh=False):
         for directory in (self.unit.parent, self.old.parent, self.link.parent,
@@ -144,7 +152,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]

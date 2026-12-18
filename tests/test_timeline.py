@@ -51,8 +51,9 @@ class Memory(Session):
         self.do('gap')
         self.assertIsNone(self.t.current)
         self.visit(a)
-        self.assertEqual(len(self.t.spans), 1)
-        self.assertEqual(self.t.current['seconds'], 7)
+        self.assertEqual(len(self.t.spans), 2)
+        self.assertEqual(self.t.current['seconds'], 0)
+        self.assertNotEqual(self.t.current['event_id'], self.t.mark['event_id'])
         for _ in range(6):
             self.visit(sample())
         self.assertEqual(len(self.t.spans), 3)

@@ -1,5 +1,6 @@
 """Run the packaged extension, service and GTK checks on a disposable Wayland desktop."""
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -42,10 +43,23 @@ def run():
         command = ['dbus-run-session', '--', sys.executable, '-B', '-m', 'tests.shell_smoke', 'desktop']
         with (root / 'session.log').open('w+') as log:
             result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=60)
+            # The private document portal may still be unmounting after the bus exits.
+            # Wait for its own cleanup before TemporaryDirectory walks the profile.
+            portal = root / 'run/doc'
+            for _ in range(50):
+                try:
+                    if portal.stat().st_dev == root.stat().st_dev:
+                        break
+                except FileNotFoundError:
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.ENOTCONN, errno.ECONNABORTED):
+                        raise
+                time.sleep(.05)
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
-    print('PASS  Headless GNOME character, observation, marking, pause and GTK settings')
+    print('PASS  Headless GNOME input after lost release, drag, click, check-in, goals, observation, marking, pause and GTK settings')
 
 
 @contextmanager

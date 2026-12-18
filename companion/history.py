@@ -4,6 +4,8 @@ from datetime import date, timedelta
 import json
 from types import SimpleNamespace
 from .summaries import Summaries
+from .activities import Activities, recent
+from copy import deepcopy
 import re
 import time
 
@@ -53,6 +55,7 @@ def project(row):
 class Archive:
     def __init__(self, service):
         self.service = service
+        self.clear_activities()
         self.settings = preferences()
         self.writer = self.tracker = self.timer = self.session = self.marker = None
         self.epoch = 0
@@ -76,6 +79,7 @@ class Archive:
         if self.closing:
             return
         self.stop()
+        self.clear_activities()
         s = self.settings
         self.enabled = s.get_boolean('history')
         levels = s.get_value('permissions').unpack()
@@ -147,6 +151,8 @@ class Archive:
             self.tracker.discard()
 
     def stop(self):
+        if hasattr(self.service, 'hybrid'):
+            self.service.hybrid.cancel()
         self.epoch += 1
         self.cancel_preview()
         self.gap()
@@ -188,6 +194,11 @@ class Archive:
         try:
             if op in ('start', 'off'):
                 self.stop()
+                self.span_ids.clear()
+                self.reviewed.clear()
+                self.book.reset_session()
+                if self.saving_goals():
+                    self.clear_activities()
                 if op == 'start':
                     self.session = None
                     if self.enabled and not self.failed and not self.pending():
@@ -229,6 +240,9 @@ class Archive:
         # Temporary grants (including exact-title matches) never authorize disk storage.
         saved = self.rules['levels'].get(app, self.rules['fallback'])
         actual = t.policy.get(app, t.policy.get('*', 'ignore'))
+        if app.startswith('window-') and row['app'] == 'Unregistered window':
+            self.gap()
+            return
         if saved not in LEVELS or actual not in LEVELS:
             self.gap()
             return
@@ -268,6 +282,10 @@ class Archive:
                                    save_titles=self.rules['titles'], terminal=terminal):
             if notes:
                 self.marker = (row['event_id'], *self.tracker.reference())
+            if activity == 'foreground':
+                self.span_ids[row['event_id']] = _ref(self.session, *self.tracker.reference())
+                if len(self.span_ids) > 100:
+                    del self.span_ids[next(iter(self.span_ids))]
             self.timer.arm()
         else:
             self.last = None
@@ -356,6 +374,20 @@ class Archive:
     def request(self, data, reply):
         op = data['op']
         require(not self.closing)
+        if op == 'hybrid':
+            hybrid = self.service.hybrid
+            if data.get('action') != 'cancel' and (self.model.state.get('pending') or
+                    self.service.summaries.state.get('pending')):
+                reply(dict(status='Another model request is pending.'))
+                return
+            hybrid.request(data, reply)
+            return
+        if hasattr(self.service, 'hybrid') and (op in ('preview', 'confirm', 'forget') or
+                op == 'activities' and data.get('action', 'list') not in ('list', 'check')):
+            self.service.hybrid.cancel()
+        if op == 'activities':
+            self.activity_request(data, reply)
+            return
         if op == 'pulse':
             try:
                 self.pulse(data)
@@ -454,6 +486,108 @@ class Archive:
                     result = dict(status='History unavailable')
             reply(result)
         listen(list(jobs.values())[-1], complete)
+
+    def clear_activities(self):
+        self.book = Activities()
+        self.span_ids = {}
+        self.loaded = self.saving = False
+        self.manual_session = token()
+        self.reviewed = {}
+        self.places = {}
+
+    def saving_goals(self):
+        return bool(self.enabled and self.rules.get('notes') and self.writer and not self.failed)
+
+    def activity_request(self, data, reply):
+        t, book = self.service.timeline, self.book
+        scope = (t.session, t.generation)
+        action = data.get('action', 'list')
+        persistent = self.saving_goals()
+
+        def fresh():
+            return (self.book is book and t is self.service.timeline and self.service.owner and
+                    scope == (t.session, t.generation) and not self.closing and not self.pending())
+
+        def unavailable():
+            reply(dict(status='Activities changed or unavailable. Refresh to retry.'))
+
+        if not fresh() or scope != (data.get('session'), data.get('generation')) or self.cleaning or self.saving:
+            unavailable()
+            return
+        if action == 'check' and (not self.settings or not self.settings.get_boolean('suggest-activities')
+                or self.settings.get_boolean('mute-suggestions') or not t.key() or not t.timing
+                or not t.current['event_id'] == data.get('event') or self.service.pending):
+            reply({})
+            return
+        if persistent and not self.loaded:
+            def loaded(job):
+                if not fresh() or job.exception():
+                    unavailable()
+                    return
+                if not self.loaded:
+                    book.goals, book.links, self.places = job.result()
+                    self.loaded = True
+                self.activity_request(data, reply)
+            listen(self.writer.request('load_goals'), loaded)
+            return
+
+        sources = getattr(self.service, 'sources', None)
+        items = recent(t.view(), sources.events.values() if sources else [])
+        live = {i['event_id'] for i in items}
+        book.links = {k:v for k,v in book.links.items() if len(k) == 32 or k in live}
+
+        def stamp(item):
+            return (item['source'], item['approved_label'], item['opaque_object_ref'])
+
+        def show():
+            if not fresh():
+                unavailable()
+                return
+            state = book.review(items, t.segment, action == 'check')
+            if state:
+                self.reviewed = {item['event_id']: stamp(item) for item in items}
+                state['persistent'] = persistent
+                # Only live labels, or an app-only return point from the authorized archive.
+                places = {k:v for k,v in self.places.items() if v[1] > time.time()}
+                state['goals'] = [dict(g, place=next((i['approved_label'] for i in state['items']
+                    if i['activity'] == g['id']), places.get(g['id'], ('',))[0])) for g in state['goals']]
+                expiry = [v + RETENTION for g in state['goals'] for v in
+                          ([g['saved'], g['note_saved']] if g['note'] else [g['saved']])]
+                state['expires'] = min(expiry + [v[1] for v in places.values()] + [time.time() + 900])
+            reply(state)
+
+        if action in ('list', 'check'):
+            show()
+            return
+        try:
+            for item in items:
+                if item['event_id'] in data.get('items', []):
+                    require(self.reviewed.get(item['event_id']) == stamp(item))
+            book.change(data, items, self.session or self.manual_session)
+            if data.get('action') == 'detach':
+                for event in data['items']:
+                    book.links.pop(self.span_ids.get(event), None)
+        except (ValueError, KeyError, TypeError):
+            unavailable()
+            return
+        if not persistent or action in ('later', 'separate'):
+            show()
+            return
+        links = {e:key for e,key in book.links.items() if len(e) == 32}
+        links.update({self.span_ids[e]:key for e,key in book.links.items() if e in self.span_ids})
+        links = dict(list(links.items())[-512:])
+        self.saving = True
+
+        def saved(job):
+            if self.book is book:
+                self.saving = False
+                if job.exception():
+                    self.clear_activities()
+                else:
+                    _, stored, self.places = job.result()
+                    book.links = {**stored, **{e:k for e,k in book.links.items() if e in live}}
+            show()
+        listen(self.writer.request('save_goals', goals=deepcopy(book.goals), links=links), saved)
 
     def shutdown(self, done, confirmed=False):
         self.closing = True

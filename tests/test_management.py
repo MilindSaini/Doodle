@@ -205,15 +205,53 @@ class PackagingTests(unittest.TestCase):
                         modules = [node.module] if node.module else [a.name for a in node.names]
                         for dependency in modules:
                             self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
-        self.assertEqual(len(files), 46)
+        self.assertEqual(len(files), 55)
+
+    def test_upgrade_version_twelve(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        for extra in set(manifest) - set(manage.V12):
+            layout.files[extra].unlink()
+            del manifest[extra]
+        self.assertEqual(len(manifest), 53)
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()),set(manage.RUNTIME))
+
+    def test_upgrade_version_eleven(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        for extra in set(manifest) - set(manage.V11):
+            layout.files[extra].unlink()
+            del manifest[extra]
+        self.assertEqual(len(manifest), 48)
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertTrue((layout.app / 'doodle_hybrid/engine.py').is_file())
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+
+    def test_upgrade_conversation_manifest(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        for extra in set(manifest) - set(manage.V10):
+            layout.files[extra].unlink()
+            del manifest[extra]
+        self.assertEqual(len(manifest), 46)
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
 
     def test_upgrade_pre_conversation_manifest(self):
         layout = self.layout
         layout.apply('install')
         manifest = layout.validate()
         name = 'gnome/character/conversation.js'
-        layout.files[name].unlink()
-        del manifest[name]
+        for extra in set(manifest) - set(manage.V9):
+            layout.files[extra].unlink()
+            del manifest[extra]
         self.assertEqual(set(manifest), set(manage.V9))
         layout.manifest.write_text(json.dumps(manifest))
         layout.apply('update')

@@ -1,5 +1,8 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
+
+const GESTURE_IDLE_MS = 5000;
 
 // The sprite and effects stay non-reactive. Only the face and torso accept presses.
 export class Interaction {
@@ -19,25 +22,47 @@ export class Interaction {
 
     _press(event) {
         if (event.get_button() === 3) {
-            if (this.grab)
+            if (this.start)
                 this.cancel();
             else
                 this.owner.controls();
             return Clutter.EVENT_STOP;
         }
-        if (event.get_button() !== 1 || this.grab)
+        if (event.get_button() !== 1)
             return Clutter.EVENT_PROPAGATE;
+        if (this.start)
+            this.cancel();
+
+        // Clutter routes this pointer sequence to the pressed actor. An explicit
+        // stage grab would also capture unrelated desktop input on a lost release.
         const [x, y] = event.get_coords();
         this.start = {x, y, dx: x - this.owner.point.x, dy: y - this.owner.point.y};
-        this.grab = global.stage.grab(this.hit);
-        this.revoked = this.grab.connect('notify::revoked', () => this.cancel());
+        this.deadline = GLib.get_monotonic_time() + GESTURE_IDLE_MS * 1000;
+        this._armTimeout();
         this.owner.hold();
         return Clutter.EVENT_STOP;
     }
 
+    _armTimeout(delay = GESTURE_IDLE_MS) {
+        this.timeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this.timeout = 0;
+            const remaining = this.deadline - GLib.get_monotonic_time();
+            if (remaining > 0)
+                this._armTimeout(Math.ceil(remaining / 1000));
+            else
+                this.cancel();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _motion(event) {
-        if (!this.grab)
+        if (!this.start)
             return Clutter.EVENT_PROPAGATE;
+        if (!(event.get_state() & Clutter.ModifierType.BUTTON1_MASK)) {
+            this.cancel();
+            return Clutter.EVENT_PROPAGATE;
+        }
+        this.deadline = GLib.get_monotonic_time() + GESTURE_IDLE_MS * 1000;
         const [x, y] = event.get_coords();
         const start = this.start;
         const threshold = St.Settings.get().drag_threshold * this.owner.scale;
@@ -49,7 +74,7 @@ export class Interaction {
     }
 
     _release(event) {
-        if (!this.grab || event.get_button() !== 1)
+        if (!this.start || event.get_button() !== 1)
             return Clutter.EVENT_PROPAGATE;
         const moved = this.dragging;
         this._drop();
@@ -60,16 +85,15 @@ export class Interaction {
     }
 
     _drop() {
-        const grab = this.grab;
-        this.grab = this.start = null;
+        if (this.timeout)
+            GLib.Source.remove(this.timeout);
+        this.timeout = 0;
+        this.start = null;
         this.dragging = false;
-        grab.disconnect(this.revoked);
-        if (!grab.is_revoked())
-            grab.dismiss();
     }
 
     cancel() {
-        if (!this.grab)
+        if (!this.start)
             return;
         this._drop();
         this.owner.cancelDrag();

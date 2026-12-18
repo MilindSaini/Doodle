@@ -109,7 +109,7 @@ const source = ['player', 'movement', 'interaction', 'sprites', 'conversation', 
     .map(name => fs.readFileSync('gnome/character/' + name + '.js', 'utf8')
         .replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
 const shell = {PACKAGE_VERSION: '46.0', GLib, Main, St, global, PopupMenu,
-    Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1}},
+    Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1, BUTTON1_MASK: 256}},
     Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}}};
 const {Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups} = vm.runInNewContext(
     source + '\n({Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups})', shell);
@@ -182,9 +182,44 @@ assert.equal(timers.size, 1);
 console.log('PASS  Eight atlas selections, late load, one visible frame, walk and return to mood');
 
 const input = pet.input.hit;
-const event = (x, y, button = 1) => ({get_coords: () => [x, y], get_button: () => button});
+const event = (x, y, button = 1, mask = 256) => ({
+    get_coords: () => [x, y], get_button: () => button, get_state: () => mask,
+});
 const press = () => input.emit('button-press-event', event(pet.point.x + 36, pet.point.y + 60));
 const release = () => input.emit('button-release-event', event(0, 0));
+// Dropped release must never leave the entire desktop captured or Doodle paused.
+press();
+assert(pet.held);
+assert(!grab, 'Doodle took an explicit Shell stage grab on press');
+tick(6000);
+assert(!pet.held);
+release();
+assert.equal(recalls, 0);
+press();
+input.emit('motion-event', event(10, 10, 1, 0));
+assert(!pet.held);
+release();
+assert.equal(recalls, 0);
+const savedPosition = prefs.values.position;
+press();
+tick(4000);
+input.emit('motion-event', event(120, 120));
+tick(2000);
+assert(pet.held && pet.input.dragging, 'active drag was cancelled by its first timeout');
+assert.equal(timers.size, 1);
+tick(3000);
+assert(!pet.held && !pet.input.dragging);
+assert.equal(prefs.values.position, savedPosition);
+release();
+assert.equal(recalls, 0);
+console.log('PASS  Missing release, unpressed motion and drag inactivity recover without a stage grab');
+press();
+input.emit('motion-event', event(120, 120));
+assert(pet.input.dragging && !grab);
+input.emit('button-press-event', event(120, 120, 3));
+assert(!pet.held && !menu.isOpen);
+assert.equal(prefs.values.position, savedPosition);
+assert.equal(timers.size, 1);
 press();
 release();
 assert.equal(recalls, 1);
@@ -435,3 +470,69 @@ assert(!surface.timer);
 friend.destroy();
 assert.equal(chrome.size + timers.size, 0);
 console.log('PASS  Six native actions, keyboard, marker identity, exact preview, single send, cancellation and teardown');
+
+const daily = new Character(owner, menu, () => {});
+daily.start();
+const conversation = daily.conversation;
+const activity = {goals:[], revision:'one', items:[]};
+const beforeCheck = calls.length;
+conversation.presentActivity('checkin', activity, true);
+assert(!daily.bubble.buttons.has('switch'));
+tick(13050);
+assert(!daily.bubble.visible);
+assert.equal(calls.length, beforeCheck);
+conversation.presentActivity('checkin', activity);
+daily.bubble.buttons.get('skip').emit('clicked');
+assert.equal(calls.length, beforeCheck);
+const evidence = {goals:[{id:'g1', name:complex, state:'paused'}], revision:'two',
+    items:[{event_id:'one',origin_app:'app1',approved_label:'title 1'},
+        {event_id:'two',origin_app:'app2',approved_label:'title 2'}],
+    candidate:{ids:['one','two'], topic:'title', question:'Together?'}};
+conversation.presentActivity('guess', evidence, true);
+daily.bubble.buttons.get('why').emit('clicked');
+assert(daily.bubble.card.body.includes('title 1') && daily.bubble.card.body.includes('title 2'));
+conversation.invalidate();
+assert(!daily.bubble.visible && !conversation.state);
+let answer;
+owner._phase.activity = (data, deliver) => {answer=deliver;};
+conversation.activities('switch');
+conversation.clear();
+answer(evidence);
+assert(!daily.bubble.visible);
+const questions = [];
+owner._phase.question = data => questions.push(data);
+owner._phase.stopQuestion = () => questions.push('cancel');
+const review = {ticket:'nonce', facts:['e1 · fictional'], endpoint:'https://example.invalid',
+    model:'fixture', provider:'nvidia', status:'lexical', question:'question', preview:'{"exact":true}'};
+conversation.showQuestion(review);
+assert.equal(daily.bubble.card.preview, review.preview);
+assert(daily.bubble.card.intro.includes(review.endpoint));
+const staleSend = daily.bubble.buttons.get('send-question');
+daily.bubble.buttons.get('exclude-0').emit('clicked');
+assert.equal(questions[0].action,'exclude');
+conversation.showQuestion({...review, ticket:'updated'});
+staleSend.emit('clicked');
+assert.equal(questions.length,1);
+daily.bubble.buttons.get('send-question').emit('clicked');
+assert.equal(questions[1].ticket,'updated');
+conversation.invalidate();
+assert.equal(questions.at(-1),'cancel');
+assert(!daily.bubble.visible);
+const natural = {...review, facts:['<b>original title'], details:['Keyword search', 'Local'],
+    answer:{fact:'Permitted title', explanation:'Shared topic', suggestion:'Revisit?'}};
+conversation.showQuestion(natural);
+assert(daily.bubble.card.body.includes('Permitted title'));
+assert(!daily.bubble.card.preview && !daily.bubble.buttons.has('send-question'));
+daily.bubble.buttons.get('why-question').emit('clicked');
+assert(daily.bubble.card.body.includes('<b>original title'));
+daily.bubble.buttons.get('answer-question').emit('clicked');
+daily.bubble.buttons.get('details-question').emit('clicked');
+assert(daily.bubble.card.body.includes('Keyword search'));
+daily.bubble.buttons.get('answer-question').emit('clicked');
+daily.bubble.buttons.get('review-question').emit('clicked');
+assert.equal(daily.bubble.card.preview, natural.preview);
+daily.bubble.buttons.get('cancel').emit('clicked');
+assert(!daily.bubble.visible);
+daily.destroy();
+assert.equal(chrome.size + timers.size, 0);
+console.log('PASS  Check-in, quiet timeout, skip, supporting clues and late result cancellation');

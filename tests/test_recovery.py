@@ -232,4 +232,4 @@ time.sleep(10)
         db.close()
         with History(root, clock=lambda: T) as store:
             self.assertEqual(store.resume()["marked"]["seconds"], 40)
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 3)

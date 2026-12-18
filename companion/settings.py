@@ -341,13 +341,238 @@ class Settings(Adw.PreferencesWindow):
             self.message('Check model ID, endpoint and configuration permissions.')
             return
         self.config = updated
+        if hasattr(self, 'hybrid_info'):
+            self.hybrid_status()
         self.update_default()
         self.message('Configuration saved · no request sent')
+
+    def hybrid_options(self):
+        section = group(self.main_page, 'Activity questions',
+            'Independent of the default summary model. Choices apply immediately. Save each chat model '
+            'above first. Search never downloads a model. Keep both switches off for offline keywords.')
+        self.minilm = Adw.SwitchRow(title='Use local MiniLM for retrieval',
+            subtitle='On search, send your question and up to 12 permitted titles or selected labels to '
+                     'trusted Ollama on 127.0.0.1:11434 before chat review. Requires cloud disabled and '
+                     'all-minilm:22m installed locally. Otherwise use keywords.')
+        section.add(self.minilm)
+        self.reasoning = combo('Reasoning', ['Off', 'Local Ollama', 'NVIDIA direct', 'OpenRouter'])
+        section.add(self.reasoning)
+        self.sharing = Adw.SwitchRow(title='Allow reviewed hosted questions',
+            subtitle='Only for this feature. Enables review of your question and up to four labels from '
+                     'individually approved apps. Each send needs confirmation. Charges and provider logging '
+                     'may apply. With this off, hosted providers can only test fictional data.')
+        section.add(self.sharing)
+        p = self.permissions
+        p.bind('hybrid-minilm', self.minilm, 'active', Gio.SettingsBindFlags.DEFAULT)
+        p.bind('hybrid-sharing', self.sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
+        choices = ('off', 'ollama', 'nvidia', 'openrouter')
+        self.reasoning.set_selected(choices.index(p.get_string('hybrid-reasoning')))
+        def changed(*_):
+            p.set_string('hybrid-reasoning', choices[self.reasoning.get_selected()])
+            self.hybrid_status()
+        self.hybrid_info = Adw.ActionRow(title='Readiness', use_markup=False)
+        section.add(self.hybrid_info)
+        self.reasoning.connect('notify::selected', changed)
+        for switch in (self.minilm, self.sharing):
+            switch.connect('notify::active', lambda *_: self.hybrid_status())
+        self.hybrid_status()
+        actions(section, [('Check local readiness', self.check_local)])
+        if self.connected:
+            actions(section, [('Review fictional test', lambda: self.send('hybrid', dict(action='demo')))])
+
+    def check_local(self):
+        from .hybrid_worker import verify_local
+        from doodle_hybrid.engine import EMBED_MODEL
+        checks = []
+        if self.minilm.get_active():
+            checks.append((EMBED_MODEL, 'embedding'))
+        if self.reasoning.get_selected() == 1:
+            model = self.config['profiles'].get('ollama', {}).get('model')
+            if not model:
+                return self.message('Save a local Ollama chat model first.')
+            checks.append((model, 'completion'))
+        if not checks:
+            return self.message('Keywords ready. No local model selected.')
+
+        def verify():
+            for model, capability in checks:
+                verify_local(model, capability)
+            return 'Local checks passed · ' + ', '.join(model for model, _ in checks)
+        self.run_job(verify, self.message)
+
+    def hybrid_status(self):
+        provider = ('off', 'ollama', 'nvidia', 'openrouter')[self.reasoning.get_selected()]
+        text = ['MiniLM checked at search' if self.minilm.get_active() else 'Keywords ready']
+        if provider == 'off':
+            text.append('Reasoning off')
+        else:
+            profile = self.config['profiles'].get(provider)
+            text.append(profile['model'] + ' · verified at send' if profile else 'Save a model for this provider')
+            if provider != 'ollama' and not self.sharing.get_active():
+                text.append('Fictional tests only')
+        self.hybrid_info.set_subtitle(' · '.join(text))
+
+    def question_controls(self, page):
+        section = group(page, 'Ask Doodle',
+            'Results and any exact chat request appear in the character bubble. Use AI Models to configure '
+            'optional retrieval and reasoning. Editing cancels the previous review.')
+        self.question = Adw.EntryRow(title='Question or search terms')
+        self.question.set_enable_undo(False)
+        section.add(self.question)
+        self.interval = combo('Search in', ['Live session', 'Today', 'Yesterday', 'Last 3 calendar days',
+                                            'Last 7 calendar days'])
+        section.add(self.interval)
+        self.scope_goal = Adw.SwitchRow(title='Only the selected activity', subtitle='Choose it in Activities below.')
+        section.add(self.scope_goal)
+        self.question_status = Adw.ActionRow(title='Ready for local search', use_markup=False)
+        section.add(self.question_status)
+        for pairs in [[('Search or review', 'search'), ('Compare selected activity', 'compare')],
+                      [('Last place', 'last'), ('How long?', 'duration')],
+                      [('Selected recent item', 'object'), ('Cancel', 'cancel')]]:
+            actions(section, [(text, lambda op=op: self.ask(op)) for text, op in pairs])
+        for row, signal in [(self.question, 'changed'), (self.interval, 'notify::selected'),
+                            (self.scope_goal, 'notify::active')]:
+            row.connect(signal, lambda *_: self.cancel_question())
+        self.asking = False
+
+    def cancel_question(self):
+        if self.asking:
+            self.asking = False
+            self.send('hybrid', dict(action='cancel'))
+
+    def ask(self, action):
+        if action == 'cancel':
+            self.cancel_question()
+            return
+        data = dict(action=action, question=self.question.get_text().strip())
+        if action in ('search', 'compare') and not 0 < len(data['question']) <= 300:
+            self.question_status.set_title('Enter a question of up to 300 characters.')
+            return
+        if action == 'object':
+            index = self.recent.get_selected()
+            if index >= len(self.recent_ids):
+                self.question_status.set_title('Select a live item under Recent activity first.')
+                return
+            data['event'] = self.recent_ids[index]
+        elif self.interval.get_selected():
+            first, last = [(0, 0), (1, 1), (2, 0), (6, 0)][self.interval.get_selected()-1]
+            data.update(first=(date.today()-timedelta(days=first)).isoformat(),
+                        last=(date.today()-timedelta(days=last)).isoformat())
+        if action == 'compare' or self.scope_goal.get_active():
+            index = self.activity_picker.get_selected()
+            if index >= len(self.goal_ids):
+                self.question_status.set_title('Refresh Activities and select a goal first.')
+                return
+            data['goal'] = self.goal_ids[index]
+        self.asking = True
+        self.send('hybrid', data)
+
+    def activity_controls(self, page):
+        self.activity_section = group(page, 'Activities',
+            'Choose evidence explicitly. A goal never assigns future windows. '
+            'Save goals across restarts only with both History and saved notes enabled.')
+        self.activity_info = Adw.ActionRow(title='Manual check-in', use_markup=False)
+        self.activity_section.add(self.activity_info)
+        self.activity_name = Adw.EntryRow(title='Goal name or next step')
+        self.activity_name.set_enable_undo(False)
+        self.activity_section.add(self.activity_name)
+        self.activity_note = Adw.ActionRow(title='Saved next step', use_markup=False)
+        self.activity_section.add(self.activity_note)
+        self.goal_notes = []
+        self.activity_picker = combo('Activity', [])
+        self.merge_picker = combo('Merge from', [])
+        self.activity_picker.connect('notify::selected', self.show_step)
+        self.show_step()
+        for widget in (self.activity_picker, self.merge_picker):
+            widget.set_use_markup(False)
+            self.activity_section.add(widget)
+        self.clues = Adw.ExpanderRow(title='Choose observations', use_markup=False)
+        self.activity_section.add(self.clues)
+        self.clue_rows = {}
+        self.goal_ids = []
+        self.revision = None
+        for pair in [(('Refresh', 'list'), ('Name a goal', 'create')),
+                     (('Resume or switch', 'switch'), ('Pause activity', 'pause')),
+                     (('Rename', 'rename'), ('Save next step', 'note')),
+                     (('Add selection', 'assign'), ('Remove selection', 'detach')),
+                     (('Split selection', 'split'), ('Merge into activity', 'merge')),
+                     (('Keep separate', 'separate'), ('Finish', 'finish')),
+                     (('Undo', 'undo'), ('Delete activity…', 'delete'))]:
+            actions(self.activity_section, [(label, lambda op=op: self.activity_change(op)) for label, op in pair])
+
+    def show_step(self, *_):
+        index = self.activity_picker.get_selected()
+        text = self.goal_notes[index] if index < len(self.goal_notes) else ''
+        self.activity_note.set_subtitle(text)
+        self.activity_note.set_visible(bool(text))
+
+    def activity_change(self, action):
+        if action == 'list' or not self.revision:
+            self.send('activities', dict(action='list'))
+            if action != 'list':
+                self.add_toast(Adw.Toast(title='Refresh activities before saving.'))
+            return
+        def selected(widget):
+            index = widget.get_selected()
+            return self.goal_ids[index] if index < len(self.goal_ids) else None
+        data = dict(action=action, id=selected(self.activity_picker), revision=self.revision)
+        if action in ('create', 'assign', 'detach', 'split', 'separate'):
+            data['items'] = [key for key,row in self.clue_rows.items() if row.get_active()]
+        if action in ('rename', 'note', 'create', 'split'):
+            data['name'] = self.activity_name.get_text()
+        if action == 'merge':
+            data['other'] = selected(self.merge_picker)
+        if action == 'delete':
+            dialog = Adw.MessageDialog.new(self, 'Delete this activity?', 'This removes its goal and associations.')
+            dialog.add_response('cancel', 'Cancel')
+            dialog.add_response('delete', 'Delete')
+            dialog.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.connect('response', lambda _, response: self.send('activities', data)
+                           if response == 'delete' and self.revision == data['revision'] else None)
+            dialog.present()
+            return
+        self.send('activities', data)
+
+    def display_activities(self, state):
+        if state.get('status'):
+            self.activity_info.set_subtitle(state['status'])
+            return
+        for row in self.clue_rows.values():
+            self.clues.remove(row)
+        self.clue_rows = {}
+        if not state or self.revision and self.revision != state.get('revision'):
+            self.activity_name.set_text('')
+        self.revision = state.get('revision')
+        goals = state.get('goals', [])
+        self.goal_ids = [g['id'] for g in goals]
+        names = [' · '.join(filter(None, [g['name'] or 'Untitled activity', g['state'], g.get('place')]))
+                 for g in goals]
+        self.goal_notes = [g.get('note', '') for g in goals]
+        self.activity_picker.set_model(Gtk.StringList.new(names))
+        self.show_step()
+        self.merge_picker.set_model(Gtk.StringList.new(names))
+        guess = state.get('candidate') or {}
+        self.activity_info.set_title('Saved locally · seven days' if state.get('persistent') else 'Session only')
+        self.activity_info.set_subtitle(guess.get('question', 'Refresh to load goals and eligible items.'))
+        for item in state.get('items', []):
+            key = item['event_id']
+            owner = item.get('activity')
+            row = Adw.SwitchRow(title=item['approved_label'], use_markup=False,
+                subtitle=' · '.join(filter(None,[item['source'], item.get('origin_app'),
+                    names[self.goal_ids.index(owner)] if owner in self.goal_ids else 'Unassigned'])))
+            row.set_active(key in guess.get('ids', []))
+            self.clues.add_row(row)
+            self.clue_rows[key] = row
+        self.clues.set_subtitle(str(len(self.clue_rows)) + ' available · select only items that belong together')
 
     def session_page(self):
         page = Adw.PreferencesPage(title='Session', icon_name='document-open-recent-symbolic')
         self.add(page)
         self.live_page = page
+        self.question_controls(page)
+        self.activity_controls(page)
+        self.activity_picker.connect('notify::selected', lambda *_:
+            self.cancel_question() if self.scope_goal.get_active() else None)
         self.session = self.anchor = self.ticket = None
         self.recent_ids = []
         places = group(page, 'Where was I?')
@@ -394,6 +619,10 @@ class Settings(Adw.PreferencesWindow):
                             if row.get_expanded() else None)
         self.ai.add(self.confirm)
         actions(self.ai, [('Cancel and use local rules', lambda: self.send('rules', {}))])
+        extra = group(self.live_page, 'Background evidence', 'These events do not count as foreground time.')
+        self.signals_row = Adw.ActionRow(title='Latest changes', use_markup=False)
+        extra.add(self.signals_row)
+        actions(extra, [('Refresh evidence', lambda: self.send('refresh-signals', {}))])
         self.update_session(None)
 
     def send(self, op, data):
@@ -421,6 +650,10 @@ class Settings(Adw.PreferencesWindow):
     def update_session(self, view):
         view = view or {}
         self.session = view.get('session')
+        signals = [r['source'] + ' · ' + r['approved_label'] for r in reversed(view.get('signals', []))]
+        if view.get('folder_warning'):
+            signals.insert(0, 'Folder monitoring unavailable. Check approved paths and restart observation.')
+        self.signals_row.set_subtitle('\n'.join(signals) or 'No auxiliary evidence')
         mark = view.get('mark') or {}
         if not mark or self.anchor != mark['event_id']:
             self.goal.set_text(mark.get('goal', ''))
@@ -491,7 +724,23 @@ class Settings(Adw.PreferencesWindow):
                 self.display_archive(message['history'])
             if 'apps' in message:
                 self.show_apps(message['apps'])
+            if hasattr(self, 'temporary_scope'):
+                self.temporary_scope.set_visible(bool(message.get('sessionAll')))
             self.update_session(message['view'])
+            if 'activities' in message:
+                self.display_activities(message['activities'])
+            if 'hybridStatus' in message:
+                self.question_status.set_title(message['hybridStatus'])
+                self.asking = message['hybridStatus'] != 'Ready for local search'
+            if message.get('clearQuestion'):
+                self.asking = False
+                self.question.set_text('')
+            if message.get('focusQuestion'):
+                self.set_visible_page(self.live_page)
+                self.question.grab_focus()
+            if message.get('focusGoals'):
+                self.set_visible_page(self.live_page)
+                self.activity_name.grab_focus()
             if message.get('summary'):
                 self.set_visible_page(self.live_page if self.session else self.main_page)
                 if self.session:
@@ -530,12 +779,28 @@ class Settings(Adw.PreferencesWindow):
             appearance.add(preview)
             actions(appearance, [('Preview animation', lambda: self.send('pose', poses[preview.get_selected()]))])
         self.permissions = Gio.Settings.new_full(grants, None, None)
+        if grants.has_key('hybrid-minilm'):
+            self.hybrid_options()
+        if grants.has_key('daily-check-in'):
+            prompts = group(page, 'Check-in and suggestions',
+                'Optional local prompts. Observation and history permissions are separate.')
+            for key, label in [('daily-check-in', 'Ask about goals at login'),
+                               ('suggest-activities', 'Suggest groups during observation'),
+                               ('mute-suggestions', 'Mute proactive questions')]:
+                row = Adw.SwitchRow(title=label)
+                self.permissions.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT)
+                prompts.add(row)
         page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')
+        self.observation_page = page
         self.add(page)
         scope = group(page, 'Observation scope',
             'All apps includes new verified apps automatically. Approved only skips apps without a grant. '
             'Reducing access removes affected saved history. Changes pause recall. Start fresh from the panel.')
-        self.scope = combo('Apps to observe', ['Approved only', 'All apps'])
+        self.temporary_scope = Adw.ActionRow(title='All apps this session',
+            subtitle='Permitted titles are included. Exclusions still apply. Pause to return to your saved scope.',
+            visible=False)
+        scope.add(self.temporary_scope)
+        self.scope = combo('Saved app scope', ['Approved only', 'All apps'])
         self.scope.set_selected(int(self.permissions.get_boolean('all-apps')))
         self.scope.connect('notify::selected', lambda row, _:
                            self.permissions.set_boolean('all-apps', bool(row.get_selected())))
@@ -550,16 +815,108 @@ class Settings(Adw.PreferencesWindow):
             'Titles may reveal private tabs or filenames. All apps allows titles in title mode unless '
             'restricted below. Selected labels always require an explicit grant.'))
         self.access = group(page, 'Open apps and saved access',
-            'Changes are saved immediately. Default follows the scope. Ignore always blocks the app. '
+            'The list updates automatically during All apps observation. Changes are saved immediately. '
+            'Default follows the scope. Ignore always blocks the app. '
             'To add just a title, focus its tab and use Observation &amp; app access in the panel.')
         if self.connected:
             actions(self.access, [('Refresh open apps', lambda: self.send('list-apps', {}))])
+            self.connect('notify::visible-page', lambda *_:
+                         self.send('app-page', dict(visible=self.get_visible_page() == page)))
         else:
             self.access.add(Adw.ActionRow(title='Open Settings from the panel to list running apps.'))
         self.app_rows = {}
         self.show_apps({})
+        if grants.has_key('folders'):
+            self.folder_controls(page)
+            self.media_controls(page)
         if grants.has_key('history'):
             self.history_page()
+
+    def media_controls(self, page):
+        section = group(page, 'Playback context',
+            'Approve a running MPRIS player and explicitly allow its app. Start in title mode. '
+            'Playback is separate from attention. Refresh evidence in Session to see the state.')
+        self.players = combo('Running players', [])
+        self.approved = combo('Allowed players', self.permissions.get_strv('media-players'))
+        for widget in (self.players, self.approved):
+            widget.set_use_markup(False)
+            section.add(widget)
+        titles = Adw.SwitchRow(title='Include playing title', subtitle='Also requires app title access.')
+        self.permissions.bind('media-titles', titles, 'active', Gio.SettingsBindFlags.DEFAULT)
+        section.add(titles)
+
+        def refresh():
+            def ready(bus, result):
+                try:
+                    names = bus.call_finish(result).unpack()[0]
+                    self.players.set_model(Gtk.StringList.new(sorted(n for n in names
+                        if n.startswith('org.mpris.MediaPlayer2.'))[:128]))
+                except GLib.Error:
+                    self.message('Player list unavailable.')
+            def connected(_, result):
+                try:
+                    bus = Gio.bus_get_finish(result)
+                    bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+                        'org.freedesktop.DBus', 'ListNames', None, GLib.VariantType.new('(as)'),
+                        Gio.DBusCallFlags.NONE, 1500, None, ready)
+                except GLib.Error:
+                    self.message('Session bus unavailable.')
+            Gio.bus_get(Gio.BusType.SESSION, None, connected)
+
+        def change(add):
+            choice = (self.players if add else self.approved).get_selected_item()
+            if not choice:
+                return
+            names = set(self.permissions.get_strv('media-players'))
+            if add:
+                names.add(choice.get_string())
+            else:
+                names.discard(choice.get_string())
+            if len(names) <= 8:
+                self.permissions.set_strv('media-players', sorted(names))
+                self.approved.set_model(Gtk.StringList.new(sorted(names)))
+        actions(section, [('Refresh players', refresh), ('Allow', lambda: change(True)),
+                          ('Revoke', lambda: change(False))])
+
+    def folder_controls(self, page):
+        section = group(page, 'Folder changes',
+            'Only direct children of selected folders in title mode. Filenames stay in memory. '
+            'Hidden paths, symlinks, home and filesystem root are excluded. Changes pause observation.')
+        self.folders = combo('Approved directories', self.permissions.get_strv('folders'))
+        self.folders.set_use_markup(False)
+        section.add(self.folders)
+        patterns = Adw.EntryRow(title='Exclude names or glob patterns, separated by commas')
+        patterns.set_text(', '.join(self.permissions.get_strv('folder-excludes')))
+        section.add(patterns)
+
+        def save(paths):
+            self.permissions.set_strv('folders', paths)
+            self.folders.set_model(Gtk.StringList.new(paths))
+
+        def add():
+            dialog = Gtk.FileDialog(title='Allow filename changes in one folder')
+            def selected(source, result):
+                try:
+                    path = source.select_folder_finish(result).get_path()
+                    paths = self.permissions.get_strv('folders')
+                    if (not path or path in paths or len(paths) >= 12 or
+                            Path(path) in (Path.home(), Path('/')) or Path(path).resolve() != Path(path)
+                            or any(p.startswith('.') for p in Path(path).parts)):
+                        self.message('Choose a visible local subfolder. Limit 12.')
+                        return
+                    save(paths + [path])
+                except (GLib.Error, OSError, RuntimeError):
+                    return
+            dialog.select_folder(self, None, selected)
+
+        def remove():
+            paths = self.permissions.get_strv('folders')
+            if self.folders.get_selected() < len(paths):
+                paths.pop(self.folders.get_selected())
+                save(paths)
+        actions(section, [('Add folder', add), ('Revoke', remove),
+            ('Save exclusions', lambda: self.permissions.set_strv('folder-excludes',
+                [p.strip() for p in patterns.get_text().split(',') if p.strip()]))])
 
     def history_page(self):
         page = Adw.PreferencesPage(title='History', icon_name='document-open-recent-symbolic')
@@ -571,7 +928,7 @@ class Settings(Adw.PreferencesWindow):
             'records. Turning off history keeps saved records until expiry unless you erase them below.')
         for key, label in [('history', 'Keep activity on this device for 7 days'),
                            ('history-titles', 'Save permitted titles and verified labels'),
-                           ('history-notes', 'Save marked goals and next steps')]:
+                           ('history-notes', 'Save confirmed activities, marked goals and next steps')]:
             switch = Adw.SwitchRow(title=label)
             self.permissions.bind(key, switch, 'active', Gio.SettingsBindFlags.DEFAULT)
             policy.add(switch)
@@ -776,15 +1133,16 @@ class Settings(Adw.PreferencesWindow):
     def show_apps(self, apps):
         if not hasattr(self, 'access'):
             return
-        for row in self.app_rows.values():
-            self.access.remove(row)
-        self.app_rows = {}
         entries = self.permissions.get_value('permissions').unpack()
+        for identity in self.app_rows.keys() - entries.keys() - apps.keys():
+            self.access.remove(self.app_rows.pop(identity))
         levels = [None, 'ignore', 'apps', 'titles', 'labels']
 
         def change(row, _, identity):
             current = self.permissions.get_value('permissions').unpack()
             level = levels[row.get_selected()]
+            if current.get(identity) == level:
+                return
             if level is None:
                 current.pop(identity, None)
             else:
@@ -797,11 +1155,17 @@ class Settings(Adw.PreferencesWindow):
             level = entries.get(identity)
             if level not in levels:
                 continue
+            # Keep existing rows and their keyboard focus when other windows open.
+            if identity in self.app_rows:
+                row = self.app_rows[identity]
+                row.set_title(apps.get(identity, identity))
+                row.set_subtitle(identity if identity in apps else 'Saved · currently closed')
+                row.set_selected(levels.index(level))
+                continue
             row = combo('', ['Default', 'Ignore', 'App only', 'Titles', 'Titles and selected labels'])
             row.set_use_markup(False)
             row.set_title(apps.get(identity, identity))
-            if identity in apps:
-                row.set_subtitle(identity)
+            row.set_subtitle(identity if identity in apps else 'Saved · currently closed')
             row.set_selected(levels.index(level))
             row.connect('notify::selected', change, identity)
             self.access.add(row)

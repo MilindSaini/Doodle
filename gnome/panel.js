@@ -1,3 +1,4 @@
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
@@ -30,19 +31,32 @@ class Panel {
             if (this.writing)
                 return;
             this.permissions = new Permissions(this.saved(), this.settings.get_boolean('all-apps'));
-            if (this.owner._owner) {
+            if (this.owner._owner && this.activityItem) {
+                this.owner._character?.conversation?.clear(true);
+                this.clearActivities(true);
                 this.pause();
                 this.hideHistory();
             }
         };
         reload();
-        this.settingIds = ['permissions', 'all-apps', 'history', 'history-titles', 'history-notes'].map(key =>
+        this.settingIds = ['permissions', 'all-apps', 'history', 'history-titles', 'history-notes', 'folders', 'folder-excludes', 'media-players', 'media-titles'].map(key =>
             this.settings.connect('changed::' + key, reload));
 
         const manage = observation;
+        this.monitorAll = manage.addAction('Start fresh · all apps and titles this session', () => {
+            if (extension._canStart() && !this.permissions.sessionAll)
+                extension._setMode('titles', false, [], true);
+        });
         manage.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Manage current app'));
         this.identity = row('', manage);
         const choices = ['Ignore', 'App only', 'Allow titles', 'Allow titles and selected labels'];
+        this.anonymous = manage.addAction('Allow this unregistered window · identity only', () => {
+            const win = focused();
+            if (!win || win !== this.requestWindow || identify(win, tracker()) || !extension._canStart())
+                return;
+            extension._setMode('apps', false, [{win, anonymous: true,
+                app_id: 'window-' + GLib.uuid_string_random() + '.desktop'}]);
+        });
         this.addTitle = manage.addAction('Add current tab title · restart with titles', () => {
             const win = focused();
             const app = this.requested();
@@ -89,6 +103,8 @@ class Panel {
         });
         manage.addAction('Remove all saved and temporary permissions', () => {
             this.settings.set_string('startup', 'off');
+            for (const key of ['folders', 'folder-excludes', 'media-players', 'media-titles'])
+                this.settings.reset(key);
             this.settings.set_boolean('all-apps', false);
             this.permissions = new Permissions();
             this.pause();
@@ -100,6 +116,7 @@ class Panel {
             const app = identify(focused(), tracker());
             this.requestId = app?.id;
             this.requestWindow = focused();
+            this.anonymous.visible = Boolean(!app && this.requestWindow && !this.owns(this.requestWindow));
             this.addTitle.visible = this.canMatch(app);
             this.matchHelp.visible = this.addTitle.visible;
             this.addTitle.setSensitive(this.addTitle.visible && extension._canStart());
@@ -111,6 +128,26 @@ class Panel {
                 item.setSensitive(Boolean(app));
         });
 
+        this.activityRequest = 0;
+        this.activityItem = extension._more.menu.addAction('Current activity', () => this.showActivities('activity'));
+        extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
+        extension._more.menu.addAction('Ask Doodle…', () => this.askDoodle());
+        for (const key of ['hybrid-sharing', 'hybrid-reasoning', 'hybrid-minilm'])
+            this.settingIds.push(this.settings.connect('changed::' + key, () => {
+                if (this.questionOpen)
+                    extension._character?.conversation?.clear(true);
+            }));
+        extension._more.menu.addAction('Check in', () => this.showActivities('checkin'));
+        this.settingIds.push(this.settings.connect('changed::mute-suggestions', () => {
+            this.owner._character?.conversation?.quiet();
+            this.badge = null;
+            this.activityItem.label.text = 'Current activity';
+            this.scheduleSuggestions();
+        }));
+        this.settingIds.push(this.settings.connect('changed::suggest-activities', () => {
+            this.owner._character?.conversation?.quiet();
+            this.scheduleSuggestions();
+        }));
         menu.addAction('Settings…', () => this.open());
     }
 
@@ -120,7 +157,7 @@ class Panel {
     }
 
     matchPolicy() {
-        return this.matches.map(m => {
+        return this.matches.filter(m => !m.anonymous).map(m => {
             m.window_ref = this.windows.ref(m.win);
             return {app_id: m.app_id, title: m.title, window_ref: m.window_ref};
         });
@@ -129,6 +166,10 @@ class Panel {
     status(mode) {
         const count = [...this.permissions.entries.values()].filter(v => v !== 'ignore').length;
         const active = this.matches.filter(m => m.win).length;
+        if (this.matches.some(m => m.anonymous))
+            return 'Temporary window identity only';
+        if (this.permissions.sessionAll)
+            return 'All apps this session · permitted titles · exclusions apply';
         if (!this.permissions.all && !count && !active)
             return 'No apps approved · open Settings';
         const scope = this.permissions.all ? 'All apps except exclusions' :
@@ -151,11 +192,254 @@ class Panel {
         return Object.fromEntries(apps);
     }
 
+    // GNOME can finish identifying a newly focused window after the initial sample.
+    // Keep the inventory separate from observation. It never reads window titles.
+    windowsChanged() {
+        const o = this.owner;
+        if (!o._view || !o._canStart() || !this.permissions.all)
+            return;
+        const win = o._window;
+        if (win && win === focused() && !o._timer && !o._idle && !Main.overview.visible) {
+            const app = identify(win, tracker());
+            if ((app?.id ?? null) !== this.sampledApp)
+                o._schedule(win);
+        }
+        this.refreshApps();
+    }
+
+    refreshApps() {
+        if (!this.child || !this.appPage || !this.windowTracker || this.appsTimer)
+            return;
+        this.appsTimer = GLib.timeout_add(GLib.PRIORITY_LOW, 250, () => {
+            this.appsTimer = 0;
+            const o = this.owner;
+            if (this.child && this.appPage && this.windowTracker && o._view && o._canStart())
+                this.publish(o._view, false, this.openApps());
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    askDoodle() {
+        this.owner._character?.conversation?.clear(true);
+        this.focusQuestion = true;
+        this.open();
+    }
+
+    stopQuestion() {
+        this.questionSerial = (this.questionSerial ?? 0) + 1;
+        if (this.questionTimer)
+            GLib.Source.remove(this.questionTimer);
+        if (this.questionSignal)
+            this.questionBus.signal_unsubscribe(this.questionSignal);
+        this.questionTimer = this.questionSignal = 0;
+        this.questionBus = null;
+        if (this.questionOpen) {
+            this.questionOpen = false;
+            this.history({op: 'hybrid', action: 'cancel'}, () => {});
+            this.hybridStatus = 'Ready for local search';
+            this.publish(this.owner._view);
+        }
+    }
+
+    question(data) {
+        const o = this.owner, pet = o._character, chat = pet?.conversation;
+        if (data.action === 'cancel') {
+            if (this.questionOpen)
+                chat?.clear(true);
+            return;
+        }
+        if (!o._canStart() || !chat || !pet.active || !pet.settings.get_boolean('bubbles') || pet.fullscreen) {
+            this.hybridStatus = 'Enable Doodle and speech bubbles outside fullscreen first.';
+            this.publish(o._view);
+            return;
+        }
+        const continuation = ['confirm', 'exclude'].includes(data.action);
+        if (continuation) {
+            if (!this.questionOpen || !data.ticket || chat.question?.ticket !== data.ticket)
+                return;
+        } else {
+            chat.clear(true);
+            this.questionOpen = true;
+            this.questionBus = o._bus;
+            this.questionSignal = o._bus.signal_subscribe(o._owner, 'local.wherewasi.Companion2',
+                'Ready', '/local/wherewasi/Companion', null, Gio.DBusSignalFlags.NONE,
+                (_bus, _name, _path, _iface, _signal, args) => {
+                    if (this.questionOpen && JSON.parse(args.deepUnpack()[0])[2] === 'hybrid')
+                        chat.clear(true);
+                });
+        }
+        const serial = ++this.questionSerial;
+        const generation = o._generation;
+        this.hybridStatus = 'Working…';
+        this.publish(o._view);
+        chat.showQuestion({pending: true, status: data.action === 'confirm' ?
+            'Waiting for the provider…' : 'Checking permitted observations…'});
+        this.history({...data, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {
+            if (serial !== this.questionSerial || !this.questionOpen)
+                return;
+            if (!o._canStart() || generation !== o._generation || !pet.active || pet.fullscreen ||
+                (state.expires && state.expires * 1000 <= Date.now()))
+                return chat.clear(true);
+            if (this.questionTimer)
+                GLib.Source.remove(this.questionTimer);
+            this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                Math.max(1, Math.min(90000, Math.floor((state.expires || Date.now()/1000+15)*1000-Date.now()))), () => {
+                    this.questionTimer = 0;
+                    chat.clear(true);
+                    return GLib.SOURCE_REMOVE;
+                });
+            this.hybridStatus = state.ticket ? 'Choose Review in Doodle to inspect the request.' :
+                state.answer ? 'Answer ready · See Why? or Details in Doodle.' : state.status;
+            this.publish(o._view);
+            chat.showQuestion(state);
+        });
+    }
+
+    activity(data, callback = null) {
+        const owner = this.owner;
+        const generation = owner._generation;
+        const request = ++this.activityRequest;
+        const session = owner._view?.session ?? null;
+        this.history({...data, op: 'activities', session, generation}, state => {
+            if (request !== this.activityRequest || generation !== owner._generation ||
+                session !== (owner._view?.session ?? null))
+                return;
+            if (!state.revision) {
+                if (state.status && this.child)
+                    this.publish(owner._view, false, undefined, undefined, state);
+                return;
+            }
+            const current = state.goals.find(g => g.state === 'current');
+            this.goal = current ?? state.goals.find(g => g.state === 'paused');
+            this.badge = data.action === 'check' && state.candidate;
+            this.activityItem.label.text = this.badge ? 'Review activity suggestion' : 'Current activity';
+            if (this.expiry)
+                GLib.Source.remove(this.expiry);
+            this.expiry = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                Math.max(1, Math.floor(state.expires * 1000 - Date.now())), () => {
+                    this.expiry = 0;
+                    this.clearActivities();
+                    owner._character?.conversation?.expire();
+                    return GLib.SOURCE_REMOVE;
+                });
+            if (this.child)
+                this.publish(owner._view, false, undefined, undefined, state);
+            if (data.action && !['list', 'later', 'check', 'separate'].includes(data.action))
+                owner._character?.play('celebrate');
+            callback?.(state);
+            owner._character?.conversation?.refresh();
+        });
+    }
+
+    clearActivities(reset = false) {
+        this.activityRequest++;
+        this.badge = this.goal = null;
+        this.activityItem.label.text = 'Current activity';
+        if (this.expiry)
+            GLib.Source.remove(this.expiry);
+        this.expiry = 0;
+        this.publish(reset ? null : this.owner._view, false, undefined, undefined, {});
+    }
+
+    showActivities(page) {
+        const pet = this.owner._character;
+        if (pet?.active && pet.settings.get_boolean('bubbles')) {
+            if (pet.menu.isOpen)
+                pet.menu.close();
+            pet.conversation.activities(page);
+        } else {
+            this.manageGoals();
+        }
+    }
+
+    manageGoals() {
+        this.owner._character?.conversation?.clear(true);
+        this.focusGoals = true;
+        this.open();
+        this.activity({action: 'list'});
+    }
+
+    available() {
+        const o = this.owner;
+        const pet = o._character;
+        if (!o._canStart() || Main.overview.visible || o._busy || o._pending || o._idle || o._locked || pet?.held ||
+            !pet?.active || pet.fullscreen || pet.menu.isOpen || pet.bubble.visible ||
+            !pet.settings.get_boolean('bubbles') || this.settings.get_boolean('mute-suggestions'))
+            return false;
+        try {
+            this.notifications ??= new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+            return this.notifications.get_boolean('show-banners') &&
+                global.backend.get_core_idle_monitor().get_idletime() < 60000 &&
+                !focused()?.is_fullscreen?.() && !Main.messageTray?.busy;
+        } catch {
+            return false;
+        }
+    }
+
+    login() {
+        if (!this.settings.get_boolean('daily-check-in') || this.loginTimer)
+            return;
+        let retries = 60;
+        this.loginTimer = GLib.timeout_add(GLib.PRIORITY_LOW, 1500, () => {
+            const date = GLib.DateTime.new_now_local().format('%F');
+            if (this.settings.get_string('last-check-in') !== date &&
+                this.settings.get_boolean('daily-check-in') && !this.settings.get_boolean('mute-suggestions')) {
+                if (!this.available() && --retries)
+                    return GLib.SOURCE_CONTINUE;
+                if (this.available()) {
+                    const conversation = this.owner._character.conversation;
+                    const revision = conversation.revision;
+                    this.activity({action: 'list'}, state => {
+                        if (revision === conversation.revision && this.available() &&
+                            this.settings.get_boolean('daily-check-in') &&
+                            this.settings.get_string('last-check-in') !== date &&
+                            this.settings.set_string('last-check-in', date))
+                            conversation.presentActivity('checkin', state, true);
+                    });
+                }
+            }
+            this.loginTimer = 0;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    suggest() {
+        const o = this.owner;
+        if (!this.settings.get_boolean('suggest-activities') || !this.available() ||
+            !o._view?.active || !o._view.current || o._window !== focused() ||
+            o._view.current.selection === 'pending' || this.owns(focused()))
+            return;
+        const revision = o._character.conversation.revision;
+        this.activity({action: 'check', event: o._view.current.event_id}, state => {
+            if (revision === o._character.conversation.revision && this.available() && this.settings.get_boolean('suggest-activities'))
+                o._character.conversation.presentActivity('guess', state, true);
+        });
+    }
+
     recording() {
         return this.settings.get_boolean('history');
     }
 
+    scheduleSuggestions() {
+        if (this.suggestionTimer)
+            GLib.Source.remove(this.suggestionTimer);
+        this.suggestionTimer = 0;
+        if (this.owner._view && this.settings.get_boolean('suggest-activities') &&
+            !this.settings.get_boolean('mute-suggestions'))
+            this.suggestionTimer = GLib.timeout_add(GLib.PRIORITY_LOW, 30000, () => {
+                this.suggest();
+                return GLib.SOURCE_CONTINUE;
+            });
+    }
+
     watch() {
+        if (this.permissions.all && !this.matches.some(m => m.anonymous)) {
+            this.windowTracker = tracker();
+            this.trackerSignal = this.windowTracker.connect('tracked-windows-changed',
+                () => this.windowsChanged());
+            this.refreshApps();
+        }
+        this.scheduleSuggestions();
         if (!this.recording())
             return;
         this.watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => {
@@ -216,7 +500,7 @@ class Panel {
         const child = this.child;
         owner._bus.call(owner._owner, '/local/wherewasi/Companion', 'local.wherewasi.Companion2',
             'History', new GLib.Variant('(s)', [JSON.stringify(data)]), new GLib.VariantType('(s)'),
-            Gio.DBusCallFlags.NO_AUTO_START, data.op === 'confirm' ? 19000 : 4000, null, (bus, result) => {
+            Gio.DBusCallFlags.NO_AUTO_START, data.op === 'hybrid' ? 76000 : data.op === 'confirm' ? 19000 : 4000, null, (bus, result) => {
                 if (owner._locked || owner._blank || owner._sleeping || !owner._live ||
                     (generation !== this.historyGeneration && data.op !== 'forget') ||
                     (!pulse && !deliver && serial !== this.historyCall))
@@ -283,6 +567,9 @@ class Panel {
                 if (this.child !== proc)
                     return;
                 this.child = this.next = null;
+                if (this.questionOpen)
+                    this.owner._character?.conversation?.clear(true);
+                this.appPage = false;
                 this.writingView = false;
                 try {
                     proc.wait_check_finish(result);
@@ -297,6 +584,22 @@ class Panel {
     }
 
     command({op, data, session, anchor}) {
+        if (op === 'hybrid') {
+            if (['cancel', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
+                && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))
+                this.question(data);
+            return;
+        }
+        if (op === 'app-page') {
+            this.appPage = data?.visible === true;
+            this.refreshApps();
+            return;
+        }
+        if (op === 'activities') {
+            if (session === (this.owner._view?.session ?? null))
+                this.activity(data);
+            return;
+        }
         if (op === 'history') {
             if (this.owner._sleeping || !this.owner._live)
                 return;
@@ -306,8 +609,13 @@ class Panel {
                 this.history(data);
             return;
         }
+        if (op === 'refresh-signals' && session === this.owner._view?.session) {
+            this.act('recall', {});
+            return;
+        }
         if (op === 'list-apps') {
-            this.publish(this.owner._view, false, this.openApps());
+            if (!this.owner._locked && !this.owner._blank && !this.owner._sleeping)
+                this.publish(this.owner._view, false, this.openApps());
             return;
         }
         if (op === 'pose') {
@@ -336,12 +644,17 @@ class Panel {
     }
 
     // Only one write and the most recent snapshot can be pending on the private pipe.
-    publish(view, present = false, apps = undefined, history = undefined) {
+    publish(view, present = false, apps = undefined, history = undefined, activities = undefined) {
         const child = this.child;
         if (!child)
             return;
-        this.next = {view, summary: this.showSummary || this.next?.summary, history: history ?? this.next?.history, apps: apps ?? this.next?.apps, present: present || Boolean(this.next?.present)};
-        this.showSummary = false;
+        this.next = {view, hybridStatus: this.hybridStatus,
+            clearQuestion: this.clearQuestion || this.next?.clearQuestion,
+            focusQuestion: this.focusQuestion || this.next?.focusQuestion,
+            sessionAll: Boolean(view && this.permissions?.sessionAll),
+            activities: activities ?? this.next?.activities,
+            focusGoals: this.focusGoals || this.next?.focusGoals, summary: this.showSummary || this.next?.summary, history: history ?? this.next?.history, apps: apps ?? this.next?.apps, present: present || Boolean(this.next?.present)};
+        this.clearQuestion = this.focusQuestion = this.showSummary = this.focusGoals = false;
         if (this.writingView)
             return;
         const send = () => {
@@ -398,6 +711,12 @@ class Panel {
         const grants = this.matches.filter(m => m.win === win);
         if (grants.length) {
             const app = identify(win, tracker());
+            if (grants[0].anonymous)
+                return app || win.minimized || mode !== 'apps' ? null : {
+                    app_id: grants[0].app_id, app: 'Unregistered window', title: '', category: 'Other',
+                    monitor: Math.max(0, win.get_monitor() + 1),
+                    workspace: Math.max(0, (win.get_workspace()?.index() ?? -1) + 1),
+                    window_ref: grants[0].window_ref ??= this.windows.ref(win)};
             if (!app || app.category === 'TerminalEmulator' || mode !== 'titles' ||
                 !grants.some(m => m.app_id === app.id))
                 return null;
@@ -405,7 +724,11 @@ class Panel {
             const match = event && grants.find(m => m.title === event.title && m.title === win.get_title());
             return match ? {...event, window_ref: match.window_ref} : null;
         }
+        if (this.matches.some(m => m.anonymous))
+            return null;
         const event = sample(win, tracker(), this.permissions, mode);
+        if (this.windowTracker)
+            this.sampledApp = event?.app_id ?? identify(win, this.windowTracker)?.id ?? null;
         if (event)
             event.window_ref = this.windows.ref(win);
         return event;
@@ -414,6 +737,8 @@ class Panel {
     valid(place, mode) {
         if (!place)
             return true;
+        if (this.matches.some(m => m.anonymous && m.app_id === place.app_id && m.window_ref === place.window_ref))
+            return mode === 'apps' && !place.title && !place.tab_label && !place.filename && !place.project;
         const matched = mode === 'titles' && this.matches.some(m => m.app_id === place.app_id &&
             m.window_ref === place.window_ref && m.title === place.title);
         const level = matched ? 'titles' :
@@ -429,12 +754,27 @@ class Panel {
     }
 
     clear() {
+        this.stopQuestion();
+        this.clearQuestion = true;
+        this.hybridStatus = 'Ready for local search';
+        if (this.trackerSignal)
+            this.windowTracker.disconnect(this.trackerSignal);
+        if (this.appsTimer)
+            GLib.Source.remove(this.appsTimer);
+        this.trackerSignal = this.appsTimer = 0;
+        this.windowTracker = this.sampledApp = null;
+        this.permissions.sessionAll = false;
+        for (const timer of [this.suggestionTimer, this.loginTimer])
+            if (timer)
+                GLib.Source.remove(timer);
+        this.suggestionTimer = this.loginTimer = 0;
+        this.clearActivities(true);
         if (this.watchId)
             GLib.Source.remove(this.watchId);
         this.watchId = 0;
         this.historyGeneration++;
         this.storage = '';
-        this.publish(null, false, undefined, {});
+        this.publish(null, false, {}, {});
         this.matches = [];
         this.requestWindow = null;
         this.windows.clear();

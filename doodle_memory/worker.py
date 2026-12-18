@@ -64,7 +64,7 @@ class Writer:
 
     def request(self, action, **args):
         allowed = ('flush', 'next_expiry', 'resume', 'summary', 'breakdown', 'recent', 'context', 'forget',
-                   'purge', 'close', 'reconcile', 'annotate')
+                   'hybrid_rows', 'purge', 'close', 'reconcile', 'annotate', 'load_goals', 'save_goals')
         if action not in allowed:
             raise ValueError('Unknown history operation')
         if action in ('forget', 'close'):

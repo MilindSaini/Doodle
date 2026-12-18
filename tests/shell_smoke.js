@@ -1,11 +1,13 @@
 // Installed only in the temporary test profile by tests.shell_smoke.
+import Clutter from 'gi://Clutter';
+import St from 'gi://St';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import WhereWasI from './production.js';
 
-async function waitFor(description, ready) {
-    for (let attempt = 0; attempt < 50; attempt++) {
+async function waitFor(description, ready, attempts = 50) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
         if (ready())
             return;
         await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
@@ -14,6 +16,76 @@ async function waitFor(description, ready) {
         }));
     }
     throw new Error('Timed out waiting for ' + description);
+}
+
+// This driver runs only inside the disposable compositor created by shell_smoke.py.
+async function exercisePointer(pet) {
+    if (GLib.getenv('DOODLE_TEST_DISPLAY') !== '1' || !GLib.getenv('DOODLE_TEST_ROOT'))
+        throw Error('Expected private test compositor');
+    const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
+    const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const move = (x, y) => mouse.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+    const button = state => mouse.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
+    await waitFor('ready for input', () => !global.stage.get_grab_actor() && !Main.overview.visible);
+    const press = async () => {
+        move(pet.point.x + pet.box.width / 2, pet.point.y + pet.box.height / 2);
+        button(Clutter.ButtonState.PRESSED);
+        await waitFor('character press', () => pet.held);
+        if (global.stage.get_grab_actor())
+            throw Error('Character captured the entire stage');
+    };
+    // Swallow one release at the Doodle handler, after Clutter processed it.
+    // Another actor must still get input before Doodle's own idle timeout.
+    const probe = new St.Widget({x: 120, y: 100, width: 100, height: 100,
+        reactive: true, can_focus: true});
+    let clicked = false, typed = false, dropped = false;
+    probe.connect('button-press-event', () => {
+        clicked = true;
+        probe.grab_key_focus();
+        return Clutter.EVENT_STOP;
+    });
+    probe.connect('key-press-event', (_widget, event) => {
+        typed = event.get_key_symbol() === Clutter.KEY_x;
+        return Clutter.EVENT_STOP;
+    });
+    Main.layoutManager.addChrome(probe);
+    const release = pet.input._release;
+    try {
+        await press();
+        pet.input._release = () => {
+            dropped = true;
+            return Clutter.EVENT_STOP;
+        };
+        button(Clutter.ButtonState.RELEASED);
+        await waitFor('lost release simulation', () => dropped);
+        move(170, 150);
+        button(Clutter.ButtonState.PRESSED);
+        button(Clutter.ButtonState.RELEASED);
+        await waitFor('independent click', () => clicked);
+        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_x, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_x, Clutter.KeyState.RELEASED);
+        await waitFor('independent typing', () => typed);
+        if (!pet.held || global.stage.get_grab_actor())
+            throw Error('Expected independent input during a stranded gesture');
+        await waitFor('automatic gesture cleanup', () => !pet.held, 70);
+    } finally {
+        pet.input._release = release;
+        Main.layoutManager.removeChrome(probe);
+        probe.destroy();
+    }
+    try {
+        await press();
+        move(350, 300);
+        await waitFor('drag outside initial bounds', () => pet.point.x < 400 && pet.point.y < 350);
+        button(Clutter.ButtonState.RELEASED);
+        await waitFor('drag release', () => !pet.held && !global.stage.get_grab_actor());
+        if (pet.bubble.visible)
+            throw Error('Unexpected click after drag');
+        await press();
+    } finally {
+        button(Clutter.ButtonState.RELEASED);
+    }
 }
 
 export default class SmokeTest extends WhereWasI {
@@ -30,11 +102,24 @@ export default class SmokeTest extends WhereWasI {
         Main.overview.hide();
         const pet = this._character;
         await waitFor('visible character', () => pet.stage.mapped && pet.sprites.frame?.content);
-        pet.recall();
+        await exercisePointer(pet);
         await waitFor('paused answer', () => pet.bubble.actor.mapped && pet.bubble.card.body.includes('paused'));
         pet.bubble.buttons.get('close').emit('clicked', 1);
 
+        this._phase.showActivities('checkin');
+        await waitFor('manual check-in', () => pet.conversation.page === 'checkin');
+        pet.bubble.buttons.get('skip').emit('clicked', 1);
+        if (this._view || this._mode !== 'off')
+            throw Error('Unexpected observation');
+        const activity = data => new Promise(resolve => this._phase.activity(data, resolve));
+        const empty = await activity({action: 'list'});
+        await activity({action: 'create', revision: empty.revision, name: 'Synthetic offline goal'});
+        this._phase.showActivities('activity');
+        await waitFor('confirmed goal', () => pet.bubble.card?.intro === 'Synthetic offline goal');
+        pet.bubble.buttons.get('close').emit('clicked', 1);
         const id = 'local.doodle.Fixture.desktop';
+        this._phase.monitorAll.activate(null);
+        await waitFor('all apps session', () => this._view?.mode === 'titles' && this._phase.trackerSignal);
         const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
         launcher.set_cwd(GLib.getenv('DOODLE_TEST_ROOT'));
         const editor = launcher.spawnv(['/usr/bin/python3', '-B', '-m', 'tests.shell_smoke', 'editor']);
@@ -43,11 +128,31 @@ export default class SmokeTest extends WhereWasI {
             const window = global.get_window_actors().map(actor => actor.meta_window)
                 .find(win => win.get_title() === 'Synthetic document');
             Main.activateWindow(window);
+            await waitFor('newly launched app', () => this._view?.current?.app_id === id &&
+                this._view.current.title === 'Synthetic document');
+            if (this._phase.settings.get_boolean('all-apps'))
+                throw Error('One-click mode changed the saved scope');
+            this._setMode('off');
+            await waitFor('session scope cleared', () => this._canStart() && !this._view &&
+                !this._phase.permissions.all && !this._phase.trackerSignal);
             this._phase.permissions.set(id, 'titles');
             this._setMode('apps');
             await waitFor('app only', () => this._view?.current?.app_id === id && !this._view.current.title);
             this._setMode('titles');
             await waitFor('title', () => this._view?.current?.title === 'Synthetic document');
+            this._phase.question({action: 'search', question: 'Synthetic'});
+            await waitFor('offline question', () => pet.bubble.card?.page === 'question' &&
+                pet.bubble.card?.body?.includes('Synthetic document'));
+            pet.bubble.buttons.get('why-question').emit('clicked', 1);
+            if (!pet.bubble.card.body.includes('Synthetic document'))
+                throw Error('Missing question evidence');
+            pet.bubble.buttons.get('answer-question').emit('clicked', 1);
+            pet.bubble.buttons.get('details-question').emit('clicked', 1);
+            if (!pet.bubble.card.body.includes('Keyword search'))
+                throw Error('Missing question details');
+            pet.bubble.buttons.get('cancel').emit('clicked', 1);
+            if (this._phase.questionOpen || this._phase.questionSignal)
+                throw Error('Question remained active');
             pet.recall();
             pet.bubble.buttons.get('more').emit('clicked', 1);
             pet.bubble.buttons.get('mark').emit('clicked', 1);

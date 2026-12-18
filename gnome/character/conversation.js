@@ -1,3 +1,5 @@
+import GLib from 'gi://GLib';
+
 // Presentation only. Snapshot ownership, sequencing and consent stay with Companion2.
 const actions = [
     ['last', 'Last observed place', 'document-open-recent-symbolic'],
@@ -38,7 +40,7 @@ export function recallCard(page, view, history) {
         saved ? new Date(row.start_s * 1000).toLocaleDateString() : '',
         'Last seen at ' + clockText(saved ? row.start_s * 1000 : row.at),
         row.marked_at && 'Marked at ' + clockText(row.marked_at),
-        row.monitor && 'Display ' + row.monitor, row.workspace && 'Workspace ' + row.workspace];
+        row.page && 'Page ' + row.page, row.monitor && 'Display ' + row.monitor, row.workspace && 'Workspace ' + row.workspace];
     return {heading, body, meta: meta.filter(Boolean).join(' · '),
         goal: row.goal, note: row.note || row.next_step};
 }
@@ -61,7 +63,205 @@ export class Conversation {
         this.clear();
     }
 
+    stopPrompt() {
+        if (this.promptTimer)
+            GLib.Source.remove(this.promptTimer);
+        this.promptTimer = 0;
+    }
+
+    quiet() {
+        if (this.promptTimer)
+            this.clear();
+    }
+
+    expire() {
+        if (this.state)
+            this.clear();
+        else
+            this.refresh();
+    }
+
+    activities(page) {
+        this.clear(true);
+        const revision = this.revision;
+        this.owner._phase.activity({action: 'list'}, state => {
+            if (revision === this.revision && this.pet.active)
+                this.presentActivity(page, state);
+        });
+    }
+
+    presentActivity(page, state, automatic = false) {
+        this.clear(true);
+        this.state = state;
+        this.go(page);
+        if (automatic || page === 'checkin') {
+            this.promptTimer = GLib.timeout_add(GLib.PRIORITY_LOW, 13000, () => {
+                this.promptTimer = 0;
+                this.clear();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    chooseActivity(key) {
+        const phase = this.owner._phase;
+        const guess = this.state?.candidate;
+        this.stopPrompt();
+        if (key === 'skip')
+            return this.clear();
+        if (key === 'pause-observation') {
+            this.clear();
+            return phase.pause();
+        }
+        if (key === 'mute') {
+            this.clear();
+            return phase.settings.set_boolean('mute-suggestions', true);
+        }
+        if (key === 'manage')
+            return phase.manageGoals();
+        if (key === 'why' || key === 'switch' || key === 'guess')
+            return this.go(key);
+        const data = {revision: this.state.revision};
+        if (key.startsWith('resume-')) {
+            Object.assign(data, {action: 'switch', id: key.slice(7)});
+        } else if (guess && ['together', 'separate', 'later', 'new'].includes(key)) {
+            data.items = guess.ids;
+            data.action = key;
+            if (key === 'together' || key === 'new') {
+                const current = this.state.goals.find(g => g.state === 'current');
+                if (current && key !== 'new')
+                    Object.assign(data, {action: 'assign', id: current.id});
+                else
+                    Object.assign(data, {action: 'create', name: ''});
+            }
+        } else {
+            return this.clear();
+        }
+        this.clear();
+        const revision = this.revision;
+        phase.activity(data, state => {
+            if (this.revision === revision && this.pet.active && !['later', 'separate'].includes(key))
+                this.presentActivity('activity', state);
+        });
+    }
+
+    activityCard() {
+        const {goals, candidate, items} = this.state;
+        const current = goals.find(g => g.state === 'current');
+        const unfinished = goals.filter(g => g.state !== 'finished');
+        const rows = [];
+        const add = (key, name, glyph = 'go-next-symbolic') => rows.push([key, name, glyph]);
+        const card = {page: this.page, rows, footer: [], immediate: true};
+        if (this.page === 'checkin') {
+            card.heading = 'What would you like to do today?';
+            add('manage', 'Name a goal', 'document-edit-symbolic');
+            if (unfinished.length)
+                add('switch', 'Continue something');
+            add('skip', 'Skip for now');
+            if (this.owner._view)
+                add('pause-observation', 'Pause observation', 'media-playback-pause-symbolic');
+            add('mute', 'Mute suggestions');
+        } else if (this.page === 'switch') {
+            card.heading = 'Switch activity';
+            for (const g of unfinished)
+                add('resume-' + g.id, (g.name || 'Untitled activity') + ' · ' + g.state);
+            add('manage', 'Name or edit a goal', 'document-edit-symbolic');
+        } else if (candidate && this.page === 'why') {
+            card.heading = 'Why this guess?';
+            card.body = items.filter(i => candidate.ids.includes(i.event_id))
+                .map(i => i.origin_app + ' · ' + i.approved_label).join('\n');
+            card.meta = 'Shared topic · ' + candidate.topic + ' · Unconfirmed';
+            card.footer = [['guess', 'Back'], ['manage', 'Edit selection']];
+            delete card.rows;
+        } else if (candidate && this.page === 'guess') {
+            card.heading = 'Possible connection';
+            card.intro = candidate.question;
+            if (candidate.resume)
+                add('resume-' + candidate.resume, 'Resume activity');
+            add('why', 'Why this guess?');
+            add('together', 'Keep together');
+            if (current)
+                add('new', 'Start a separate activity');
+            add('manage', 'Something else…');
+            add('separate', 'Keep separate');
+            add('later', 'Decide later');
+            add('mute', 'Mute suggestions');
+        } else {
+            card.heading = 'Current activity';
+            card.intro = current ? current.name || 'Untitled activity' : 'No activity selected.';
+            card.meta = current?.place ? 'Last confirmed place · ' + current.place : '';
+            card.note = current?.note;
+            if (candidate)
+                add('guess', 'Review a possible connection');
+            add('switch', 'Switch activity');
+            add('manage', 'Manage goals and evidence');
+        }
+        return card;
+    }
+
+    showQuestion(value) {
+        this.question = value;
+        this.questionView = 'answer';
+        this.page = 'question';
+        this.revision++;
+        this.pet.play(value.pending ? 'think' : 'curious');
+        this.refresh();
+    }
+
+    questionCard() {
+        const q = this.question;
+        const card = {page: 'question', heading: q.ticket ? 'Review activity question' : 'Ask Doodle',
+            immediate: true, pending: q.pending, intro: q.status, footer: [['cancel', 'Cancel']]};
+        if (q.pending)
+            return card;
+        card.footer = [['edit-question', 'Edit'], ['cancel', q.ticket ? 'Cancel' : 'Close']];
+        if (q.answer && this.questionView !== 'review') {
+            const a = q.answer;
+            card.heading = q.demo ? 'Fictional test' : 'Ask Doodle';
+            card.intro = null;
+            if (this.questionView === 'answer') {
+                card.body = [a.interpretation, a.fact, a.suggestion].filter(Boolean).join('\n');
+                card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
+                if (q.ticket)
+                    card.footer.push(['review-question', 'Review']);
+                else
+                    card.footer.push(['cancel', 'Close']);
+                if (q.ticket)
+                    card.meta = 'Local answer · Review before sending to ' + q.provider + '.';
+            } else {
+                card.heading = this.questionView === 'why' ? 'Why?' : 'Details';
+                card.body = this.questionView === 'why' ?
+                    [a.explanation, ...q.facts].filter(Boolean).join('\n') || a.fact :
+                    q.details.join('\n');
+                card.footer = [['answer-question', 'Back'], ['cancel', 'Close']];
+            }
+            return card;
+        }
+        if (q.ticket) {
+            if (q.answer) {
+                card.intro = q.demo ? 'Fictional test' : 'Selected observations only';
+                card.footer[0] = ['answer-question', 'Back'];
+            }
+            card.intro += '\n' + q.provider + ' · ' + q.model + '\n' + q.endpoint + '\n' + q.question +
+                (q.provider === 'ollama' ? '\nLocal Ollama only.' :
+                    '\nHosted · checks catalogue and sends once. Charges and logging possible. Cannot retract.');
+            card.rows = (q.review ?? q.facts).map((line, i) => ['exclude-' + i, 'Exclude ' + line, 'list-remove-symbolic']);
+            card.preview = q.preview;
+            card.footer.push(['send-question', 'Send once', null, null, false, q.ticket]);
+        } else {
+            card.body = q.facts?.join('\n');
+            if (q.suggestion)
+                card.meta = 'AI suggestion · Why?\n' + q.suggestion;
+        }
+        return card;
+    }
+
     clear(cancel = false, animate = false) {
+        if (this.question)
+            this.owner._phase?.stopQuestion();
+        this.question = null;
+        this.stopPrompt();
+        this.state = null;
         const review = this.review;
         this.owner._cancelEarlier?.();
         this.revision++;
@@ -76,6 +276,7 @@ export class Conversation {
         this.clear(true);
         this.message = message;
         this.go('recall');
+        this.owner._phase?.activity?.({action: 'list'});
     }
 
     go(page) {
@@ -84,7 +285,7 @@ export class Conversation {
         const revision = ++this.revision;
         this.history = null;
         this.refresh();
-        const mood = {last: 'curious', marked: 'focus', recall: 'welcome', more: 'curious',
+        const mood = {checkin: 'welcome', guess: 'curious', why: 'think', switch: 'focus', last: 'curious', marked: 'focus', recall: 'welcome', more: 'curious',
             ai: 'curious', review: 'focus', result: 'welcome'}[page];
         if (mood)
             this.pet.play(mood);
@@ -103,6 +304,25 @@ export class Conversation {
         const owner = this.owner;
         if (key === 'close')
             return this.clear(true, true);
+        if (key === 'ask' || key === 'edit-question')
+            return owner._phase.askDoodle();
+        if (this.question) {
+            const ticket = this.question.ticket;
+            if (this.question.answer && (['why-question', 'details-question', 'answer-question'].includes(key) ||
+                (key === 'review-question' && ticket))) {
+                this.questionView = key.split('-')[0];
+                return this.refresh();
+            }
+            if (key === 'send-question' && ticket && target === ticket)
+                return owner._phase.question({action: 'confirm', ticket});
+            if (key.startsWith('exclude-') && ticket)
+                return owner._phase.question({action: 'exclude', ticket, index: Number(key.slice(8))});
+            return this.clear(true);
+        }
+        if (key === 'activities')
+            return this.activities('activity');
+        if (this.state)
+            return this.chooseActivity(key);
         if (key === 'back' || key === 'cancel') {
             if (this.review) {
                 const review = this.review;
@@ -185,6 +405,8 @@ export class Conversation {
     }
 
     invalidate() {
+        if (this.question || this.state || this.promptTimer)
+            return this.clear();
         this.work = this.history = null;
         this.owner._cancelEarlier?.();
         if (this.review || ['result', 'ai', 'error'].includes(this.page)) {
@@ -197,6 +419,10 @@ export class Conversation {
     refresh() {
         if (!this.page)
             return;
+        if (this.question)
+            return this.bubble.show(this.questionCard());
+        if (this.state)
+            return this.bubble.show(this.activityCard());
         const o = this.owner, v = o._view, m = v?.model;
         const remove = Boolean(v?.mark);
         const target = (v?.mark ?? v?.current)?.event_id;
@@ -211,7 +437,9 @@ export class Conversation {
         if (page === 'more') {
             card.heading = 'More';
             card.back = true;
-            card.footer = [];
+            card.footer = o._phase?.activity ? [['activities', 'Current activity']] : [];
+            if (o._phase?.askDoodle)
+                card.footer.push(['ask', 'Ask Doodle']);
             card.rows = actions.map((item, i) => i === 3 ? [...work, !eligible, target] :
                 i === 5 ? [...item, busy] : item);
         } else if (page === 'review' || page === 'pending') {
@@ -250,6 +478,17 @@ export class Conversation {
             card.body = 'Your activity history is unchanged.';
         } else {
             Object.assign(card, recallCard(page === 'saved' ? 'marked' : page, v, this.history));
+            const goal = o._phase?.goal;
+            if (goal && ['recall', 'local'].includes(page)) {
+                if (v?.current && !v.mark && !v.previous && !this.history?.last && !this.history?.marked) {
+                    const last = recallCard('last', v);
+                    Object.assign(card, last, {heading: card.heading});
+                }
+                card.goal = (goal.state === 'paused' ? 'Paused · ' : '') + (goal.name || 'Untitled activity');
+                if (goal.place)
+                    card.meta = [card.meta, 'Last confirmed place · ' + goal.place].filter(Boolean).join('\n');
+                card.note = goal.note || card.note;
+            }
             if (page === 'local')
                 card.heading = 'Local recall';
             if (page === 'saved' && v?.mark)

@@ -2,6 +2,32 @@
 
 **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
 
+## Activity questions · version 13
+
+- [ ] With reasoning and MiniLM off, use a harmless search title, matching page title and unrelated later title. Ask “What was I learning earlier?” and “Which tab did I see last?” Check the distinction between topic and last visit. Verify source type, local time and no automatic tab switch.
+- [ ] Navigate Why?, Back, Details, Edit and Close with the keyboard and reduced animation. Under Details check Local history for direct lookups, Keyword search for local search and actual reasoning separately.
+- [ ] Check a day with idle time and overlapping records. Ask about duration and compare the foreground union with independently timed use. A time gap between point observations cannot prove a duration.
+- [ ] With an optional model configured, confirm the local answer appears before Review. No Send once control should appear until you open the exact request. Confirm one fictional test only if provider access is explicitly intended.
+
+- [ ] Open More → Ask Doodle with the original paused defaults. Confirm keyword mode and no invented evidence. With harmless approved foreground observations, check the live scope and exact selected item. Compare a non-overlapping saved duration against History for the same day.
+- [ ] With two confirmed activities, select one and verify that comparisons stay within the chosen membership. Try an unrelated question, non-Latin labels, duplicate titles and a long question.
+- [ ] Verify review placement on multiple displays and keyboard navigation. Exclude a record and inspect the changed JSON. Edit the question, close the window, wait 90 seconds, lock, pause and revoke access in separate runs. Earlier Send controls must be unusable.
+- [ ] Optional local test with a trusted cloud-disabled server and installed models only. Check readiness, actual MiniLM status, fallback when stopped and local chat without credentials. No action should install a model.
+- [ ] Optional provider test only with explicit permission and awareness of costs. Keep sharing off, verify the selected catalog model, review the fictional test and send once. Check error handling for unavailable models. Real sharing requires separate informed consent. Avoid sensitive data.
+
+## Activity awareness · version 11
+
+Use a disposable profile with harmless data. All checks below need a real, consenting desktop user.
+
+- [ ] Leave **Saved app scope** on Approved only. Start **all apps and titles this session** in the panel. Open an unlisted app and verify that its permitted title appears under Session. Keep Observation visible while opening and closing another app. Confirm the list updates without Refresh. Check an ignored app, an app-only rule and a terminal. Pause and restart normally. Confirm the unlisted app is excluded again and the saved scope is unchanged.
+- [ ] With observation paused, open **More → Check in**. Skip, then repeat and ignore for 13 seconds. Verify focus remains in the previously active app, typing is uninterrupted and no observation starts. Create a goal with an IME. Test wrapping, reduced motion and display edges.
+- [ ] Enable the optional login greeting. Sign out and back in. Check one greeting, no repeat on unlock, monitor changes or service restart, and no prompt with banners disabled, fullscreen or mute. Confirm the login observation preference stays independent.
+- [ ] Compare app-only, title and selected-label permissions with an unfamiliar program. Inspect page and chooser labels where available. Test a custom canvas, a denied window and an unregistered window. Verify the anonymous grant cannot read a title or save an interval.
+- [ ] Approve a disposable folder. Save, edit, rename and move files out. Check hidden files, exclusions, symlinks and a nested directory. Refresh the background evidence, revoke the path and verify old evidence clears. No directory approval should start observation.
+- [ ] Approve a player and its exact app separately. Toggle title access. Verify playing, pause, stop, restart and revoke while another app stays focused. Compare foreground totals with and without playback.
+- [ ] Enable suggestions and interact with two distinct approved items sharing a novel term for over two active minutes. Inspect the actual clues. Remove one in Settings before accepting. Test **Decide later**, **Keep separate**, manual assignment, split, merge, undo, switching and paused recall. Interrupt a pending suggestion with lock, mute and revocation.
+- [ ] With both saving switches enabled, restart and verify only confirmed activity and permitted return points persist. Check app, day, session, activity and global deletion on disposable data. Repeat without saving. Verify neither prompts nor background sources contact a provider.
+
 ## Native conversation · version 10
 
 - [ ] Open at all four work-area corners on two displays. Check negative coordinates, 100% and 200% scaling, enlarged text, a long filename, Hindi and emoji. Check the tail, wrapping, scrolling and visible footer. Compare the answer and panel.
@@ -71,6 +97,7 @@ Use a local GNOME 46 Wayland session. After deliberately running `bash update.sh
 - [ ] Click the center of the character once. With history disabled expect the paused status. Verify it remains visible beyond seven seconds. Close with ×. Check wrapping and arrow direction at all four corners and in light and dark modes.
 - [ ] Right-click Doodle. Verify the existing panel menu opens with recall, Mark, Remove, Pause and Doodle controls. Use keyboard navigation and Escape. Disable bubbles and verify a click opens the panel.
 - [ ] Drag from the face. Confirm clicking and dragging are distinct, motion remains smooth and release does not show a bubble. Cancel a drag with a secondary click. Check normal pointer input resumes.
+- [ ] Press the character and hold still for six seconds. Release and confirm there is no click or position change. Check typing and clicking in a different window. Drag continuously for longer than five seconds and confirm the position still saves on release.
 - [ ] Drag between displays, including a display to the left or above the primary one. Try mixed scales. Disconnect the display while Doodle is on it and again during a drag. Check fallback, pointer release and **Reset position**.
 - [ ] Hide Doodle, restore it from the panel, change its size and drag to a preferred location. Sign out and back in. Confirm the preference survives and observation still starts paused.
 

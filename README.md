@@ -2,7 +2,7 @@
 
 Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
-See the [native bubble report](docs/reports/bubble.md), [Phase 4.1 report](docs/reports/phase-4.md), [architecture](docs/architecture.md), [project context](docs/project-context.md) and [manual verification checklist](docs/manual-tests.md).
+See [Ask Doodle](#ask-doodle--phase-5), the [Phase 5.1 results](docs/reports/phase-5.1.md), [activity awareness report](docs/reports/layer-4.md), [native bubble report](docs/reports/bubble.md), [Phase 4.1 report](docs/reports/phase-4.md), [architecture](docs/architecture.md), [project context](docs/project-context.md) and [manual verification checklist](docs/manual-tests.md).
 
 ## Run Doodle
 
@@ -36,6 +36,7 @@ Run commands from the project root. Keep the management scripts here so existing
 |---|---|
 | `gnome/` | GNOME Shell extension, character controller, styles and settings schemas |
 | `companion/` | Python service, privacy checks, context recovery, model integrations and GTK settings |
+| `doodle_hybrid/` | Keyword and semantic ranking, topic checks and reviewed decisions |
 | `doodle_memory/` | Integrated SQLite history, tracker and background writer |
 | `systemd/` | Main service and optional history cleanup units |
 | `assets/doodle/` | Character artwork, sprite sheets and [offline playroom](assets/doodle/playroom.html) |
@@ -52,16 +53,67 @@ Run commands from the project root. Keep the management scripts here so existing
 
 The images above are original kit thumbnails. [preview.html](assets/doodle/preview.html) shows the browser artwork offline. The desktop uses the supplied transparent PNG sprite sheets.
 
+## Ask Doodle · Phase 5
+
+**Phase 5.1 · extension version 13** gives you a local answer first. [Review the measurements and test limitations](docs/reports/phase-5.1.md). For a version 12 installation, use the [existing update steps](#update-an-existing-installation). No new packages, AI account or database migration are required.
+
+Open the character → **More → Ask Doodle** or the panel → **More → Ask Doodle…**. This opens the native question field in **Settings → Session**. Enable the character and speech bubbles under Desktop to see results. No account, inference runtime, key, model or network access is needed for keyword search.
+
+1. Choose **Live session** or one of the saved date ranges. Saved dates require History to be enabled and already populated. For a specific activity, refresh **Activities**, select an activity and enable **Only the selected activity**. A goal does not automatically own every window opened since you named it.
+2. Choose **Search or review**. Try “What was I learning earlier?” and then “Which tab did I see last?” The first asks about a possible topic. The second looks up the latest matching observation. A window title alone only establishes a window. Suggestions do not switch windows.
+3. **Why?** shows original permitted observations in local time order. **Details** separates actual retrieval, reasoning, elapsed processing time and fallback reasons. Keyword search works offline. Local MiniLM uses the optional verified loopback model. Local history covers direct questions without AI.
+4. **Last place**, **How long?** and **Selected recent item** bypass models. Select a live item under Recent activity before using the last of those buttons. The live buffer contains up to 100 visits. Saved dates use the full selected recorded interval for timing. Gaps between titles never measure time spent. **Compare selected activity** restricts the search to the chosen activity.
+5. With reasoning enabled, choose **Review** to inspect the destination, model, question, eligible records and complete JSON. Only this screen offers **Send once**. Excluding an item creates a new review. Editing, cancelling or changing access invalidates the old one. A review expires within 90 seconds. Sending cannot be undone. Doodle checks the proposed relationship locally and never executes a suggestion.
+
+**Troubleshooting.** If nothing matches, verify the selected day, activity filter, approved apps and title access. Saved dates cannot reconstruct unrecorded history. If **Review** is missing, check whether the question was a direct lookup, the provider profile was saved and any titles qualify. If MiniLM falls back, check **Details** and use **Check local readiness** only with your own trusted local server. You can keep reasoning off.
+
+### Optional retrieval and reasoning
+
+Under **Settings → AI Models → Activity questions**, the three controls below apply immediately. The existing **Save Configuration** button still saves a model profile for the selected provider. Choosing a default summary model does not enable reasoning for questions.
+
+| Control | Behavior |
+|---|---|
+| Use local MiniLM for retrieval | Off by default. Enabling it permits a local batch of the question and up to 12 eligible labels at search time, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
+| Reasoning | Off by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
+| Allow reviewed hosted questions | Off by default. This applies only to Ask Doodle. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
+
+For local retrieval with NVIDIA reasoning, first save the NVIDIA profile using the [provider setup](#connect-a-provider). Enable MiniLM and choose NVIDIA direct. Keep hosted sharing off for **Review fictional test**. That test reconstructs a fixed fictional question and observations. Choose **Review** in the bubble to inspect it. It ignores the contents of your question field. Confirming it contacts the selected provider and can cost credits. Model access and catalog availability are checked at send time. Enable reviewed sharing only if your provider's terms permit the data and you want to review real questions. No models are installed by Doodle.
+
+The original **AI summary** and **History** topic reviews retain their previous restrictions. To disable Phase 5 model use, turn MiniLM and reviewed sharing off and set Reasoning to Off. See the [current test report](docs/reports/phase-5.1.md) and [earlier rollback checklist](docs/reports/phase-5.md).
+
+## Activity awareness · version 11
+
+**Try it while paused.** Open the panel face → **More → Check in → Name a goal**. In **Settings → Session → Activities**, type a short goal in your own language and choose **Name a goal**. No app selection, folder, account, key or model is required. The check-in closes after 13 seconds if ignored. Skip leaves your existing observation choice alone.
+
+- **Current activity** is available in the character's **More** menu and the panel. Use **Switch activity** to return to an unfinished goal. Switching pauses the previous activity. **Where was I?** shows the current or most recently paused goal, permitted place and saved next step when available.
+- In **Session → Activities**, **Refresh** loads the current choices. Select an activity, type into **Goal name or next step**, then choose **Rename** or **Save next step**. Expand **Choose observations** to review each item before adding, removing or splitting a selection. For a merge, select the destination under **Activity** and the source under **Merge from**. The destination keeps its name and note. **Undo** reverses one edit in this session. Confirmed deletion is final. Deleting an activity removes its links and leaves the underlying history subject to its own deletion controls.
+- Under **Settings → Desktop → Check-in and suggestions**, opt into **Ask about goals at login** and **Suggest groups during observation** separately. Both default off. **Mute proactive questions** silences both. Pausing an activity leaves observation running. Use the panel's observation pause control to stop collection.
+- A suggestion is a question. Inspect **Why this guess? → Edit selection** before deciding. **Keep separate** rejects this evidence pairing in this session. **Decide later** leaves it available for manual review. Only confirmation changes membership. A goal never assigns future windows or sends anything to AI.
+
+### Optional evidence
+
+In **Settings → Observation**, configure only the sources you want. Changes pause observation. Start a fresh **include titles** session to use these sources. App names only mode disables all three. **Session → Background evidence → Refresh evidence** shows the latest folder and playback changes.
+
+| Source | What is required and what you can see |
+|---|---|
+| Selected items | Allow titles and selected labels for an individual app. An accessible selected tab, visible document, page number or selected filename may be available. If the app has no verified desktop entry, use **Allow this unregistered window · identity only** in the panel for a temporary anonymous session without titles or disk capture. |
+| Folder changes | **Add folder** approves direct file changes in one visible local directory. Up to 12 directories are allowed. Save comma-separated filename exclusion patterns as needed. Hidden paths, symlinks, home and the filesystem root are excluded. Filenames can be selected manually. No file contents or recursive scan. |
+| Playback context | **Refresh players**, select the running MPRIS name and choose **Allow**. Explicitly approve the player's desktop app too. Up to eight exact player names are allowed. **Include playing title** also requires app title permission. A player without a matching desktop ID stays unavailable. Paused and playing states add zero focus time. |
+
+Approved folder paths, exclusions, player names and the last greeting date are local preferences. Folder and playback events stay in RAM. A folder grant covers file changes from any program, including background programs. Revoke it before working with sensitive files. If **Folder monitoring unavailable** appears, check that the directory still exists, reselect it and restart observation. If the system has exhausted file monitors, close unused programs and try again later. Doodle never changes system limits.
+
+**Saving goals** requires both **History → Keep activity on this device for 7 days** and **Save confirmed activities, marked goals and next steps**. These existing preferences also apply after an update. Otherwise goals are temporary and can disappear on permission changes or service restart. Only eligible saved foreground intervals can become durable links. Renaming refreshes the goal's retention period. Switching does not renew the goal or its next step. See the [verification checklist](docs/manual-tests.md) and [test results](docs/reports/layer-4.md).
+
 ## Seven-day history
 
 **Version 8 · Phase 4.1** adds a separate, optional local History page. No database or history worker is created by default. Updating preserves existing saved data. The new switches default to off. Selecting automatic observation at login does not enable saving.
 
 1. Open **Doodle → Settings → Observation**. Use **Refresh open apps** and save access for a harmless test app. Temporary permissions and individual title matches alone cannot authorize storage. In All apps, the saved default applies to verified apps except exclusions.
-2. In **History**, enable **Keep activity on this device for 7 days**. Separately choose whether to save permitted titles and verified labels, and whether to save marked goals and next steps. Those details require at least title permission. Terminals retain app metadata only. Changes pause observation. Reducing app permission removes that app's saved rows. Reducing detail consent removes rows containing the withdrawn details. Turning **only** the main switch off leaves earlier history to expire. Choose **Erase all** to delete it now.
+2. In **History**, enable **Keep activity on this device for 7 days**. Separately choose whether to save permitted titles and verified labels, and whether to save confirmed activities, marked goals and next steps. Window details and marker notes require at least title permission. Terminals retain app metadata only. Changes pause observation. Reducing app permission removes that app's saved rows. Reducing detail consent removes rows containing the withdrawn details. Turning **only** the main switch off leaves earlier history to expire. Choose **Erase all** to delete it now.
 3. From the panel choose **Observation & app access → Start fresh** with the desired detail level. Look for **Recording history** while an eligible window has focus. Prior RAM observations are never imported. Stay in the window for at least 35 seconds. Mark it and let a marked interval accumulate before editing its note. Opening Settings ends the foreground interval.
 4. Open **Settings → History** from the panel. Expand **Pick up where you left off** for the last confirmed foreground interval and latest marked work. Neither reopens windows nor restores a live marker. If prior details are protected by the current app-only mode, choose **Pause · keep saved history** before inspecting them.
 5. Select Today, Yesterday or one of the other local dates in the rolling interval. **Show day** displays totals, per-app estimates and up to 20 rows. **Older entries** moves back one page. Search is a literal, case-insensitive substring. **Marked work only** restricts matches. **Recall up to 8** returns at most eight observations within 4,096 bytes. Partial results are labeled. Day totals remain unfiltered.
-6. **Preview local Ollama topics** is optional. With local Ollama selected and two eligible titles or labels, inspect the exact topic request and confirm once within 60 seconds. The first matching title is the reference. Only validated relationships are shown. No notes, raw history or session identifiers go into this request. No hosted provider receives historical evidence. Use Show day again to cancel a preview.
+6. **Preview local Ollama topics** is optional. With local Ollama selected and two eligible titles or labels, inspect the exact topic request and confirm once within 60 seconds. The first matching title is the reference. Only validated relationships are shown. No notes, raw history or session identifiers go into this request. This History action never sends archived evidence to a hosted provider. Use Show day again to cancel a preview.
 
 ### Storage and deletion
 
@@ -86,7 +138,7 @@ systemctl --user enable --now doodle-history-clean.timer
 
 Before uninstall or rollback, disable the optional timer if installed with `systemctl --user disable --now doodle-history-clean.timer`. Remove only those two optional unit files from the user unit directory and run `systemctl --user daemon-reload`. The main uninstaller leaves the history directory and keyring intact. To remove the database itself, stop the service and optional cleaner first, verify the path and remove only the dedicated `doodle/history` directory in Files.
 
-For a functional rollback, turn off history, choose Stay paused at login and continue using live recall. To return to a trusted version 7 checkout, use this version's `bash uninstall.sh`, then run `bash install.sh` from that checkout and follow the [login and enable steps](#run-doodle). Version 7 does not access the database. Schema 1 migrates to schema 2 on open. Never point a schema 1 writer or cleaner at a migrated store. No downgrade is performed.
+For a functional rollback, turn off history, choose Stay paused at login and continue using live recall. To return to a trusted version 7 checkout, use this version's `bash uninstall.sh`, then run `bash install.sh` from that checkout and follow the [login and enable steps](#run-doodle). Version 7 does not access the database. Version 11 migrates schemas 1 and 2 to schema 3 on open. Never point an older writer or cleaner at a migrated store. No downgrade is performed.
 
 ## Update an existing installation
 
@@ -134,7 +186,7 @@ Click Doodle’s face or torso. The answer stays open while you read. Click the 
 | AI summary | Shows a validated result for the current context, or offers review. No model runs on opening. |
 | Review AI summary… | Prepares the exact body for the saved default. Read the provider, model, destination and payload. Choose **Cancel** to return or **Send once** to approve one request. |
 
-Local rules work offline. Choose a provider in **Settings → AI Models** if desired. Ollama reviews permitted session topics. NVIDIA, OpenRouter and custom endpoints receive only fictional examples. Even a fictional request can cost credits. The current validator discards free-form claims. **Related activity** describes only checked topic matches and identifies the source. Historical AI review remains separate under **Settings → History**.
+Local rules work offline. Choose a provider in **Settings → AI Models** if desired. Ollama reviews permitted session topics. For this AI summary action, NVIDIA, OpenRouter and custom endpoints receive only fictional examples. Even a fictional request can cost credits. The current validator discards free-form claims. **Related activity** describes only checked topic matches and identifies the source. Historical AI review remains separate under **Settings → History**.
 
 Keep the context stable during review. Switching places or changing the model invalidates the ticket. Cancelling while waiting stops local processing and discards late results. It cannot retract a request already sent. Doodle never saves a separate chat log.
 
@@ -153,6 +205,10 @@ The panel shows status, the recall answer, a contextual mark or remove action, *
 - **Observation** manages scope, saved access and startup.
 
 ## Choose what to observe
+
+**One-click test.** In the panel face → **Observation & app access**, choose **Start fresh · all apps and titles this session**. This starts a new live session, clearing previous live observations. Open another verified app and use it for a moment. In **Settings → Observation**, the open-app list updates automatically as apps open and close during All apps observation. Check **Settings → Session → Last observed** to verify what was actually recorded in memory. An app appearing in the list only means GNOME identified it.
+
+**Pause · keep saved history** ends the temporary scope. Starting a normal session also returns to **Saved app scope**. The shortcut preserves Ignore and App only restrictions, terminal protection, private-title filtering and existing permissions for accessibility, folders, media, saving and AI. An app covered only by temporary access does not gain permission to save history. To use All apps across sessions, select it under **Saved app scope** and choose your login preference separately.
 
 Open **Settings → Observation** from the panel. Both modes observe only the focused, verified application after it settles for about 450 ms. Neither collects background window contents.
 
@@ -197,7 +253,7 @@ The standalone window can edit saved access in **Observation**. Open Settings fr
 
 ### Connect a provider
 
-1. Select **Ollama**, **NVIDIA Build (direct)**, **OpenRouter** or **OpenAI-compatible**. Doodle remembers one profile per provider. Select **Local rules · offline** and save to disable model use without removing profiles.
+1. Select **Ollama**, **NVIDIA Build (direct)**, **OpenRouter** or **OpenAI-compatible**. Doodle remembers one profile per provider. Select **Local rules · offline** and save to disable summary models without removing profiles. Ask Doodle has independent switches.
 2. For a hosted provider, enter a new key only in the masked **New API key** field and click **Store key**. The key goes to GNOME Keyring through libsecret. The eye reveals only what you just typed. Previously stored keys are never displayed. Do not put keys in chat, model IDs, URLs, configuration files or shell commands.
 3. **Refresh models** contacts the selected service. Search by name, model ID or vendor. Expand the filters to narrow by pricing, context length, text, reasoning, vision or structured output. Filters use reported capabilities. Missing metadata can exclude a model. Doodle sends text only.
 4. Choose a match or enter an exact model ID. **Test connection** checks the endpoint and, when a model is selected, checks the listing. A successful check does not guarantee inference rights, credits or output quality. No chat generation occurs during these checks.
@@ -206,8 +262,8 @@ The standalone window can edit saved access in **Observation**. Open Settings fr
 | Provider | How to choose a model | What may leave Doodle |
 |---|---|---|
 | Ollama | Use a trusted, running local server at 127.0.0.1 port 11434. Pick an installed GGUF `name:tag`. The list uses [local tags](https://docs.ollama.com/api/tags). Test checks [model details](https://docs.ollama.com/api/show). | Fictional test or previewed local session topics. Doodle rejects cloud tags and remote metadata, never downloads models and cannot audit the runtime. Review [Ollama's cloud controls](https://docs.ollama.com/faq) for strict offline use. |
-| NVIDIA Build (direct) | Store a new key in the masked field. Refresh the catalogue and select a chat model such as `nvidia/nemotron-3.5-lightning-30b-a3b`. Test connection checks the listing. Use Preview fictional test to review a generation request. | Fixed fictional demo only. NVIDIA credits may apply. |
-| OpenRouter | Refresh uses the [public model catalogue](https://openrouter.ai/docs/api/api-reference/models/get-models). Test verifies the stored key via [current key information](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key). Search for a vendor or an exact ID. | Fixed fictional demo only. Paid routing is disabled unless explicitly allowed for the chosen model. Free variants stay capped at zero. A model can disappear or require credits. |
+| NVIDIA Build (direct) | Store a new key in the masked field. Refresh the catalogue and select a chat model such as `nvidia/nemotron-3.5-lightning-30b-a3b`. Test connection checks the listing. Use Preview fictional test to review a generation request. | Fictional summaries and separately opted-in, reviewed activity questions. NVIDIA credits may apply. |
+| OpenRouter | Refresh uses the [public model catalogue](https://openrouter.ai/docs/api/api-reference/models/get-models). Test verifies the stored key via [current key information](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key). Search for a vendor or an exact ID. | Fictional summaries and separately opted-in, reviewed activity questions. Paid routing is disabled unless explicitly allowed for the chosen model. Free variants stay capped at zero. A model can disappear or require credits. |
 | OpenAI-compatible | Enter the trusted HTTPS API prefix, for example `https://api.openai.com/v1`. The adapter appends `/models` and `/chat/completions`. Turn off bearer authentication only for a server that needs no key. If listing is unsupported, enter the ID manually. | Fixed fictional demo only. Charges may apply. Use the exact same base URL to retrieve or remove that endpoint's separate credential. |
 
 For the NVIDIA trial, check [current availability and disclosure](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) and [trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) first. The free endpoint warns about logging and excludes personal or confidential data. Hosted connections can reveal network and account metadata even with fictional evidence.
@@ -248,7 +304,7 @@ bash test.sh --shell
 
 The settings option exercises the GTK window under Xvfb using temporary files, memory settings and mock services. It needs GTK4, Libadwaita, Xvfb and xauth. The bus command repeats the suite and adds isolated service tests. Look for `OK`, `PASS` and any skips. Never run the fake Shell script directly on your desktop bus.
 
-The `--shell` option launches a headless GNOME Wayland desktop with a temporary profile and private D-Bus session. It checks the packaged character, paused answer, app-only and title observation, marking, pause and GTK settings using a synthetic editor. It requires GNOME Shell with virtual monitor support, GTK4 and Libadwaita.
+The `--shell` option launches a headless GNOME Wayland desktop with a temporary profile and private D-Bus session. It uses a virtual pointer and keyboard inside the disposable session to verify independent input after a missed release. It checks the packaged character, paused answer, app-only and title observation, marking, pause and GTK settings using a synthetic editor. It requires GNOME Shell with virtual monitor support, GTK4 and Libadwaita.
 
 ## Using Doodle
 
@@ -297,6 +353,12 @@ command -v node dbus-run-session gjs
 ```
 
 A missing Gio import usually requires Ubuntu's `python3-gi` package. The private bus runner comes from `dbus-daemon`. Node is optional for desktop use. If the session bus is unreachable, open a terminal in your logged-in GNOME desktop as the same user. Avoid sudo, SSH and separate private buses for desktop diagnosis.
+
+### Pointer moves but clicks or typing stop after pressing Doodle
+
+Release the primary mouse button and try a secondary click on the character to cancel the gesture. If a terminal is available, you can temporarily turn off only the extension with `gnome-extensions disable where-was-i@companion.local`. Save your work before signing out. Follow the [update steps](#update-an-existing-installation) and sign back in to load the fix. If you disabled Doodle, use `gnome-extensions enable where-was-i@companion.local` after signing back in.
+
+The fixed character uses normal pointer events. An unfinished drag cancels after five seconds without movement and leaves the saved position unchanged. If the problem recurs with the extension disabled, investigate the wider desktop session before enabling Doodle again.
 
 ### Doodle missing, stuck, too large or outside the screen
 
@@ -380,7 +442,7 @@ These import checks never start a lookup or read a key.
 apt-cache policy python3-gi gir1.2-atspi-2.0 gir1.2-secret-1
 ```
 
-On Ubuntu the optional packages are `gir1.2-atspi-2.0` for labels and `gir1.2-secret-1` for protected credentials. If desired, use Ubuntu's package manager to install only the missing component. An import cannot show whether a browser exposes a tab strip. Check both the global mode and per-app level. **Denied** means policy prevented lookup. **Not supported** means a generic adapter. **Unknown** or **inaccessible** can indicate multiple strips, mismatched titles, sandbox process IDs, missing services or timeout. Keep the window-title fallback. Doodle never changes desktop accessibility settings.
+On Ubuntu the optional packages are `gir1.2-atspi-2.0` for labels and `gir1.2-secret-1` for protected credentials. If desired, use Ubuntu's package manager to install only the missing component. An import cannot show whether a browser exposes a tab strip. Check both the global mode and per-app level. **Denied** means policy prevented lookup. **Not supported** means the capability is restricted or unavailable. **Unknown** or **inaccessible** can indicate multiple strips, mismatched titles, sandbox process IDs, missing services or timeout. Keep the window-title fallback. Doodle never changes desktop accessibility settings.
 
 ### Update failed or an installed file was modified
 
@@ -404,7 +466,7 @@ To remove an identified installation, run `bash uninstall.sh` from this director
 
 ## Privacy
 
-Character preferences persist locally through GSettings and can survive removal. They include visibility, size, motion, walking interval, bubble and fullscreen choices, and position. They never store observation permission, titles, activity or answers. The panel passes detailed text to the bubble only after an explicit request. Other people looking at the display may see that text.
+Character preferences persist locally through GSettings and can survive removal. They include visibility, size, motion, walking interval, bubble and fullscreen choices, and position. They never store observation permission, titles, activity or answers. Optional proactive questions can display topic words or a prior goal on screen. Leave them off on shared displays. Other people looking at the display may see that text.
 
 New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Terminal-category entries are restricted to app names. Private browsing, filenames and secrets cannot always be detected or removed from titles or labels. Use app-only mode or pause before sensitive work.
 

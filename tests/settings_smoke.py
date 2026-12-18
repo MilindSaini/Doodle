@@ -35,6 +35,11 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window = Settings(None, source)
     window.present()
     settle()
+    assert not window.minilm.get_active() and not window.sharing.get_active()
+    assert window.reasoning.get_selected() == 0
+    window.reasoning.set_selected(2)
+    assert privacy.get_string('hybrid-reasoning') == 'nvidia'
+    window.reasoning.set_selected(0)
     assert window.scope.get_selected() == window.startup.get_selected() == 0
     window.scope.set_selected(1)
     window.startup.set_selected(2)
@@ -92,6 +97,40 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.model.set_text("nvidia/fixture-chat")
     window.save()
     assert cfg.load()["default_provider"] == "nvidia"
+    # Resolve the two production schema loaders from the same staged install path.
+    from companion.history import preferences
+    from companion.settings import installed_schemas
+    from tests.test_answers import Answers
+    staged = Path(tmp, 'gnome-shell/extensions/where-was-i@companion.local/schemas')
+    staged.mkdir(parents=True)
+    (staged/'gschemas.compiled').write_bytes(manage.package()[manage.COMPILED])
+    with patch.object(GLib,'get_user_data_dir',return_value=tmp):
+        prefs = preferences()
+        ui = Settings(None, installed_schemas())
+    case = Answers('test_learning')
+    try:
+        case.setUp()
+        case.points()
+        case.a.settings = prefs
+        assert not ui.minilm.get_active()
+        assert case.ask(question='tutorial')['answer']['retrieval'] == 'Keyword search'
+        ui.minilm.set_active(True)
+        case.batch([[1,0],[0,1],[1,0]])
+        assert case.ask(question='tutorial')['answer']['retrieval'] == 'Local MiniLM'
+        case.http.side_effect = ConnectionRefusedError()
+        assert 'unavailable' in case.ask(question='tutorial')['answer']['fallback']
+        ui.minilm.set_active(False)
+        ui.reasoning.set_selected(2)
+        case.http.reset_mock()
+        plan = case.ask('demo')
+        assert not ui.sharing.get_active() and plan['provider'] == 'nvidia'
+        assert 'Cinema' not in plan['preview'] and case.http.call_count == 0
+        result = case.approve(plan,dict(relation='unclear',evidence=[],topic_source=None,next_step='none'))
+        assert 'NVIDIA' in result['answer']['reasoning'] and case.http.call_count == 2
+        print('PASS  Installed schema paths, GTK switches, service search, simulated MiniLM, missing Ollama and fictional NVIDIA review')
+    finally:
+        case.doCleanups()
+        ui.destroy()
     window.destroy()
     from tests.test_timeline import Session
     from tests.test_events import sample
@@ -107,10 +146,33 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.update_session(view)
     settle()
     assert window.goal.get_text() == 'Fix JWT'
+    window.display_activities(dict(revision='1', goals=[dict(id='g',name='你好',state='current')],
+        candidate=dict(question='Group?', ids=['e']),items=[dict(event_id='e', source='file',
+            approved_label='<title>')]))
+    assert window.clue_rows['e'].get_active()
+    window.display_activities({})
+    assert not window.clue_rows and not window.goal_ids
     assert not privacy.get_boolean('history') and not privacy.get_boolean('history-notes')
     with patch.object(window, 'send') as sent:
+        window.question.set_text('Synthetic')
+        window.ask('search')
+        sent.assert_called_with('hybrid', {'action':'search', 'question':'Synthetic'})
+        window.question.set_text('Revised')
+        sent.assert_called_with('hybrid', {'action':'cancel'})
+        window.set_visible_page(window.observation_page)
+        settle()
+        sent.assert_called_with('app-page', {'visible': True})
+        window.show_apps({'a.desktop': 'First'})
+        first = window.app_rows['a.desktop']
+        window.show_apps({'a.desktop': 'First', 'b.desktop': 'Second'})
+        assert window.app_rows['a.desktop'] is first
+        assert 'b.desktop' in window.app_rows
+        window.show_apps({'a.desktop': 'First'})
+        assert 'b.desktop' not in window.app_rows
+        assert 'fixture.desktop' in window.app_rows
         window.set_visible_page(window.archive_page)
         settle()
+        assert any(c.args == ('app-page', {'visible': False}) for c in sent.call_args_list)
         window.fetch_day()
         assert sent.call_args.args[1]['op'] == 'page'
         day = window.days[0]

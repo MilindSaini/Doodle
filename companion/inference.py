@@ -50,7 +50,7 @@ def request(connection, path, data=None, key=None, limit=65536):
     if key:
         headers['Authorization'] = 'Bearer ' + key
     try:
-        payload = json.dumps(data, ensure_ascii=False).encode() if data else None
+        payload = data if isinstance(data, bytes) else (json.dumps(data, ensure_ascii=False).encode() if data else None)
         connection.request('POST' if data else 'GET', path, payload, headers)
         reply = connection.getresponse()
         if reply.status != 200:
@@ -95,10 +95,14 @@ class Ollama(Adapter):
     def list_models(self):
         return normalize('ollama', self.call('/api/tags'))
 
-    def get_capabilities(self, model):
+    def local_details(self, model):
         super().get_capabilities(model)
         info = self.call('/api/show', {'model': model})
         require(not remote(info) and info['details']['format'] == 'gguf')
+        return info
+
+    def get_capabilities(self, model):
+        info = self.local_details(model)
         context = next((v for k, v in info.get('model_info', {}).items()
                         if k.endswith('.context_length')), 0)
         return normalize('ollama', {'models': [dict(name=model, context_length=context,

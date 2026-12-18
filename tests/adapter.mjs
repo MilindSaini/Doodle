@@ -73,6 +73,7 @@ class Character {
     suspend(value) { cosmetics.push(['suspend', value]); }
     destroy() { cosmetics.push(['destroy']); }
 }
+const windowTracker = Object.assign(new Signals(), {get_window_app: w => w});
 const context = {
     createPanel: () => null, // Legacy v1 protocol harness
     Character,
@@ -89,9 +90,9 @@ const context = {
     PopupMenu: {PopupSubMenuMenuItem: Widget, PopupMenuItem: Widget, PopupSeparatorMenuItem: Widget},
     PanelMenu: {Button: Widget}, St: {Label: Widget}, Clutter: {ActorAlign: {CENTER: 1}},
     Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}},
-    Shell: {WindowTracker: {get_default: () => ({get_window_app: w => w})}},
+    Shell: {WindowTracker: {get_default: () => windowTracker}},
 };
-const source = fs.readFileSync('gnome/character/conversation.js', 'utf8').replace(/^export /gm, '') +
+const source = fs.readFileSync('gnome/character/conversation.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '') +
     '\n' + fs.readFileSync('gnome/extension.js', 'utf8')
     .replace(/^import .*$/gm, '').replace('export default class', 'class');
 const Adapter = vm.runInNewContext(source + '\nWhereWasI', context);
@@ -575,6 +576,38 @@ function reply(op, fields = {}) {
     return data;
 }
 reply('off');
+// A greeting can run in manual mode. Repeat login attempts on the same date stay quiet.
+{
+    const phase = ext._phase;
+    const before = reads;
+    const original = {...settings};
+    let date = '', greetings = 0;
+    GLib.DateTime = {new_now_local: () => ({format: () => '2026-05-01'})};
+    settings.get_boolean = key => key === 'daily-check-in';
+    settings.get_string = () => date;
+    settings.set_string = (_, value) => Boolean(date = value);
+    phase.available = () => true;
+    ext._character.conversation = {revision: 0, presentActivity(page) {
+        assert.equal(page, 'checkin');
+        greetings++;
+    }};
+    phase.activity = (data, deliver) => {
+        assert.equal(data.action, 'list');
+        deliver({goals: []});
+    };
+    phase.login();
+    flush();
+    phase.login();
+    flush();
+    assert.equal(greetings, 1);
+    assert.equal(reads, before);
+    assert.equal(events.length, 0);
+    delete phase.available;
+    delete phase.activity;
+    delete ext._character.conversation;
+    delete settings.set_string;
+    Object.assign(settings, original);
+}
 const appWin = focus('novel', 'Title');
 appWin.main_monitor = null;
 appWin.get_app_info = () => ({get_id: appWin.get_id, get_display_name: () => 'Novel'});
@@ -683,6 +716,78 @@ assert.equal(reads, 0);
 settings.get_boolean = () => false;
 settings.emit('changed::all-apps');
 reply('off');
+{
+    const panel = ext._phase;
+    assert.equal(windowTracker.handlers.size, 0);
+    panel.permissions.set('hidden.desktop', 'ignore');
+    panel.permissions.set('limited.desktop', 'apps');
+    panel.monitorAll.activate();
+    const start = reply('start');
+    assert.equal(start.mode, 'titles');
+    assert.equal(start.all_apps, true);
+    assert.equal(start.permissions['hidden.desktop'], 'ignore');
+    assert.equal(settings.get_boolean('all-apps'), false);
+    reply('invalidate');
+    flush();
+    assert.equal(reply('focus').title, 'Title');
+    assert.match(ext._status.text, /All apps this session/);
+    const register = w => {
+        w.get_app_info = () => ({get_id: w.get_id, get_display_name: w.get_wm_class});
+    };
+    reads = 0;
+    for (const id of ['hidden', 'limited']) {
+        register(focus(id, 'Do not read'));
+        reply('invalidate');
+        flush();
+        if (id === 'hidden')
+            reply('gap');
+        else
+            assert.equal(reply('focus').title, '');
+    }
+    // A newly launched app can receive focus before a desktop entry is available.
+    const newcomer = focus('late', 'New window');
+    reply('invalidate');
+    flush();
+    reply('gap');
+    assert.equal(reads, 0);
+    register(newcomer);
+    windowTracker.emit('tracked-windows-changed');
+    reply('invalidate');
+    flush();
+    const observed = reply('focus');
+    assert.equal(observed.app_id, 'late.desktop');
+    assert.equal(observed.title, 'New window');
+    assert.equal(reads, 1);
+    const updates = [];
+    panel.child = {get_identifier: () => '123'};
+    panel.publish = (_v, _p, apps) => { if (apps) updates.push(apps); };
+    panel.command({op: 'app-page', data: {visible: true}});
+    context.global.get_window_actors = () => [appWin, newcomer].map(meta_window => ({meta_window}));
+    windowTracker.emit('tracked-windows-changed');
+    windowTracker.emit('tracked-windows-changed');
+    flush();
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]['late.desktop'], 'late');
+    assert.equal(reads, 1, 'refresh must not read window titles');
+    context.global.get_window_actors = () => [{meta_window: appWin}];
+    windowTracker.emit('tracked-windows-changed');
+    flush();
+    assert.equal(updates[1]['late.desktop'], undefined);
+    assert.equal(events.length, 0);
+    windowTracker.emit('tracked-windows-changed');
+    ext._keep.activate();
+    reply('off');
+    flush();
+    assert.equal(windowTracker.handlers.size, 0);
+    assert.equal(panel.permissions.all, false);
+    assert.equal(panel.appsTimer, 0);
+    assert.equal(newcomer.handlers.size, 0);
+    assert.equal(panel.permissions.entries.get('hidden.desktop'), 'ignore');
+    panel.child = null;
+    delete panel.publish;
+    win = appWin;
+}
+console.log('PASS  One-click all apps, delayed identification, restrictions, automatic inventory and pause');
 ext._phase.requestId = appWin.get_id();
 ext._phase.requestWindow = appWin;
 ext._phase.addTitle.activate();

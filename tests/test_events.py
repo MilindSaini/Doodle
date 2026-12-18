@@ -61,3 +61,19 @@ class Events(unittest.TestCase):
                         dict(request, matches=[dict(grant, title='Private browsing')])]:
             with self.assertRaises(ValueError):
                 begin(changed)
+
+    def test_new_app_capability_and_projection(self):
+        from companion.timeline import Timeline
+        from companion.events import evidence
+        app = 'app' + token()
+        t = Timeline()
+        t.policy, t.mode = {app + '.desktop': 'labels'}, 'titles'
+        t.focus(sample(app, '文書', pid=7))
+        self.assertTrue(t.lookup)
+        t.enrich(t.key(), dict(label='資料', page=7, kind='document'))
+        t.close()
+        item = evidence(t.current)
+        self.assertEqual(item['object_kind'], 'document')
+        self.assertEqual(item['approved_label'], '資料')
+        self.assertTrue(item['end_at'])
+        self.assertNotIn('pid', item)

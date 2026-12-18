@@ -25,5 +25,5 @@ class Adapters(unittest.TestCase):
         for name in ['Postman', 'DBeaver', 'chromium-addon'] + [f'New{i}' for i in range(100)]:
             result = capability(name + '.desktop', 'Development', 'Notes.java - Test', True)
             self.assertEqual(result, dict(adapter='generic', project=None, filename=None,
-                                          selection='not supported'))
+                                          selection='pending'))
         self.assertEqual(capability('code.desktop', 'Other', 'Doc', False)['selection'], 'denied')

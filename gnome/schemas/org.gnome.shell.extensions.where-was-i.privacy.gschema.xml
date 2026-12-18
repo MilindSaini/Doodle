@@ -17,5 +17,19 @@
     <key name="history-titles" type="b"><default>false</default></key>
     <key name="history-notes" type="b"><default>false</default></key>
     <key name="pending-erase" type="s"><default>''</default></key>
+    <key name="folders" type="as"><default>[]</default></key>
+    <key name="folder-excludes" type="as"><default>[]</default></key>
+    <key name="media-players" type="as"><default>[]</default></key>
+    <key name="media-titles" type="b"><default>false</default></key>
+    <key name="daily-check-in" type="b"><default>false</default></key>
+    <key name="last-check-in" type="s"><default>''</default></key>
+    <key name="suggest-activities" type="b"><default>false</default></key>
+    <key name="mute-suggestions" type="b"><default>false</default></key>
+    <key name="hybrid-minilm" type="b"><default>false</default></key>
+    <key name="hybrid-reasoning" type="s">
+      <choices><choice value="off"/><choice value="ollama"/><choice value="nvidia"/><choice value="openrouter"/></choices>
+      <default>'off'</default>
+    </key>
+    <key name="hybrid-sharing" type="b"><default>false</default></key>
   </schema>
 </schemalist>

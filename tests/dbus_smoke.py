@@ -261,6 +261,13 @@ with service():
     denied(lambda: archive(actor,op='forget',scope={'everything':True},confirm=False))
     state = dispatch(actor, start)
     visit(sample('code','Synthetic work'))
+    query = dict(op='hybrid', session=state['session'], generation=state['generation'],
+                 action='search', question='Synthetic')
+    denied(lambda: archive(outsider, **query))
+    answer = archive(actor, **query)
+    assert 'Synthetic work' in str(answer['facts']) and 'ticket' not in answer, answer
+    assert archive(actor, op='hybrid', action='cancel') == {}
+    print('PASS  Authenticated hybrid search on private bus and isolated ranking child')
     step('mark',event_id=state['current']['event_id'])
     assert pulse('foreground')['status'] == 'Recording history'
     time.sleep(1.1)
@@ -322,3 +329,42 @@ with service():
     assert archive(actor,op='resume')['resume']['last']['title']=='Shutdown fixture'
 actor.close_sync(None)
 print('PASS  SIGTERM final Shell challenge and confirmed partial interval after restart')
+
+# A fake MPRIS implementation on this private bus only. No desktop names or user metadata.
+from companion.sources import Sources, PLAYER, BASE, PATH as MEDIA_PATH
+from unittest.mock import Mock
+name = PLAYER.replace('.Player', '.Fixture')
+media = client()
+media.call_sync('org.freedesktop.DBus','/org/freedesktop/DBus','org.freedesktop.DBus','RequestName',
+                GLib.Variant('(su)', (name, 4)), None, Gio.DBusCallFlags.NONE, 1000, None)
+schema = Gio.DBusNodeInfo.new_for_xml(f"""<node>
+<interface name="{BASE}"><property name="DesktopEntry" type="s" access="read"/></interface>
+<interface name="{PLAYER}"><property name="PlaybackStatus" type="s" access="read"/>
+<property name="Metadata" type="a{{sv}}" access="read"/></interface></node>""")
+reads = []
+def get_property(bus, sender, path, interface, prop):
+    reads.append(prop)
+    return {'DesktopEntry': GLib.Variant('s','local.fixture'),
+            'PlaybackStatus': GLib.Variant('s','Playing'),
+            'Metadata': GLib.Variant('a{sv}',{'xesam:title':GLib.Variant('s','Fictional track')})}[prop]
+registrations = [media.register_object(MEDIA_PATH, info, None, get_property, None) for info in schema.interfaces]
+prefs = Mock()
+prefs.get_strv.side_effect = lambda k: [name] if k == 'media-players' else []
+prefs.get_boolean.return_value = True
+listener = client()
+sources = Sources(prefs, listener)
+sources.start('titles', {'local.fixture.desktop':'titles'})
+for _ in range(200):
+    GLib.MainContext.default().iteration(False)
+    if sources.events.get(name,{}).get('approved_label') == 'Fictional track':
+        break
+    time.sleep(.01)
+assert reads == ['DesktopEntry','PlaybackStatus','Metadata'], reads
+assert sources.events[name]['approved_label'] == 'Fictional track'
+sources.stop()
+assert not sources.events
+for registration in registrations:
+    media.unregister_object(registration)
+listener.close_sync(None)
+media.close_sync(None)
+print('PASS  Isolated MPRIS player, exact app and title approvals, teardown')

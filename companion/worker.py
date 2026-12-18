@@ -29,7 +29,7 @@ class Worker:
             self.timer = 0
             if self.proc is proc:
                 self.cancel()
-                callback({'status': 'Provider timed out' if timed_out and module == 'companion.inference'
+                callback({'status': 'Provider timed out' if timed_out and module in ('companion.inference','companion.hybrid_worker')
                           else 'inaccessible'})
             return False
 

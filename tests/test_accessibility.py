@@ -96,3 +96,14 @@ class Trees(unittest.TestCase):
         self.assertEqual(self.read(bound=self.app)['label'], 'Guide')
         self.app.pid = 80
         self.assertIsNone(self.read(bound=self.app))
+
+    def test_unfamiliar_document_and_file_capabilities(self):
+        doc = Node('DOCUMENT_TEXT', states=['SHOWING'], name='新しい文書')
+        doc.get_document_iface = lambda: SimpleNamespace(get_current_page_number=lambda: 42)
+        self.frame.children = (Node('PASSWORD_TEXT'), doc)
+        self.assertEqual(self.read(), dict(label='新しい文書', kind='document', page=42))
+        item = Node('LIST_ITEM', states=['SHOWING','SELECTED'], name='résumé.odt')
+        self.frame.children = (Node('FILE_CHOOSER', Node('LIST', item)),)
+        self.assertEqual(self.read()['kind'], 'file')
+        self.frame.children = (Node('LIST', item), Node('DOCUMENT_EMAIL'))
+        self.assertIsNone(self.read())

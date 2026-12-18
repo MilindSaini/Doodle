@@ -288,7 +288,7 @@ export default class WhereWasI extends Extension {
             this._call('recall');
     }
 
-    _setMode(mode, retry = false, matches = []) {
+    _setMode(mode, retry = false, matches = [], sessionAll = false) {
         if (!this._owner || (mode !== 'off' && !this._canStart()) ||
             (mode === 'off' && this._starting && this._mode === 'off' && this._owner === this._resetOwner))
             return;
@@ -298,8 +298,10 @@ export default class WhereWasI extends Extension {
             this._needsReset = true;
         this._clearView(mode !== 'off' ? 'Starting…' : this._needsReset
             ? 'Paused locally · confirming deletion…' : 'Connecting · reset pending');
-        if (this._phase)
+        if (this._phase) {
             this._phase.matches = matches;
+            this._phase.permissions.sessionAll = sessionAll && mode === 'titles' && !matches.length;
+        }
         this._mode = mode;
         this._resetOwner = mode === 'off' ? this._owner : null;
         this._starting = true;
@@ -342,6 +344,8 @@ export default class WhereWasI extends Extension {
                     this._phase.pulse(null, key[3]);
                     return;
                 }
+                if (key[2] === 'hybrid')
+                    return; // Handled by the question's own subscription, also while paused.
                 if (key[2] === 'model') {
                     if (key[0] === this._view.session && key[1] === this._generation) {
                         this._modelReady = true;
@@ -405,6 +409,9 @@ export default class WhereWasI extends Extension {
     _invalidate() {
         this._phase.pulse(Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
+        this._phase.activityRequest++;
+        this._phase.badge = null;
+        this._phase.activityItem.label.text = 'Current activity';
         this._view.model = null;
         this._character?.conversation?.invalidate();
         this._pid = null;
@@ -553,8 +560,14 @@ export default class WhereWasI extends Extension {
                     permissions: this._phase.permissions.snapshot()});
                 if (this._phase.permissions.all)
                     message.all_apps = true;
-                if (this._phase.matches.length)
+                if (this._phase.matches.length) {
+                    for (const match of this._phase.matches)
+                        if (match.anonymous) {
+                            message.permissions = {[match.app_id]: 'apps'};
+                            delete message.all_apps;
+                        }
                     message.matches = this._phase.matchPolicy();
+                }
             } else if (action !== 'off') {
                 Object.assign(message, {session: this._view.session, seq: ++this._seq,
                     generation: this._generation});
@@ -631,6 +644,7 @@ export default class WhereWasI extends Extension {
                 const mode = this._phase.settings.get_string('startup');
                 if (['apps', 'titles'].includes(mode) && this._canStart())
                     this._setMode(mode);
+                this._phase.login();
             }
             return;
         }
@@ -685,6 +699,8 @@ export default class WhereWasI extends Extension {
         if (['focus', 'enrich', 'mark', 'unmark', 'notes'].includes(action))
             this._phase?.pulse();
         this._render();
+        if (this._phase && ['focus', 'enrich'].includes(action))
+            this._phase.suggest();
         if (this._speak) {
             this._speak = false;
             this._character?.say(this._answer.text);
@@ -773,6 +789,7 @@ export default class WhereWasI extends Extension {
     _controls() {
         const ready = this._canStart();
         if (this._phase) {
+            this._phase.monitorAll.setSensitive(ready && !this._phase.permissions.sessionAll);
             this._mark.visible = Boolean(this._view?.current && !this._view.mark);
             this._unmark.visible = Boolean(this._view?.mark);
             this._keep.visible = this._mode !== 'off';

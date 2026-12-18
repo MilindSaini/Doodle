@@ -170,8 +170,10 @@ export class Bubble {
         else
             this.scroll.add_child(this.content);
         this.surface.add_child(this.scroll);
+        if (card.intro)
+            this.content.add_child(wrapped(card.intro, 'doodle-text'));
         for (const [i, spec] of (card.rows ?? []).entries()) {
-            if (i === 4)
+            if (i === 4 && card.page === 'more')
                 this.content.add_child(new St.Widget({style_class: 'doodle-divider'}));
             const line = new St.BoxLayout({style_class: 'doodle-line', x_expand: true});
             const glyph = icon(spec[2]);

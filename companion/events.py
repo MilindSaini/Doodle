@@ -83,3 +83,15 @@ def normalize(data, policy, mode, now):
     result.update(details, event_id=token(), at=now, tab_ref=None, tab_label=None,
                   source='window title' if title else 'app only', seconds=0.0)
     return result, lookup
+
+
+def evidence(row):
+    """Projection for local activity review. Never expose compositor or AT-SPI handles."""
+    label = row.get('tab_label') or row['title'] or row['app']
+    return dict(version=1, event_id=row['event_id'], observed_at=row['at'],
+                end_at=row['end_at'], source=row['source'], certainty='observed',
+                object_kind=row['object_kind'], approved_label=label,
+                opaque_object_ref=row['tab_ref'] or row['window_ref'], focus_state='foreground',
+                origin_app=row['app'], permission_generation=row['generation'],
+                seconds=row['seconds'], segment=row['segment'],
+                eligible=row['selection'] != 'pending' and '[link]' not in label)

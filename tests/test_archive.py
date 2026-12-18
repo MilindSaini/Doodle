@@ -105,6 +105,20 @@ class HistoryIntegration(unittest.TestCase):
         self.wait(lambda:not self.a.cleaning)
         self.assertFalse(self.request('page',**self.query)['rows'])
 
+    def test_all_apps_session_does_not_expand_saved_history_scope(self):
+        self.enable()
+        self.s.dispatch(dict(version=2, op='start', mode='titles', permissions=self.grants, all_apps=True))
+        self.step('invalidate')
+        self.step('focus', **sample('unlisted', 'Volatile title'))
+        self.pulse('foreground')
+        self.assertEqual(self.s.timeline.current['title'], 'Volatile title')
+        self.assertIsNone(self.a.tracker)
+        self.assertFalse(self.request('page', **self.query)['rows'])
+        self.visit()
+        self.clock += 12
+        self.pulse('boundary')
+        self.assertEqual([row['app'] for row in self.request('page', **self.query)['rows']], ['code'])
+
     def test_revoke_and_stale_read(self):
         self.enable()
         self.visit()
@@ -165,3 +179,55 @@ class HistoryIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.request('confirm',ticket=review['ticket'])
         network.assert_not_called()
+
+    def test_changed_evidence_requires_another_review(self):
+        self.enable()
+        self.visit()
+        t = self.s.timeline
+        scope = dict(session=t.session, generation=t.generation)
+        state = self.request('activities', **scope)
+        t.current['title'] = 'Updated label'
+        reply = self.request('activities', action='create', revision=state['revision'],
+                             items=[t.current['event_id']], name='Fixture', **scope)
+        self.assertIn('status', reply)
+        self.assertFalse(self.request('activities', **scope)['goals'])
+
+    def test_assignment_before_first_checkpoint(self):
+        self.enable()
+        self.visit()
+        t = self.s.timeline
+        def ask(**kw):
+            return self.request('activities', session=t.session, generation=t.generation, **kw)
+        state = ask()
+        ask(action='create', revision=state['revision'], items=[t.current['event_id']], name='First')
+        self.assertFalse(self.a.places)
+        self.clock += 12
+        self.pulse('boundary')
+        self.a.clear_activities()
+        self.assertIn('code', ask()['goals'][0]['place'])
+
+    def test_membership_persistence_and_revocation(self):
+        self.enable()
+        self.visit()
+        self.clock += 12
+        self.pulse('boundary')
+        t = self.s.timeline
+        def ask(**kw):
+            return self.request('activities', session=t.session, generation=t.generation, **kw)
+        state = ask()
+        self.assertTrue(state['persistent'])
+        chosen = state['items'][0]['event_id']
+        state = ask(action='create', revision=state['revision'], items=[chosen], name='Manual goal')
+        key = state['goals'][0]['id']
+        self.assertEqual(state['items'][0]['activity'], key)
+        self.assertTrue(self.a.places)
+        self.a.clear_activities()
+        self.assertEqual(ask()['goals'][0]['id'], key)
+        self.grants.clear()
+        self.a.configure()
+        self.wait(lambda:not self.a.cleaning)
+        self.s.dispatch(dict(version=2, op='off'))
+        self.assertFalse(ask()['goals'][0]['place'])
+        self.request('forget', scope={'everything':True}, confirm=True)
+        self.wait(lambda:not self.a.cleaning)
+        self.assertFalse(ask()['goals'])
