@@ -111,6 +111,9 @@ class Decision:
 
 
 def validate(data, aliases):
+    if type(data) is dict and 'interpretations' in data:
+        return narration(data, aliases)
+    # Compatibility with already deployed decision-only adapters.
     if type(data) is not dict or set(data) != {'relation','evidence','topic_source','next_step'}:
         raise ValueError
     refs, topic = data['evidence'], data['topic_source']
@@ -129,3 +132,118 @@ def validate(data, aliases):
     elif topic is not None or (relation == 'unrelated' and len(refs) < 2):
         raise ValueError
     return Decision(relation, tuple(refs), topic, step)
+
+
+@dataclass(frozen=True)
+class Narration:
+    interpretations: list
+    suggestion: dict | None
+
+    @property
+    def evidence(self):
+        lines = self.interpretations + ([self.suggestion] if self.suggestion else [])
+        return tuple(dict.fromkeys(k for line in lines for k in line['evidence']))
+
+
+# A deliberately small language for tentative prose. Every other content word
+# must occur in the cited labels. The question itself is never factual support.
+FRAME = set("""a an the of for in on to with and or about at from this that these those
+    both your you i were are be was been have had may might could seem seems
+    suggest suggests suggesting indicate indicates point points possible possibly
+    likely perhaps appear appears related relate connected connection shared common
+    topic theme interest interested exploring looking comparing researching
+    across among regarding relating linked
+    concern concerns concerning involve involves involving material subject area
+    looks like there is between based information learning more
+    focused focus titles title observations observation labels
+    label page pages window windows tab tabs document documents activity activities
+    revisit review return compare again consider""".split())
+TENTATIVE = re.compile(r'\b(?:may|might|could|suggests?|seems?|appears?|indicates?|looks? like|possible|possibly|likely|perhaps)\b', re.I)
+UNSAFE = re.compile(r'\b(?:e\d+|read|watch\w*|submit\w*|finish\w*|complet\w*|purchas\w*|'
+                    r'buy|bought|paid|sold|ran|run|execut\w*|edit\w*|wrote|sent|download\w*|'
+                    r'understood|learned|visited|opened|ignore|click|open|delete|install|send|'
+                    r'password|command|script|https?|www|yesterday|today|tomorrow|minutes?|hours?)\b', re.I)
+
+
+def noun_forms(word):
+    """Singular and plural variants for retrieval and exact chronology."""
+
+    yield word
+    if not word.isascii() or len(word) < 4 or word in ('news','series','species'):
+        return
+    if word.endswith("ies") and len(word) > 4:
+        yield word[:-3] + "y"
+    elif word.endswith(("ches", "shes", "sses", "xes", "zzes")):
+        yield word[:-2]
+    elif word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        yield word[:-1]
+
+
+def forms(word):
+    """Further inflections only for testing support for tentative model prose."""
+    yield from noun_forms(word)
+    if not word.isascii():
+        return
+    for suffix in ("ing", "ed", "ion"):
+        if word.endswith(suffix) and len(word) >= len(suffix) + 4:
+            base = word[:-len(suffix)]
+            yield base
+            if suffix == "ion":
+                continue
+            yield base + "e"
+            if base[-1] == base[-2]:
+                yield base[:-1]
+
+
+def roots(text):
+    # Do not cache private label tokens across turns or after a deletion.
+    return {v for w in re.findall(r'[^\W\d_]+', text.casefold()) for v in forms(w)}
+
+
+# Apply the same normalization to grammatical framing and to the evidence.
+# Framing cannot by itself ground a claim or satisfy a citation.
+FRAME_ROOTS = frozenset(v for w in FRAME for v in forms(w))
+
+
+class UnsupportedClaim(ValueError):
+    """An explanation is well formed but lacks reviewed title support."""
+
+
+def grounding(text, rows):
+    claims = [set(forms(w)) for w in re.findall(r'[^\W\d_]+', text.casefold())]
+    claims = [c for c in claims if c.isdisjoint(FRAME_ROOTS)]
+    labels = [roots(r.content or r.label) for r in rows]
+    if not claims or not all(any(c & label for label in labels) for c in claims):
+        raise UnsupportedClaim
+    if not all(any(c & label for c in claims) for label in labels):
+        raise UnsupportedClaim
+
+
+def narration(data, aliases):
+    if set(data) != {'interpretations', 'suggestion'}:
+        raise ValueError
+    lines, step = data['interpretations'], data['suggestion']
+    if type(lines) is not list or len(lines) > 2 or (not lines and step is not None):
+        raise ValueError
+    for i, line in enumerate(lines + ([] if step is None else [step])):
+        if type(line) is not dict or set(line) != {'text','evidence'}:
+            raise ValueError
+        refs, text = line['evidence'], line['text']
+        if (type(refs) is not list or not 1 <= len(refs) <= len(aliases)
+                or any(type(k) is not str or k not in aliases for k in refs)
+                or len(set(refs)) != len(refs) or type(text) is not str
+                or not 8 <= len(text) <= 200 or text != text.strip()
+                or not re.fullmatch(r"[^\W\d_][^\d_]*[.?]?", text)
+                or any(not c.isalpha() and c not in " ,’-'.?" for c in text)
+                or '.' in text[:-1] or '?' in text[:-1] or UNSAFE.search(text)):
+            raise ValueError
+        if i == len(lines):
+            if not re.match(r'You (?:could|might) (?:revisit|review|return to|compare) ', text, re.I):
+                raise ValueError
+        elif not TENTATIVE.search(text):
+            raise ValueError
+        rows = [aliases[k] for k in refs]
+        if not compatible(rows) or any(not r.model or r.kind == 'app' for r in rows):
+            raise ValueError
+        grounding(text, rows)
+    return Narration(lines, step)

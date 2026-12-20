@@ -399,8 +399,15 @@ class History:
     def hybrid_rows(self, *, first, last, select, goal=None, marked=False, duration=False):
         """Apply the immutable query on this thread. Never materialize a day in RAM."""
         self.purge()
-        where = ["s.day BETWEEN ? AND ?", "s.start_s>?", "s.end_s<=?"]
-        args = [_day(first), _day(last), self._cut(), int(self.clock())]
+        # Resolve both local midnights independently (including 23/25-hour
+        # days). An old day string may reflect a different timezone.
+        begin = int(datetime.fromisoformat(_day(first)).timestamp())
+        end = int((datetime.fromisoformat(_day(last))+timedelta(days=1)).timestamp())
+        where = ["s.start_s>=?", "s.start_s<?", "s.start_s>?", "s.end_s<=?"]
+        args = [begin-86400 if duration else begin, end, self._cut(), int(self.clock())]
+        if duration:
+            where.append('s.end_s>?')
+            args.append(begin)
         if not duration:
             where.append("s.activity='foreground'")
         if marked:
@@ -413,8 +420,16 @@ class History:
                   s.tab_label,s.source,s.marked,s.next_step,s.session AS segment,m.goal AS membership
                   FROM spans s LEFT JOIN memberships m ON m.span=s.id WHERE """ + ' AND '.join(where)
         cursor = self.db.execute(sql + f' ORDER BY s.start_s {order},s.id {order}', args)
+        def pages():
+            while page := cursor.fetchmany(64):
+                for row in page:
+                    item = dict(row)
+                    if duration:
+                        item['start_s'] = max(begin,item['start_s'])
+                        item['end_s'] = min(end,item['end_s'])
+                    yield item
         try:
-            return select(dict(row) for row in cursor)
+            return select(pages())
         finally:
             cursor.close()
 

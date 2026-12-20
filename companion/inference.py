@@ -22,6 +22,15 @@ def body(provider, model, evidence, temperature=0.3, max_tokens=1024, paid=False
         provider = 'ollama'
     if provider != 'ollama':
         evidence = fixture()
+    options = generation_options(provider, model, temperature, max_tokens, paid)
+    return dict(model=model, stream=False, messages=[
+        dict(role='system', content=SYSTEM),
+        dict(role='user', content=json.dumps(evidence, ensure_ascii=False))], **options)
+
+
+def generation_options(provider, model, temperature, max_tokens, paid):
+    """Routing and spend limits, independent of the legacy demo envelope."""
+    if provider != 'ollama':
         options = dict(max_tokens=max_tokens, temperature=temperature)
         if provider == 'nvidia' and model == 'nvidia/nemotron-3.5-lightning-30b-a3b':
             # Keep the small output budget for the JSON answer.
@@ -36,9 +45,7 @@ def body(provider, model, evidence, temperature=0.3, max_tokens=1024, paid=False
     else:
         options = dict(format='json', options=dict(num_predict=max_tokens, temperature=temperature))
     check_model(provider, model)
-    return dict(model=model, stream=False, messages=[
-        dict(role='system', content=SYSTEM),
-        dict(role='user', content=json.dumps(evidence, ensure_ascii=False))], **options)
+    return options
 
 
 class RequestError(ValueError):

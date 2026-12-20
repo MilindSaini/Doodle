@@ -1,6 +1,8 @@
 # Where Was I? — Full project prompt for Codex
 
-**Phase 5.1 · version 13** adds [local answers, evidence and decision checks](reports/phase-5.1.md). Exact questions use local observations. Topical questions can use optional retrieval and reviewed reasoning. New answers are ephemeral. Follow-ups, personalization and background inference remain deferred.
+**Phase 5.2–5.5 · version 14** includes [the Phase 5 repair and verification guide](reports/phase-5-live.md). Follow-up references expire in RAM. Activity corrections use the existing retention and permission controls. Style and aggregate ratings are optional. The desktop and real providers still require live verification.
+
+**Phase 5.1 · version 13** adds [local answers, evidence and decision checks](reports/phase-5.1.md). Exact questions use local observations. Topical questions can use optional retrieval and reviewed reasoning. New answers are ephemeral. This earlier version deferred follow-ups and personalization.
 
 **Phase 5 · version 12** adds [Ask Doodle](reports/phase-5.md). Retrieval defaults to offline keywords. Local MiniLM and chat reasoning are independent opt-ins. Reviewed hosted questions have their own disabled-by-default consent. The existing automatic rules, summary policies and seven-day retention remain in force.
 

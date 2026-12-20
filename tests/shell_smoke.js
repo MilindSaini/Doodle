@@ -24,11 +24,26 @@ async function exercisePointer(pet) {
         throw Error('Expected private test compositor');
     const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
     const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-    const move = (x, y) => mouse.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+    const move = async (x, y) => {
+        await waitFor('pointer at target', () => {
+            const [px, py] = global.get_pointer();
+            if (Math.abs(px - x) < 1 && Math.abs(py - y) < 1)
+                return true;
+            mouse.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+            return false;
+        });
+    };
     const button = state => mouse.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
-    await waitFor('ready for input', () => !global.stage.get_grab_actor() && !Main.overview.visible);
+    // The first virtual motion can hit the top-edge barrier and open Activities.
+    await move(640, 400);
+    Main.overview.hide();
+    await waitFor('ready for input', () => pet.stage.mapped && !global.stage.get_grab_actor() && !Main.overview.visible);
     const press = async () => {
-        move(pet.point.x + pet.box.width / 2, pet.point.y + pet.box.height / 2);
+        const x = pet.point.x + pet.box.width / 2;
+        const y = pet.point.y + pet.box.height / 2;
+        await move(x, y);
+        await waitFor('character under pointer', () =>
+            global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y) === pet.input.hit);
         button(Clutter.ButtonState.PRESSED);
         await waitFor('character press', () => pet.held);
         if (global.stage.get_grab_actor())
@@ -58,7 +73,7 @@ async function exercisePointer(pet) {
         };
         button(Clutter.ButtonState.RELEASED);
         await waitFor('lost release simulation', () => dropped);
-        move(170, 150);
+        await move(170, 150);
         button(Clutter.ButtonState.PRESSED);
         button(Clutter.ButtonState.RELEASED);
         await waitFor('independent click', () => clicked);
@@ -76,8 +91,12 @@ async function exercisePointer(pet) {
     }
     try {
         await press();
-        move(350, 300);
+        await move(350, 300);
         await waitFor('drag outside initial bounds', () => pet.point.x < 400 && pet.point.y < 350);
+        const pauseUntil = GLib.get_monotonic_time() + 5500000;
+        await waitFor('pause during drag', () => GLib.get_monotonic_time() >= pauseUntil, 70);
+        await move(490, 400);
+        await waitFor('continued drag', () => pet.held && pet.point.x > 400);
         button(Clutter.ButtonState.RELEASED);
         await waitFor('drag release', () => !pet.held && !global.stage.get_grab_actor());
         if (pet.bubble.visible)
@@ -146,13 +165,49 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
             if (!pet.bubble.card.body.includes('Synthetic document'))
                 throw Error('Missing question evidence');
-            pet.bubble.buttons.get('answer-question').emit('clicked', 1);
+            const adjust = pet.bubble.buttons.get('adjust-0');
+            if (!adjust?.can_focus || !adjust.accessible_name.includes('Exclude Synthetic document'))
+                throw Error('Missing local membership action');
+            adjust.emit('clicked', 1);
+            await waitFor('local exclusion', () => pet.bubble.buttons?.has('why-question'));
+            pet.bubble.buttons.get('why-question').emit('clicked', 1);
+            if (!pet.bubble.buttons.get('adjust-0')?.accessible_name.includes('Include Synthetic document'))
+                throw Error('Missing undo for local exclusion');
+            pet.bubble.buttons.get('adjust-0').emit('clicked', 1);
+            await waitFor('local undo', () => pet.bubble.card?.body?.includes('Synthetic document'));
             pet.bubble.buttons.get('details-question').emit('clicked', 1);
             if (!pet.bubble.card.body.includes('Keyword search'))
                 throw Error('Missing question details');
             pet.bubble.buttons.get('cancel').emit('clicked', 1);
             if (this._phase.questionOpen || this._phase.questionSignal)
                 throw Error('Question remained active');
+            for (const title of ['Rainwater design handbook', 'Rainwater collection tank sizes']) {
+                GLib.file_set_contents(GLib.get_home_dir() + '/fixture-title', title);
+                await waitFor('fixture title', () => this._view?.current?.title === title);
+            }
+            this._phase.settings.set_string('hybrid-reasoning', 'ollama');
+            Gio.Settings.sync();
+            await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            }));
+            pet.recall();
+            pet.bubble.buttons.get('more').emit('clicked', 1);
+            pet.bubble.buttons.get('ai').emit('clicked', 1);
+            await waitFor('real summary', () => pet.bubble.buttons?.has('review-question'));
+            pet.bubble.buttons.get('review-question').emit('clicked', 1);
+            if (!pet.bubble.card.preview.includes('Rainwater design handbook'))
+                throw Error('Summary did not review real observations');
+            pet.bubble.buttons.get('send-question').emit('clicked', 1);
+            const prose = 'The titles suggest a likely interest in collecting rainwater.';
+            await waitFor('reviewed model prose', () => pet.bubble.label?.text.includes(prose));
+            for (const part of ['AI interpretation', 'Local evidence', 'Possible next step'])
+                if (!pet.bubble.label.text.includes(part))
+                    throw Error('Missing answer layer');
+            pet.bubble.buttons.get('why-question').emit('clicked', 1);
+            if (!pet.bubble.label.text.includes('Rainwater collection tank sizes'))
+                throw Error('Missing support');
+            pet.bubble.buttons.get('cancel').emit('clicked', 1);
             pet.recall();
             pet.bubble.buttons.get('more').emit('clicked', 1);
             pet.bubble.buttons.get('mark').emit('clicked', 1);

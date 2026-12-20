@@ -99,6 +99,7 @@ const layout = Object.assign(new Actor(), {monitors, primaryMonitor: monitors[0]
     removeChrome(actor) { assert(chrome.delete(actor)); }});
 const Main = {layoutManager: layout, sessionMode: new Actor(), overview: new Actor({visible: false})};
 const global = {display: Object.assign(new Actor(), {get_monitor_in_fullscreen: i => fullscreen === i}),
+    get_pointer: () => [0, 0, 0],
     stage: {get_key_focus() { return this.focus; }, grab() {
         assert(!grab);
         grab = Object.assign(new Actor(), {is_revoked: () => false, dismiss() { grab = null; }});
@@ -154,7 +155,7 @@ pet.start();
 assert.equal(chrome.size, 2);
 assert.deepEqual([pet.stage.width, pet.stage.height, pet.stage.x, pet.stage.y], [96, 144, 1090, 594]);
 assert(!pet.stage.reactive && !pet.stage.can_focus);
-assert(pet.input.hit.width < pet.stage.width / 2);
+assert(pet.input.hit.width > pet.stage.width / 2 && pet.input.hit.width < pet.stage.width);
 pet.setMood('focus');
 loads[1].ready();
 loads[0].ready();
@@ -186,7 +187,8 @@ const event = (x, y, button = 1, mask = 256) => ({
     get_coords: () => [x, y], get_button: () => button, get_state: () => mask,
 });
 const press = () => input.emit('button-press-event', event(pet.point.x + 36, pet.point.y + 60));
-const release = () => input.emit('button-release-event', event(0, 0));
+const release = (x = pet.point.x + 36, y = pet.point.y + 60) =>
+    input.emit('button-release-event', event(x, y));
 // Dropped release must never leave the entire desktop captured or Doodle paused.
 press();
 assert(pet.held);
@@ -201,6 +203,12 @@ assert(!pet.held);
 release();
 assert.equal(recalls, 0);
 const savedPosition = prefs.values.position;
+press();
+global.get_pointer = () => [0, 0, 256];
+tick(5500);
+assert(pet.held, 'a pause while holding the mouse must not end the gesture');
+global.get_pointer = () => [0, 0, 0];
+pet.input.cancel();
 press();
 tick(4000);
 input.emit('motion-event', event(120, 120));
@@ -228,8 +236,12 @@ input.emit('button-press-event', event(1, 1, 3));
 assert(menu.isOpen);
 menu.isOpen = false;
 press();
+release(536, 460);
+assert.deepEqual([pet.point.x, pet.point.y], [500, 400]);
+assert.equal(recalls, 1);
+press();
 input.emit('motion-event', event(-789, -185));
-release();
+release(-789, -185);
 assert(!grab);
 assert.equal(recalls, 1);
 assert.equal(prefs.values.position[0], 1);
@@ -533,6 +545,38 @@ daily.bubble.buttons.get('review-question').emit('clicked');
 assert.equal(daily.bubble.card.preview, natural.preview);
 daily.bubble.buttons.get('cancel').emit('clicked');
 assert(!daily.bubble.visible);
+conversation.showQuestion({...natural, revision: 'r1', members: [
+    {label: 'Example', at: 1000, included: true, seconds: 37, reason: 'direct match'},
+    {label: 'Maybe', at: 1100, included: false, seconds: 0, reason: 'possible semantic match'},
+]});
+daily.bubble.buttons.get('why-question').emit('clicked');
+assert(daily.bubble.card.rows[0][1].includes('37 s included'));
+assert(daily.bubble.card.rows[1][1].includes('Include Maybe'));
+const adjust = daily.bubble.buttons.get('adjust-1');
+adjust.emit('clicked');
+assert.deepEqual({...questions.at(-1)}, {action:'adjust', revision:'r1', index:1});
+conversation.showQuestion(natural);
+const sentCount = questions.length;
+adjust.emit('clicked');
+assert.equal(questions.length, sentCount);
+conversation.clear(true);
+const ratings = new Map();
+owner._phase.settings = {
+    get_boolean: k => k === 'brief-answers' || k === 'count-feedback',
+    get_uint: k => ratings.get(k) ?? 0,
+    set_uint: (k, v) => { ratings.set(k, v); return true; },
+};
+conversation.showQuestion({...natural, ticket: null, ai: true,
+    answer: {...natural.answer, interpretation:'The titles suggest an interest in solar energy topics.'}});
+assert(daily.bubble.card.body.includes('solar energy topics.'));
+assert(!daily.bubble.card.body.includes('Permitted title'));
+daily.bubble.buttons.get('details-question').emit('clicked');
+daily.bubble.buttons.get('rate-up').emit('clicked');
+conversation.action('rate-up');
+assert.equal(ratings.get('useful-count'), 1);
+assert.equal(ratings.size, 1);
+conversation.clear(true);
+console.log('PASS  Brief evidence, natural provider prose and opt-in rating once per answer');
 daily.destroy();
 assert.equal(chrome.size + timers.size, 0);
 console.log('PASS  Check-in, quiet timeout, skip, supporting clues and late result cancellation');

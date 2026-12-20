@@ -173,8 +173,8 @@ class Settings(Adw.PreferencesWindow):
             section.set_visible(name != 'rules')
         self.discovery.set_description({
             'rules': '', 'ollama': 'Only 127.0.0.1:11434. Choose an installed local model. No downloads.',
-            'nvidia': 'Store your full nvapi- key from build.nvidia.com. Refresh and Test contact NVIDIA directly. Choose a chat model without :free. Fictional demos only.',
-            'openrouter': 'Refresh lists public models. Test checks the saved key and selected ID. Hosted generation uses fictional data only.',
+            'nvidia': 'Store your full nvapi- key from build.nvidia.com. Refresh and Test contact NVIDIA directly. Choose a chat model without :free. Real activity needs separate consent and review.',
+            'openrouter': 'Refresh lists public models. Test checks the saved key and selected ID. Real activity needs separate consent and review.',
             'custom': 'Only use a trusted HTTPS server. Test and Refresh contact its models endpoint. Enter an ID manually if listing is unsupported. Fictional requests may cost money.',
         }[name])
         self.temp.set_value(saved.get('temperature', 0.3))
@@ -348,8 +348,8 @@ class Settings(Adw.PreferencesWindow):
 
     def hybrid_options(self):
         section = group(self.main_page, 'Activity questions',
-            'Independent of the default summary model. Choices apply immediately. Save each chat model '
-            'above first. Search never downloads a model. Keep both switches off for offline keywords.')
+            'Applies to Ask Doodle and AI summary. Choices apply immediately. Save each chat model '
+            'above first. Search never downloads a model. Keep the switches off for offline keywords.')
         self.minilm = Adw.SwitchRow(title='Use local MiniLM for retrieval',
             subtitle='On search, send your question and up to 12 permitted titles or selected labels to '
                      'trusted Ollama on 127.0.0.1:11434 before chat review. Requires cloud disabled and '
@@ -362,7 +362,12 @@ class Settings(Adw.PreferencesWindow):
                      'individually approved apps. Each send needs confirmation. Charges and provider logging '
                      'may apply. With this off, hosted providers can only test fictional data.')
         section.add(self.sharing)
+        self.summary_sharing = Adw.SwitchRow(title='Also allow reviewed hosted summaries',
+            subtitle='Requires hosted questions above. Applies to real live and saved scopes. '
+                     'Review up to four individually eligible titles and confirm each send.')
+        section.add(self.summary_sharing)
         p = self.permissions
+        p.bind('hybrid-summaries', self.summary_sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
         p.bind('hybrid-minilm', self.minilm, 'active', Gio.SettingsBindFlags.DEFAULT)
         p.bind('hybrid-sharing', self.sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
         choices = ('off', 'ollama', 'nvidia', 'openrouter')
@@ -377,8 +382,27 @@ class Settings(Adw.PreferencesWindow):
             switch.connect('notify::active', lambda *_: self.hybrid_status())
         self.hybrid_status()
         actions(section, [('Check local readiness', self.check_local)])
+        if p.props.settings_schema.has_key('brief-answers'):
+            short = Adw.SwitchRow(title='Brief answers', subtitle='Keep supporting observations under Why when an interpretation is available.')
+            section.add(short)
+            p.bind('brief-answers', short, 'active', Gio.SettingsBindFlags.DEFAULT)
+            counts = Adw.SwitchRow(title='Allow local answer ratings',
+                subtitle='Rate answers under Details. Saves two totals only. No titles or model training.')
+            section.add(counts)
+            p.bind('count-feedback', counts, 'active', Gio.SettingsBindFlags.DEFAULT)
+            totals = Adw.ActionRow(title='Answer ratings on this device')
+            section.add(totals)
+            def update_totals(*_):
+                totals.set_subtitle(f"Helpful {p.get_uint('useful-count')} · Not helpful {p.get_uint('unhelpful-count')}")
+            for key in ('useful-count', 'unhelpful-count'):
+                p.connect('changed::'+key, update_totals)
+            update_totals()
+            def reset_preferences():
+                for key in ('brief-answers','count-feedback','useful-count','unhelpful-count'):
+                    p.reset(key)
+            actions(section, [('Reset answer style and ratings', reset_preferences)])
         if self.connected:
-            actions(section, [('Review fictional test', lambda: self.send('hybrid', dict(action='demo')))])
+            actions(section, [('Test connection · fictional review', lambda: self.send('hybrid', dict(action='demo')))])
 
     def check_local(self):
         from .hybrid_worker import verify_local
@@ -407,7 +431,7 @@ class Settings(Adw.PreferencesWindow):
             text.append('Reasoning off')
         else:
             profile = self.config['profiles'].get(provider)
-            text.append(profile['model'] + ' · verified at send' if profile else 'Save a model for this provider')
+            text.append(profile['model'] + ' · checked at send' if profile else 'Save a model for this provider')
             if provider != 'ollama' and not self.sharing.get_active():
                 text.append('Fictional tests only')
         self.hybrid_info.set_subtitle(' · '.join(text))
@@ -426,14 +450,21 @@ class Settings(Adw.PreferencesWindow):
         section.add(self.scope_goal)
         self.question_status = Adw.ActionRow(title='Ready for local search', use_markup=False)
         section.add(self.question_status)
+        actions(section, [('AI summary for this scope', lambda: self.ask('summary')),
+                          ('Clear conversation', self.clear_conversation)])
         for pairs in [[('Search or review', 'search'), ('Compare selected activity', 'compare')],
-                      [('Last place', 'last'), ('How long?', 'duration')],
+                      [('Last place', 'last'), ('How long in scope?', 'duration')],
                       [('Selected recent item', 'object'), ('Cancel', 'cancel')]]:
             actions(section, [(text, lambda op=op: self.ask(op)) for text, op in pairs])
         for row, signal in [(self.question, 'changed'), (self.interval, 'notify::selected'),
                             (self.scope_goal, 'notify::active')]:
             row.connect(signal, lambda *_: self.cancel_question())
         self.asking = False
+
+    def clear_conversation(self):
+        self.asking = False
+        self.question.set_text('')
+        self.send('hybrid', dict(action='clear-thread'))
 
     def cancel_question(self):
         if self.asking:
@@ -445,6 +476,8 @@ class Settings(Adw.PreferencesWindow):
             self.cancel_question()
             return
         data = dict(action=action, question=self.question.get_text().strip())
+        if action == 'summary':
+            data['question'] = 'Summarize my activities'
         if action in ('search', 'compare') and not 0 < len(data['question']) <= 300:
             self.question_status.set_title('Enter a question of up to 300 characters.')
             return
@@ -571,8 +604,7 @@ class Settings(Adw.PreferencesWindow):
         self.live_page = page
         self.question_controls(page)
         self.activity_controls(page)
-        self.activity_picker.connect('notify::selected', lambda *_:
-            self.cancel_question() if self.scope_goal.get_active() else None)
+        self.activity_picker.connect('notify::selected', lambda *_: self.cancel_question())
         self.session = self.anchor = self.ticket = None
         self.recent_ids = []
         places = group(page, 'Where was I?')
@@ -601,7 +633,7 @@ class Settings(Adw.PreferencesWindow):
         actions(self.adjust, [(label, lambda value=value: self.correct(value)) for label, value in
                 [('Related', 'related'), ('Separate task', 'separate'), ('Undo', 'undo')]])
         self.recent.connect('notify::selected', lambda *_: self.update_correction())
-        self.ai = group(page, 'AI summary',
+        self.ai = group(page, 'Connection test and legacy local topics',
                         'Hosted tests use fictional data. Providers may log requests. Clearing cannot retract a send.')
         self.result = Adw.ActionRow(title='Local rules', use_markup=False)
         self.result.set_focusable(True)
@@ -707,7 +739,7 @@ class Settings(Adw.PreferencesWindow):
 
     def focus_summary(self):
         if self.session and not self.closed:
-            self.result.grab_focus()
+            self.interval.grab_focus()
         return False
 
     def receive(self, *_):

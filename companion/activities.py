@@ -60,6 +60,7 @@ class Activities:
     def reset_session(self):
         self.revision = token()
         self.undo = None
+        self.undo_until = 0
         self.asked, self.separate = set(), set()
         self.asked_labels = set()
         self.last_prompt = -float('inf')
@@ -68,6 +69,8 @@ class Activities:
 
     def prune(self):
         cut = self.wall() - RETENTION
+        if self.undo and self.clock() >= self.undo_until:
+            self.undo = None
         for key, g in list(self.goals.items()):
             if g['saved'] <= cut:
                 self.drop(key)
@@ -193,6 +196,17 @@ class Activities:
         require(type(ids) is list and len(ids) <= 42 and
                 set(ids) <= {i['event_id'] for i in items if i['eligible']})
         now = self.wall()
+        require(len(ids) == len(set(ids)))
+        if op in ('assign', 'create', 'merge', 'split'):
+            proposed = set(ids)
+            if op in ('merge', 'assign'):
+                proposed.update(e for e, goal in self.links.items()
+                                if goal == key or (op == 'merge' and goal == data.get('other')))
+            # A session separation vetoes a contradictory new assignment.
+            require(not any(len(proposed & pair) > 1 for pair in self.separate))
+        if op == 'separate' and frozenset(ids) in self.separate:
+            # Repeating the same edit must not consume the original undo.
+            return
         if op == 'later':
             require(2 <= len(ids) and len(self.asked) < 100)
             self.asked.add(frozenset(ids))
@@ -250,4 +264,5 @@ class Activities:
                 else:
                     raise ValueError('Unknown action')
             self.undo = None if op == 'delete' else before
+            self.undo_until = self.clock() + 600
         self.revision = token()

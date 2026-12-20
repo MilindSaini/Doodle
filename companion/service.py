@@ -167,7 +167,9 @@ class Service:
         view = self.timeline.dispatch(request, self.extra)
         op = request['op']
         if hasattr(self, 'hybrid') and op != 'recall':
-            self.hybrid.cancel()
+            # Opening Settings itself invalidates focus. Cancel the outstanding
+            # ticket and worker, but retain the last completed local subject.
+            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
         if op in ('off', 'start', 'invalidate'):

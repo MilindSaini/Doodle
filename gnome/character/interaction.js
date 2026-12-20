@@ -16,8 +16,8 @@ export class Interaction {
     }
 
     resize(width, height) {
-        this.hit.set_position(Math.round(width * 0.30), Math.round(height * 0.24));
-        this.hit.set_size(Math.round(width * 0.40), Math.round(height * 0.48));
+        this.hit.set_position(Math.round(width * 0.18), Math.round(height * 0.14));
+        this.hit.set_size(Math.round(width * 0.64), Math.round(height * 0.70));
     }
 
     _press(event) {
@@ -49,6 +49,8 @@ export class Interaction {
             const remaining = this.deadline - GLib.get_monotonic_time();
             if (remaining > 0)
                 this._armTimeout(Math.ceil(remaining / 1000));
+            else if (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK)
+                this._armTimeout();
             else
                 this.cancel();
             return GLib.SOURCE_REMOVE;
@@ -63,19 +65,25 @@ export class Interaction {
             return Clutter.EVENT_PROPAGATE;
         }
         this.deadline = GLib.get_monotonic_time() + GESTURE_IDLE_MS * 1000;
+        this._move(event);
+        return Clutter.EVENT_STOP;
+    }
+
+    _move(event) {
         const [x, y] = event.get_coords();
         const start = this.start;
-        const threshold = St.Settings.get().drag_threshold * this.owner.scale;
+        const threshold = Math.min(4, St.Settings.get().drag_threshold) * this.owner.scale;
         if (this.dragging || Math.hypot(x - start.x, y - start.y) >= threshold) {
             this.dragging = true;
             this.owner.drag(x, y, start.dx, start.dy);
         }
-        return Clutter.EVENT_STOP;
     }
 
     _release(event) {
         if (!this.start || event.get_button() !== 1)
             return Clutter.EVENT_PROPAGATE;
+        // A quick flick can end before the last motion event is delivered.
+        this._move(event);
         const moved = this.dragging;
         this._drop();
         this.owner.release(moved);

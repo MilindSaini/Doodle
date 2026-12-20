@@ -84,7 +84,7 @@ class Consent(Session):
         self.assertIsNone(self.t.mark)
 
     @patch('companion.summaries.reserve', return_value=1)
-    def test_auto_review_uses_exact_fiction_and_only_checked_words(self, reserve_attempt):
+    def test_explicit_connection_review_uses_exact_fiction_and_only_checked_words(self, reserve_attempt):
         from companion import configuration as cfg
         from companion.inference import Gateway
         self.visit(sample(title='never-include-this'))
@@ -93,7 +93,7 @@ class Consent(Session):
         ai, notify = Summaries(), Mock()
         ai.worker = Mock()
         with patch.object(cfg, 'load', return_value=config):
-            ai.handle('preview', {'demo': 'auto'}, self.t, notify)
+            ai.handle('preview', {'demo': True}, self.t, notify)
             ai.worker.start.assert_not_called()
             self.assertNotIn('never-include-this', ai.state['preview'])
             self.assertEqual(ai.state['model'], 'fake/chat')

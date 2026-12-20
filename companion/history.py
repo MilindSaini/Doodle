@@ -532,8 +532,11 @@ class Archive:
             return
 
         sources = getattr(self.service, 'sources', None)
-        items = recent(t.view(), sources.events.values() if sources else [])
-        live = {i['event_id'] for i in items}
+        view = t.view()
+        items = recent(view, sources.events.values() if sources else [])
+        # Only the picker is limited to the last 15 active minutes. Preserve
+        # existing assignments for the rest of this bounded live timeline.
+        live = {i['event_id'] for i in items} | {i['event_id'] for i in view['recent']}
         book.links = {k:v for k,v in book.links.items() if len(k) == 32 or k in live}
 
         def stamp(item):

@@ -12,5 +12,6 @@ Start with [installation and usage](../README.md), [project context](project-con
 | 4.2–4.5 · Activity awareness | [Usage](../README.md#activity-awareness--version-11) | [Layer 4](reports/layer-4.md) |
 | 5 · Activity questions | [Usage](../README.md#ask-doodle--phase-5) | [Phase 5](reports/phase-5.md) |
 | 5.1 · Evidence-based answers | [Usage](../README.md#ask-doodle--phase-5) | [Phase 5.1](reports/phase-5.1.md) |
+| 5.2–5.5 · Version 14 | [Manual tests](manual-tests.md) | [Fixes and local readiness](reports/phase-5-live.md) |
 
 The [original architecture](archive/original-architecture.md) and earlier reports describe previous releases. Use lowercase hyphenated filenames for Markdown documents and snake_case for Python modules. Reserve uppercase README.md for directory entry points.

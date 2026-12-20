@@ -76,7 +76,8 @@ class Summaries:
                 self.state = {'status': 'Local rules · select a default in AI Models'}
                 return
             if automatic_scope:
-                demo = provider != 'ollama'
+                # Older Shell clients must never silently substitute a connection test.
+                demo = False
             settings = self.preferences['profiles'][provider]
             self.limit = self.preferences['daily_request_limit']
         else:

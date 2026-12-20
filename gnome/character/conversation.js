@@ -201,6 +201,7 @@ export class Conversation {
 
     showQuestion(value) {
         this.question = value;
+        this.rated = false;
         this.questionView = 'answer';
         this.page = 'question';
         this.revision++;
@@ -217,11 +218,18 @@ export class Conversation {
         card.footer = [['edit-question', 'Edit'], ['cancel', q.ticket ? 'Cancel' : 'Close']];
         if (q.answer && this.questionView !== 'review') {
             const a = q.answer;
-            card.heading = q.demo ? 'Fictional test' : 'Ask Doodle';
+            card.heading = q.demo ? 'Fictional connection test' : q.summary ? 'AI summary' : 'Ask Doodle';
             card.intro = null;
             if (this.questionView === 'answer') {
-                card.body = [a.interpretation, a.fact, a.suggestion].filter(Boolean).join('\n');
+                card.intro = q.scope;
+                const brief = this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
+                card.body = [a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
+                    '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : 'Local evidence\n' + a.fact,
+                    a.suggestion && 'Possible next step\n' + a.suggestion,
+                    a.fallback].filter(Boolean).join('\n');
                 card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
+                if (q.interpret)
+                    card.footer = [['why-question', 'Why?'], ['interpret-question', 'Interpret'], ['edit-question', 'Edit']];
                 if (q.ticket)
                     card.footer.push(['review-question', 'Review']);
                 else
@@ -234,12 +242,29 @@ export class Conversation {
                     [a.explanation, ...q.facts].filter(Boolean).join('\n') || a.fact :
                     q.details.join('\n');
                 card.footer = [['answer-question', 'Back'], ['cancel', 'Close']];
+                if (this.questionView === 'details' && !q.demo && !q.ticket &&
+                    this.owner._phase?.settings?.get_boolean?.('count-feedback')) {
+                    if (this.rated)
+                        card.meta = 'Rating saved on this device';
+                    else
+                        card.footer.splice(1, 0, ['rate-up', 'Helpful'], ['rate-down', 'Not helpful']);
+                }
+                if (this.questionView === 'why' && q.members?.length) {
+                    card.intro = q.scope + ' · Local matches only. Changes close any pending review.';
+                    card.rows = q.members.map((m, i) => ['adjust-' + i,
+                        (m.included ? 'Exclude ' : 'Include ') + m.label + '\n' +
+                        new Date(m.at * 1000).toLocaleString() + ' · ' + m.reason +
+                        ' · ' + m.seconds + ' s included of ' + m.recorded + ' s recorded',
+                        m.included ? 'list-remove-symbolic' : 'list-add-symbolic', null, false, q.revision]);
+                }
+                if (this.questionView === 'why')
+                    card.footer.splice(1, 0, ['details-question', 'Details']);
             }
             return card;
         }
         if (q.ticket) {
             if (q.answer) {
-                card.intro = q.demo ? 'Fictional test' : 'Selected observations only';
+                card.intro = q.demo ? 'Fictional connection test' : (q.scope ?? 'Selected observations') + ' · ' + (q.review ?? q.facts).length + ' to send';
                 card.footer[0] = ['answer-question', 'Back'];
             }
             card.intro += '\n' + q.provider + ' · ' + q.model + '\n' + q.endpoint + '\n' + q.question +
@@ -308,13 +333,27 @@ export class Conversation {
             return owner._phase.askDoodle();
         if (this.question) {
             const ticket = this.question.ticket;
+            if (key === 'rate-up' || key === 'rate-down') {
+                const settings = owner._phase?.settings;
+                if (!this.rated && !ticket && this.question.answer && !this.question.demo &&
+                    this.questionView === 'details' && settings?.get_boolean?.('count-feedback')) {
+                    const counter = key === 'rate-up' ? 'useful-count' : 'unhelpful-count';
+                    this.rated = settings.set_uint(counter, Math.min(0xffffffff, settings.get_uint(counter) + 1));
+                    this.refresh();
+                }
+                return;
+            }
             if (this.question.answer && (['why-question', 'details-question', 'answer-question'].includes(key) ||
                 (key === 'review-question' && ticket))) {
                 this.questionView = key.split('-')[0];
                 return this.refresh();
             }
+            if (key === 'interpret-question' && this.question.interpret)
+                return owner._phase.question({action: 'interpret'});
             if (key === 'send-question' && ticket && target === ticket)
                 return owner._phase.question({action: 'confirm', ticket});
+            if (key.startsWith('adjust-') && target && target === this.question.revision)
+                return owner._phase.question({action: 'adjust', revision: target, index: Number(key.slice(7))});
             if (key.startsWith('exclude-') && ticket)
                 return owner._phase.question({action: 'exclude', ticket, index: Number(key.slice(8))});
             return this.clear(true);
@@ -346,13 +385,15 @@ export class Conversation {
             }
             return;
         }
+        if (['ai', 'review'].includes(key) && owner._phase?.question)
+            return owner._phase.question({action: 'summary'});
         if (key === 'review') {
             if (owner._busy || owner._pending || !owner._view || this.review)
                 return;
             this.beforeReview = this.page;
             this.review = {generation: owner._generation, session: owner._view.session};
             this.go('review');
-            owner._phase.act('preview', {demo: 'auto'});
+            owner._phase.act('preview', {demo: false});
             return;
         }
         if (key === 'confirm') {

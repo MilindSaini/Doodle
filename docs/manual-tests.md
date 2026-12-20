@@ -2,7 +2,14 @@
 
 **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
 
-## Activity questions · version 13
+## Activity questions · version 14
+
+- [ ] Run the [offline replay](reports/phase-5-live.md) before installation. Confirm all six checks. Verify local MiniLM separately only on a trusted loopback server.
+- [ ] With two harmless approved titles on one topic, ask about the topic and then reopen Settings. Ask “When did I first see it?” and type “How long?”. Compare with the permitted visits. Confirm **Clear conversation** removes the referent and preserves history.
+- [ ] Revoke title access, lock, suspend or wait ten minutes in separate runs. Confirm the old topic cannot be used. Changing focus during a model review must invalidate the send.
+- [ ] Split an activity and undo within ten minutes. Check the goal-filtered time. Turn on brief answers and ratings, rate once under Details, then reset both preferences. Verify app access is unchanged.
+- [ ] Only if already authorized for two reviewed requests, use harmless evidence twice within five minutes. Inspect **Details** for checked then cached NVIDIA catalogue lookups. Check both requests require separate confirmation. A fictional connection test bypasses this cache.
+
 
 - [ ] With reasoning and MiniLM off, use a harmless search title, matching page title and unrelated later title. Ask “What was I learning earlier?” and “Which tab did I see last?” Check the distinction between topic and last visit. Verify source type, local time and no automatic tab switch.
 - [ ] Navigate Why?, Back, Details, Edit and Close with the keyboard and reduced animation. Under Details check Local history for direct lookups, Keyword search for local search and actual reasoning separately.

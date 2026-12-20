@@ -71,8 +71,13 @@ class Answers(harness.HybridHarness, unittest.TestCase):
     def approve(self, plan, data, **extra):
         self.keys.side_effect = None
         self.keys.return_value = 'x'*32
-        self.http.side_effect = [{'data':[{'id':plan['model']}]},
-            {'choices':[{'message':dict(content=json.dumps(data), **extra)}]}]
+        # Catalogue checks are optional on a verified five-minute cache hit.
+        def respond(connection, path, *args, **kw):
+            if path.endswith('/models'):
+                return {'data':[{'id':plan['model']}]}
+            self.assertTrue(path.endswith('/chat/completions'))
+            return {'choices':[{'message':dict(content=json.dumps(data),**extra)}]}
+        self.http.side_effect = respond
         return self.ask('confirm',ticket=plan['ticket'])
 
     def test_modes_and_reproduction(self):

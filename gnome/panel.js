@@ -132,7 +132,7 @@ class Panel {
         this.activityItem = extension._more.menu.addAction('Current activity', () => this.showActivities('activity'));
         extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
         extension._more.menu.addAction('Ask Doodle…', () => this.askDoodle());
-        for (const key of ['hybrid-sharing', 'hybrid-reasoning', 'hybrid-minilm'])
+        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm'])
             this.settingIds.push(this.settings.connect('changed::' + key, () => {
                 if (this.questionOpen)
                     extension._character?.conversation?.clear(true);
@@ -235,7 +235,7 @@ class Panel {
         this.questionBus = null;
         if (this.questionOpen) {
             this.questionOpen = false;
-            this.history({op: 'hybrid', action: 'cancel'}, () => {});
+            this.history({op: 'hybrid', action: 'dismiss'}, () => {});
             this.hybridStatus = 'Ready for local search';
             this.publish(this.owner._view);
         }
@@ -243,6 +243,15 @@ class Panel {
 
     question(data) {
         const o = this.owner, pet = o._character, chat = pet?.conversation;
+        if (data.action === 'clear-thread') {
+            chat?.clear(true);
+            this.stopQuestion();
+            this.history({op: 'hybrid', action: 'cancel'}, reply => {
+                this.hybridStatus = reply.status || 'Conversation cleared · history unchanged';
+                this.publish(o._view);
+            });
+            return;
+        }
         if (data.action === 'cancel') {
             if (this.questionOpen)
                 chat?.clear(true);
@@ -253,9 +262,11 @@ class Panel {
             this.publish(o._view);
             return;
         }
-        const continuation = ['confirm', 'exclude'].includes(data.action);
+        const adjusting = data.action === 'adjust';
+        const continuation = adjusting || ['confirm', 'exclude'].includes(data.action);
         if (continuation) {
-            if (!this.questionOpen || !data.ticket || chat.question?.ticket !== data.ticket)
+            const field = adjusting ? 'revision' : 'ticket';
+            if (!this.questionOpen || !data[field] || chat.question?.[field] !== data[field])
                 return;
         } else {
             chat.clear(true);
@@ -585,7 +596,7 @@ class Panel {
 
     command({op, data, session, anchor}) {
         if (op === 'hybrid') {
-            if (['cancel', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
+            if (['cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
                 && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))
                 this.question(data);
             return;

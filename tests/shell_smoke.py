@@ -17,6 +17,11 @@ def stage(root):
         if name != manage.UNIT:
             manage.atomic_write(layout.files[name], data)
     # Only the disposable copy loads the test driver.
+    # The real worker, validation, D-Bus and renderer run unmodified. Replace
+    # the HTTP boundary only inside this disposable package.
+    adapter = layout.files['companion/inference.py']
+    with adapter.open('a') as staged:
+        staged.write((manage.ROOT / 'tests/shell_transport.py').read_text())
     entry = layout.addon / 'extension.js'
     entry.rename(layout.addon / 'production.js')
     entry.write_bytes((manage.ROOT / 'tests/shell_smoke.js').read_bytes())
@@ -73,6 +78,11 @@ def running(command, **kwargs):
 
 def desktop():
     root = Path.home()
+    from companion import configuration as cfg
+    config = cfg.defaults()
+    config['profiles']['ollama'] = cfg.profile('ollama','fixture:1b')
+    assert cfg.path().is_relative_to(root / 'config') and (root / 'run').is_dir()
+    cfg.save(config)
     service = [sys.executable, '-Bs', '-m', 'companion.service']
     shell = ['gnome-shell', '--headless', '--wayland', '--no-x11', '--virtual-monitor', '1280x800']
     with (running(service, cwd=root / '.local/share/where-was-i-starter') as worker,
@@ -96,11 +106,17 @@ def desktop():
 def editor():
     import gi
     gi.require_version('Gtk', '4.0')
-    from gi.repository import Gtk
+    from gi.repository import Gtk, GLib
 
     def activate(app):
         window = Gtk.ApplicationWindow(application=app, title='Synthetic document')
         window.present()
+        def update():
+            flag = Path.home() / 'fixture-title'
+            if flag.exists():
+                window.set_title(flag.read_text())
+            return True
+        GLib.timeout_add(100, update)
 
     app = Gtk.Application(application_id='local.doodle.Fixture')
     app.connect('activate', activate)

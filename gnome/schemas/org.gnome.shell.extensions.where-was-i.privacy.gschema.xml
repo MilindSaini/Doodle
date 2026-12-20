@@ -30,6 +30,11 @@
       <choices><choice value="off"/><choice value="ollama"/><choice value="nvidia"/><choice value="openrouter"/></choices>
       <default>'off'</default>
     </key>
+    <key name="hybrid-summaries" type="b"><default>false</default></key>
     <key name="hybrid-sharing" type="b"><default>false</default></key>
+    <key name="brief-answers" type="b"><default>false</default></key>
+    <key name="count-feedback" type="b"><default>false</default></key>
+    <key name="useful-count" type="u"><default>0</default></key>
+    <key name="unhelpful-count" type="u"><default>0</default></key>
   </schema>
 </schemalist>

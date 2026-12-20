@@ -1,0 +1,1757 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -55,6 +55,8 @@
+ 
+ ## Ask Doodle · Phase 5
+ 
++**Version 14** includes [the Phase 5 fixes, replay and optional local-only Ollama setup](docs/reports/phase-5-live.md). Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **AI Models → Activity questions**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
++
+ **AI summary and Ask Doodle share one local-first search.** Use the [existing update steps](#update-an-existing-installation) to load both the Python and GNOME changes. No new dependency, model download or database migration is required. See the [synthetic replay and measurements](docs/reports/ai-repair.md).
+ 
+ For a live overview, choose **More → AI summary** on Doodle. For a saved day or activity, open **Settings → Session → Ask Doodle**, choose **Search in**, optionally select an activity, then choose **AI summary for this scope**. The scope appears above the answer. The overview uses up to four representative visits. Use **Why?** for the titles and **Details** for coverage, field permissions, configured model, actual retrieval and answer origin. A missing or empty scope never supplies fictional history.
+@@ -71,7 +73,7 @@
+ 
+ ### Optional retrieval and reasoning
+ 
+-Under **Settings → AI Models → Activity questions**, the four controls below apply immediately. The existing **Save Configuration** button still saves a model profile for the selected provider. Choose **Reasoning** separately to use that profile for questions and summaries.
++Under **Settings → AI Models → Activity questions**, the model controls below apply immediately. The existing **Save Configuration** button still saves a model profile for the selected provider. Choose **Reasoning** separately to use that profile for questions and summaries.
+ 
+ | Control | Behavior |
+ |---|---|
+@@ -80,7 +82,7 @@
+ | Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
+ | Also allow reviewed hosted summaries | Off by default. Requires the hosted questions switch too. Enabling both allows review of a real summary for the selected scope. The same four-record, 8 KiB and single-use limits apply. |
+ 
+-For local retrieval with NVIDIA reasoning, first save the NVIDIA profile using the [provider setup](#connect-a-provider). Enable MiniLM and choose NVIDIA direct. Keep hosted sharing off for **Test connection · fictional review**. That test reconstructs a fixed fictional question and observations. Choose **Review** in the bubble to inspect it. It ignores the contents of your question field. Confirming it contacts the selected provider and can cost credits. Model access and catalog availability are checked at send time. Enable reviewed sharing only if your provider's terms permit the data and you want to review real questions. No models are installed by Doodle.
++For local retrieval with NVIDIA reasoning, first save the NVIDIA profile using the [provider setup](#connect-a-provider). Enable MiniLM and choose NVIDIA direct. Keep hosted sharing off for **Test connection · fictional review**. That test reconstructs a fixed fictional question and observations. Choose **Review** in the bubble to inspect it. It ignores the contents of your question field. Confirming it contacts the selected provider and can cost credits. Each approved send checks current access. For real NVIDIA questions a successful model lookup may be reused for up to five minutes with the same key and model. Enable reviewed sharing only if your provider's terms permit the data and you want to review real questions. No models are installed by Doodle.
+ 
+ The separate **History → Preview local Ollama topics** action stays local. The legacy custom endpoint remains limited to a fictional connection test. To disable all question and summary model use, turn off MiniLM and both hosted switches and set **Reasoning** to **Off**. The legacy topic and test profiles have their own default.
+ 
+@@ -89,7 +91,7 @@
+ **Try it while paused.** Open the panel face → **More → Check in → Name a goal**. In **Settings → Session → Activities**, type a short goal in your own language and choose **Name a goal**. No app selection, folder, account, key or model is required. The check-in closes after 13 seconds if ignored. Skip leaves your existing observation choice alone.
+ 
+ - **Current activity** is available in the character's **More** menu and the panel. Use **Switch activity** to return to an unfinished goal. Switching pauses the previous activity. **Where was I?** shows the current or most recently paused goal, permitted place and saved next step when available.
+-- In **Session → Activities**, **Refresh** loads the current choices. Select an activity, type into **Goal name or next step**, then choose **Rename** or **Save next step**. Expand **Choose observations** to review each item before adding, removing or splitting a selection. For a merge, select the destination under **Activity** and the source under **Merge from**. The destination keeps its name and note. **Undo** reverses one edit in this session. Confirmed deletion is final. Deleting an activity removes its links and leaves the underlying history subject to its own deletion controls.
++- In **Session → Activities**, **Refresh** loads the current choices. Select an activity, type into **Goal name or next step**, then choose **Rename** or **Save next step**. Expand **Choose observations** to review each item before adding, removing or splitting a selection. For a merge, select the destination under **Activity** and the source under **Merge from**. The destination keeps its name and note. **Undo** reverses one edit in this session for up to ten minutes. Confirmed deletion is final. Deleting an activity removes its links and leaves the underlying history subject to its own deletion controls.
+ - Under **Settings → Desktop → Check-in and suggestions**, opt into **Ask about goals at login** and **Suggest groups during observation** separately. Both default off. **Mute proactive questions** silences both. Pausing an activity leaves observation running. Use the panel's observation pause control to stop collection.
+ - A suggestion is a question. Inspect **Why this guess? → Edit selection** before deciding. **Keep separate** rejects this evidence pairing in this session. **Decide later** leaves it available for manual review. Only confirmation changes membership. A goal never assigns future windows or sends anything to AI.
+ 
+diff --git a/companion/activities.py b/companion/activities.py
+--- a/companion/activities.py
++++ b/companion/activities.py
+@@ -60,6 +60,7 @@
+     def reset_session(self):
+         self.revision = token()
+         self.undo = None
++        self.undo_until = 0
+         self.asked, self.separate = set(), set()
+         self.asked_labels = set()
+         self.last_prompt = -float('inf')
+@@ -68,6 +69,8 @@
+ 
+     def prune(self):
+         cut = self.wall() - RETENTION
++        if self.undo and self.clock() >= self.undo_until:
++            self.undo = None
+         for key, g in list(self.goals.items()):
+             if g['saved'] <= cut:
+                 self.drop(key)
+@@ -193,6 +196,17 @@
+         require(type(ids) is list and len(ids) <= 42 and
+                 set(ids) <= {i['event_id'] for i in items if i['eligible']})
+         now = self.wall()
++        require(len(ids) == len(set(ids)))
++        if op in ('assign', 'create', 'merge', 'split'):
++            proposed = set(ids)
++            if op in ('merge', 'assign'):
++                proposed.update(e for e, goal in self.links.items()
++                                if goal == key or (op == 'merge' and goal == data.get('other')))
++            # A session separation vetoes a contradictory new assignment.
++            require(not any(len(proposed & pair) > 1 for pair in self.separate))
++        if op == 'separate' and frozenset(ids) in self.separate:
++            # Repeating the same edit must not consume the original undo.
++            return
+         if op == 'later':
+             require(2 <= len(ids) and len(self.asked) < 100)
+             self.asked.add(frozenset(ids))
+@@ -250,4 +264,5 @@
+                 else:
+                     raise ValueError('Unknown action')
+             self.undo = None if op == 'delete' else before
++            self.undo_until = self.clock() + 600
+         self.revision = token()
+diff --git a/companion/answers.py b/companion/answers.py
+--- a/companion/answers.py
++++ b/companion/answers.py
+@@ -2,8 +2,25 @@
+ from dataclasses import dataclass, replace
+ from datetime import datetime, timedelta
+ import re
+-from doodle_hybrid.engine import terms, clean, MAX_ROWS
++from doodle_hybrid.engine import terms, clean, MAX_ROWS, matching_terms
+ from doodle_hybrid.topics import shared
++
++
++def canonical_question(question):
++    """Recognize common time questions locally. Never rewrite a hosted question."""
++    q = ' '.join(question.casefold().strip(' ?!.।').split())
++    if re.search(r'\bkal\b|कल', q):
++        return question
++    for pattern, template in (
++            (r'(?:maine |mene )?(.+?) (?:ko )?(?:pehli|pahli) baar kab dekha(?: tha)?', 'when did i first see {}'),
++            (r'(?:maine |mene )?(.+?) (?:par|pe) kitna (?:samay|time|waqt)(?: bitaya| laga| spend kiya)?', 'how long on {}'),
++            (r'(?:मैंने )?(.+?) (?:को )?पहली बार कब देखा(?: था)?', 'when did i first see {}'),
++            (r'(?:मैंने )?(.+?) पर कितना (?:समय|वक्त|टाइम)(?: बिताया| लगा)?', 'how long on {}')):
++        m = re.fullmatch(pattern, q)
++        if m:
++            subject = m[1]
++            return template.format('it' if subject in {'ye','ise','isse','is','us','इसे','यह','इस','उस'} else subject)
++    return question
+ 
+ 
+ def route(question):
+@@ -12,7 +29,7 @@
+         return 'clarify'
+     if re.match(r'how (long|much time)\b|daily total|total time|time spent|foreground time', q):
+         return 'duration'
+-    if q.startswith('when ') or 'first seen' in q or 'last seen' in q:
++    if q.startswith(('when ', 'what time ', 'at what time ')) or 'first seen' in q or 'last seen' in q:
+         return 'when'
+     if re.search(r'\b(?:before|previous)\b', q):
+         return 'previous'
+@@ -34,14 +51,35 @@
+ FILLER = set('what which was were my i am did doing do me a an the in on at for of and about '
+              'learning studying reading viewing exploring researching working watching earlier '
+              'recent recently today yesterday this morning afternoon evening when see viewed open opened '
+-             'how much long time spend spent on active daily total foreground work show summarize '
++             'how much long time spend spent both on active daily total foreground work show summarize '
+              'activity activities compare to with look looking do using use used read visit visited'.split())
+ 
+ 
+ def keywords(q):
+-    return terms(q) - FILLER - {'first','seen','last','it','that','them','summarise','summary',
++    return terms(q) - FILLER - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
+                                 'overview','related','windows','comparing','two','please','during',
+                                 'connects','these','those','between','connection','might','suggest'}
++
++
++def topic_overlap(topic, row, app=''):
++    """Count named terms, with conservative singular/plural matching for direct queries."""
++    actual = terms(row.content or row.label) | terms(app)
++    if not topic or topic <= actual:
++        return topic
++    available = matching_terms(actual)
++    return {w for w in topic if matching_terms((w,)) <= available}
++
++
++def remember_match(stats, row):
++    # Both newest-first searches and oldest-first interval scans use this.
++    # Keep the earliest reference even if it falls outside the bounded set.
++    matching = stats.setdefault('matching', {})
++    if len(matching) < MAX_ROWS:
++        matching[row.ref] = row.at
++    else:
++        stats['truncated_refs'] = True
++    if 'earliest' not in stats or row.at < stats['earliest'][1]:
++        stats['earliest'] = row.ref, row.at
+ 
+ 
+ def broad(q):
+@@ -61,7 +99,7 @@
+ class Shortlist:
+     """Bounded selection per projection. Visit the entire scope before ranking."""
+     def __init__(self, topic):
+-        self.topic = topic
++        self.topic = matching_terms(topic)
+         self.count = 0
+         self.pool, self.buckets, self.matches = [], {}, []
+ 
+@@ -70,7 +108,7 @@
+         if len(self.pool) < MAX_ROWS:
+             self.pool.append(row)
+         self.buckets.setdefault(row.at//3600, row)
+-        score = len(self.topic & terms(row.content or row.label))
++        score = len(self.topic & matching_terms(terms(row.content or row.label))) if self.topic else 0
+         if score or row.goal_match or row.marked:
+             self.matches.append(((row.goal_match, score, row.marked, row.at),row))
+             if len(self.matches) > MAX_ROWS:
+@@ -98,6 +136,8 @@
+     anchor = re.sub(r' (?:today|yesterday|this morning|this afternoon|this evening)$','',anchor)
+     anchor = re.sub(r'^(?:the|a|an) ', '', anchor).strip()
+     previous = None
++    partial = partial_last = None
++    best = 0
+     first = None
+     last = None
+     seconds = active = blocked = cursor = 0
+@@ -124,10 +164,12 @@
+             # the furthest foreground and unavailable ends affect the union.
+             if raw['activity'] != 'foreground':
+                 blocked_end = raw['end_s']
+-            elif topic and not topic <= terms(r.content or r.label) | terms(raw['app']):
++            elif topic and topic_overlap(topic, r, raw['app']) != topic:
+                 continue
+             else:
+                 blocked_end = 0
++                if topic:
++                    remember_match(stats, r)
+                 oldest = r.at if oldest is None else min(oldest, r.at)
+             if not saved:
+                 seconds += raw['seconds']
+@@ -148,8 +190,9 @@
+                     continue
+                 gap = saved and raw['end_s'] < newer.at
+                 return [r], 'There was a gap before the next observation.' if gap else None
+-            if not anchor or anchor == 'that' or anchor in (
+-                    r.content.casefold(),r.label.casefold(),raw['app'].casefold()):
++            if (anchor in ('it', 'that', 'this') and r.ref == stats.get('anchor')) or (
++                    anchor not in ('it', 'that', 'this') and (not anchor or anchor in (
++                    r.content.casefold(),r.label.casefold(),raw['app'].casefold()))):
+                 previous = (r,raw.get('identity'))
+             continue
+         if action == 'last' and 'tab' in q and r.kind != 'tab' and (
+@@ -158,9 +201,19 @@
+         if action == 'app' and 'browser' in q and not raw.get('browser'):
+             continue
+         if action == 'when':
+-            if topic <= terms(r.content or r.label) | terms(raw['app']):
++            matched = topic_overlap(topic, r, raw['app'])
++            if matched == topic:
++                if topic:
++                    remember_match(stats, r)
+                 first = r
+                 last = last or r
++            elif (not last and len(matched)*2 >= len(topic) and len(matched) >= best
++                  and any(len(w) >= 3 for w in matched)):
++                # Never backdate an exact query to a merely related hit.
++                if len(matched) > best:
++                    best = len(matched)
++                    partial_last = r
++                partial = r
+             continue
+         if action == 'continue':
+             last = last or r
+@@ -176,6 +229,8 @@
+     if action == 'duration':
+         return int(seconds + max(0,active-max(cursor,blocked))), oldest
+     if action == 'when':
++        if last is None and partial:
++            return [partial_last if 'last' in q else partial], 'partial'
+         if 'first' in q or 'last' in q:
+             return ([first if 'first' in q else last] if last else []), None
+         return ([first,last] if first != last else [last] if last else []), None
+@@ -221,6 +276,9 @@
+                                   'mark':'You marked this observation.',
+                                   'object':'Your selected observation.'}.get(action,'Latest matching observation in this scope.'))
+     if action == 'when':
++        if note == 'partial':
++            return reply(f'Only a partial match · {stamp(last)} · {last.label}',
++                         explanation='Some search terms were missing. This does not establish when you first saw the full topic.')
+         if 'first' in terms(question):
+             return reply(f'First seen in available history · {stamp(rows[0])} · {rows[0].label}',
+                          explanation='Earliest matching observation in this scope. The actual start may have been earlier.')
+diff --git a/companion/history.py b/companion/history.py
+--- a/companion/history.py
++++ b/companion/history.py
+@@ -532,8 +532,11 @@
+             return
+ 
+         sources = getattr(self.service, 'sources', None)
+-        items = recent(t.view(), sources.events.values() if sources else [])
+-        live = {i['event_id'] for i in items}
++        view = t.view()
++        items = recent(view, sources.events.values() if sources else [])
++        # Only the picker is limited to the last 15 active minutes. Preserve
++        # existing assignments for the rest of this bounded live timeline.
++        live = {i['event_id'] for i in items} | {i['event_id'] for i in view['recent']}
+         book.links = {k:v for k,v in book.links.items() if len(k) == 32 or k in live}
+ 
+         def stamp(item):
+diff --git a/companion/hybrid.py b/companion/hybrid.py
+--- a/companion/hybrid.py
++++ b/companion/hybrid.py
+@@ -12,7 +12,7 @@
+ from .adapters import BLOCK, BROWSERS, filtered
+ from .events import require, TOKEN
+ from . import answers
+-from doodle_hybrid.topics import Narration, compatible, content, validate
++from doodle_hybrid.topics import FRAME_ROOTS, Narration, compatible, content, shared, validate
+ from .history import day_value, listen
+ from .hybrid_worker import controls
+ from .providers import fixture
+@@ -21,6 +21,12 @@
+ 
+ KEYS = ('hybrid-minilm', 'hybrid-reasoning', 'hybrid-sharing', 'hybrid-summaries')
+ HOSTED = ('nvidia', 'openrouter')
++
++
++def conversation_scope(snapshot):
++    # Focus generations protect individual reviews. They are not permissions.
++    # Bind references to the owner, session, archive, corrections and policy.
++    return snapshot[:2] + snapshot[3:7]
+ 
+ 
+ def live_rows(timeline, book, goal, marked, event):
+@@ -84,13 +90,14 @@
+                            goal_match=bool(query and query <= goals.get(group,set())))
+ 
+ 
+-def scoped(rows, *, action, question, today, saved, provider, references, **options):
++def scoped(rows, *, action, question, today, saved, provider, references, anchor=None, **options):
+     topic, words = answers.keywords(question), terms(question)
+     stream = permitted(rows, action=action, saved=saved, query=topic, **options)
+     if references:
+         stream = ((raw,r) for raw,r in stream if r.ref in references or not r.ref)
+     stats = dict(candidates=0, eligible=0, sources=set(), access={})
+     if action not in ('search', 'compare', 'summary'):
++        stats['anchor'] = anchor
+         records, extra = answers.select(stream, action, question, today, saved, stats)
+         return records, extra, stats, []
+ 
+@@ -102,8 +109,8 @@
+             continue
+         local.add(r)
+         stats['oldest'] = r.at
+-        if topic and topic <= terms(r.content or r.label):
+-            stats['earliest'] = (r.ref, r.at)
++        if topic and answers.topic_overlap(topic, r) == topic:
++            answers.remember_match(stats, r)
+         stats['sources'].add(r.kind)
+         eligible = r.model and (provider == 'ollama' or (provider in HOSTED and r.cloud_allowed))
+         reason = ('yes' if eligible else 'app only' if not r.model else
+@@ -145,6 +152,13 @@
+         details.append('No eligible matches')
+     if result.retrieval != 'direct':
+         details.append('Selected matches only · up to four observations')
++    metrics = c.get('metrics', {})
++    if metrics.get('catalogue') in ('checked','cached'):
++        details.append(f"Catalogue · {metrics['catalogue']} · {metrics['catalogue_ms']} ms")
++        if 'generation_ms' in metrics:
++            details.append(f"Generation · {metrics['generation_ms']} ms")
++    if c.get('subject'):
++        details.append('Follow-up · local references rechecked')
+     if warning:
+         details.append(warning)
+     if c['profile']:
+@@ -159,6 +173,7 @@
+         self.worker = Worker()
+         self.waiting = self.plan = self.context = self.prior = None
+         self.prior_timer = 0
++        self.catalogue = None
+         self.timer = self.poll = self.generation = 0
+         settings = service.archive.settings
+         if settings and settings.props.settings_schema.has_key(KEYS[0]):
+@@ -172,26 +187,55 @@
+             GLib.source_remove(self.prior_timer)
+             self.prior_timer = 0
+ 
+-    def remember(self, hits):
++    def remember(self, hits, decision=None):
+         c = self.context
+         if c['demo']:
+             return
+         self.forget_prior()
+-        if not hits:
++        previous = c.get('subject')
++        continuing = previous and c['action'] in ('duration','when')
++        if not hits and c['action'] != 'duration':
+             return
+-        references = {r.ref:r.at for r in hits}
+-        if c['stats'].get('earliest') and c['action']=='search' and not c.get('excluded'):
++        refs = {r.ref:r.at for r in hits}
++        single = hits[0].ref if len(hits) == 1 else None
++        first_match = None
++        if continuing:
++            # "When did I first see it?" shows one event. Keep the subject
++            # for "How long on it?" instead of shrinking to that one visit.
++            refs = previous['refs']
++            first_match = previous.get('first_match')
++        elif (c['stats'].get('earliest') and c['action'] in ('search','when','duration')
++              and not c.get('excluded')):
++            refs.update(c['stats'].get('matching', {}))
+             ref, timestamp = c['stats']['earliest']
+-            references[ref] = timestamp
+-        lifetime = min(600, min(references.values()) + MAX_AGE - time.time())
++            refs[ref] = timestamp
++            first_match = ref
++        if not refs:
++            return
++        lifetime = min(600, min(refs.values()) + MAX_AGE - time.time())
+         if lifetime <= 0:
+             return
+-        # References only. Re-read and re-authorize each time, never reuse prose.
+-        self.prior = dict(refs=tuple(references), bounds=c['bounds'], action=c['action'],
+-                          scope=c['scope'][:5], deadline=time.monotonic()+lifetime,
+-                          ambiguous=len(hits)>1 and (not compatible(hits) or
+-                              not (answers.keywords(c['question']) or
+-                                   len({r.label for r in hits}) == 1)))
++        topic = answers.keywords(c['question'])
++        common = set.intersection(*(terms(r.content or r.label) for r in hits)) if hits else set()
++        # A broad question may not name a topic. A single validated
++        # interpretation can disambiguate only through a term present in
++        # every cited title. Retain the IDs, never the model's text.
++        common_topic = common & topic
++        if isinstance(decision, Narration) and len(decision.interpretations) == 1:
++            line = decision.interpretations[0]
++            if len(line['evidence']) == len(hits):
++                common_topic |= {w for w in common & terms(line['text']) - FRAME_ROOTS if len(w) >= 4}
++        ambiguous = len(hits)>1 and (not compatible(hits) or
++                     not (common_topic or len({r.label for r in hits}) == 1 or
++                          (hits[0].group and all(r.group == hits[0].group for r in hits)) or
++                          shared(hits, topic, hits)))
++        if len(hits) > 1 and 'both' in terms(c['question']):
++            ambiguous = True
++        self.prior = dict(refs=refs, single=single, first_match=first_match,
++                          bounds=c['bounds'], action=c['action'],
++                          scope=conversation_scope(c['scope']), deadline=time.monotonic()+lifetime,
++                          periods=c.get('periods', ()), partial=c['stats'].get('truncated_refs',False),
++                          ambiguous=False if continuing else ambiguous)
+         def expire():
+             self.prior_timer = 0
+             self.prior = None
+@@ -200,6 +244,7 @@
+ 
+     def cancel(self, notify=True, *, preserve=False):
+         if not preserve:
++            self.catalogue = None
+             self.forget_prior()
+         self.generation += 1
+         self.engine.invalidate()
+@@ -326,27 +371,54 @@
+             if action == 'search' or (action == 'compare' and answers.route(q) == 'summary'):
+                 if action == 'compare':
+                     require(data.get('goal'))
++                q = answers.canonical_question(q)
+                 action = answers.route(q)
+                 if action == 'clarify':
+                     self.forget_prior()
+-                    self.finish(dict(status='Which local date and hours did you mean? Select the day and rephrase in English.'))
++                    self.finish(dict(status='Which local date and hours did you mean? Choose Today or Yesterday in Search in.'))
+                     return
+-            refs = ()
++            refs, subject, anchor = (), None, None
+             words = terms(q)
+-            if interpret or (not demo and words & {'it','them','that'} and not answers.keywords(q)):
+-                prior = self.prior
+-                if (not prior or prior['ambiguous'] or prior['scope'] != scope[:5]
+-                        or prior['deadline'] <= time.monotonic()
+-                        or any(data.get(k) and data[k] != prior['bounds'].get(k)
+-                               for k in ('first','last','goal','event'))):
++            prior = self.prior
++            valid_prior = (prior and prior['scope'] == conversation_scope(scope)
++                           and prior['deadline'] > time.monotonic())
++            explicit_ref = bool(words & {'it','them','that','this','those'}) and not (
++                words & {'morning','afternoon','evening'} and not words & {'it','them','that','those'})
++            short_time = (q and action in ('duration','when') and valid_prior and
++                          prior['action'] in ('search','when','duration') and
++                          not words & {'daily','total','today','yesterday','morning','evening','afternoon'})
++            previous_ref = action == 'previous' and explicit_ref and not (answers.keywords(q) - {'before', 'previous', 'came'})
++            if (action == 'search' and words & {'yesterday','today'} and
++                    not (words - {'what','about','and','how','today','yesterday','it','that'})):
++                self.finish(dict(status='Which topic did you mean? Include the title or activity with the day.'))
++                return
++            if interpret or previous_ref or ((explicit_ref or short_time) and not demo and not answers.keywords(q)):
++                if (not valid_prior or prior['ambiguous'] or
++                        any(data.get(k) and data[k] != prior['bounds'].get(k)
++                            for k in ('first','last','goal','event'))):
+                     self.finish(dict(status='Which observation did you mean? Name a title or activity.'))
+                     return
+-                if interpret:
+-                    require(len(prior['refs']) == 1 and prior['action'] in ('previous','last','object','when','mark'))
+                 data = {**data, **prior['bounds']}
+-                refs = prior['refs']
++                subject = prior
++                if previous_ref:
++                    # Locate the anchor in the full permitted stream before walking back one visit.
++                    anchor = prior['single']
++                    if not anchor:
++                        self.finish(dict(status='Which exact title did you mean? I found several visits.'))
++                        return
++                    data.pop('event', None)
++                elif interpret:
++                    require(prior['single'] and prior['action'] in ('previous','last','object','when','mark'))
++                    refs = (prior['single'],)
++                elif (action == 'when' and 'first' in words and prior.get('first_match')
++                      and not words & {'morning', 'afternoon', 'evening', 'today', 'yesterday'}):
++                    # Related labels may predate the first full topic match.
++                    refs = (prior['first_match'],)
++                else:
++                    refs = tuple(prior['refs'])
++                if action in ('when','duration') and prior['periods'] and not words & {'morning','afternoon','evening'}:
++                    q += ' ' + ' '.join(prior['periods'])
+             if not demo:
+-                self.forget_prior()
+                 if not data.get('first') and self.service.archive.enabled and words & {'today','yesterday'}:
+                     day = date.today()-timedelta(days=int('yesterday' in words))
+                     data = dict(data, first=day.isoformat(),last=day.isoformat())
+@@ -368,7 +440,8 @@
+             if hosted and action == 'summary' and not summaries:
+                 warning = 'Reviewed hosted summaries are off. Local overview only.'
+             bounds = {k:data[k] for k in ('first','last','goal','event') if data.get(k)}
+-            self.context = dict(scope=scope, bounds=bounds, refs=refs, sharing=sharing,
++            self.context = dict(scope=scope, bounds=bounds, refs=refs, sharing=sharing, subject=subject, anchor=anchor,
++                                periods=tuple(sorted(terms(q) & {'morning','afternoon','evening'})),
+                                 stats=dict(candidates=0, eligible=0, sources=set(), access={}),
+                                 label='Fictional connection test' if demo else 'Live session', provider=provider if active else 'off', profile=profile,
+                                 semantic=semantic, started=time.monotonic(), demo=demo, question=q, warning=warning, action=action)
+@@ -437,7 +510,7 @@
+         rules = dict(a.rules, levels=a.rules['levels'].copy())
+         select = partial(scoped, mode=t.mode, policy=t.policy.copy(), rules=rules,
+                          saved=saved, sharing=c['sharing'], action=c['action'],
+-                         provider=c['provider'], references=c['refs'],
++                         provider=c['provider'], references=c['refs'], anchor=c['anchor'],
+                          question=c['question'], today=date.today(), links=a.book.links.copy(),
+                          goals={k:terms(g['name']) for k,g in a.book.goals.items()},
+                          separated={k:tuple(v) for k,v in separated.items()})
+@@ -470,6 +543,9 @@
+     def process(self, records, extra, stats, projected):
+         c = self.context
+         c.update(stats=stats, projected=projected)
++        if c.get('subject') and c['subject']['partial'] and not c.get('anchor'):
++            c['warning'] += ' Partial follow-up coverage. Name the topic for a full scan.'
++            stats['truncated_refs'] = True
+         if records and c['action'] != 'duration':
+             oldest = stats.get('oldest') or min(r.at for r in records)
+             self.arm(min(c['expires'], oldest + MAX_AGE))
+@@ -561,10 +637,6 @@
+         if c.get('next') and not c.get('note') and not any(r.marked for r in result.hits):
+             answer = replace(answer, fact='Your current activity has a saved next step.',
+                              suggestion=c['next'], explanation='From your confirmed activity note.')
+-        if c['action']=='summary' and facts:
+-            count = stats['candidates']
+-            answer = replace(answer, fact=f'{count} permitted foreground visit' +
+-                             ('s' if count != 1 else '') + ' in scope.\n' + answer.fact)
+         if c['demo']:
+             answer = replace(answer, fact='Fictional test only. These are example labels.')
+         if prose:
+@@ -576,12 +648,18 @@
+             answer = replace(answer, fact='\n'.join(facts), interpretation='\n'.join(i['text'] for i in decision.interpretations),
+                              suggestion=(decision.suggestion or {}).get('text',''),
+                              explanation='Supporting titles only. These do not establish intent or completion.\n'+'\n'.join(support))
++        if c['action']=='summary' and facts:
++            count = stats['candidates']
++            answer = replace(answer, fact=f'{count} permitted foreground visit' +
++                             ('s' if count != 1 else '') + ' in scope.\n' + answer.fact)
+         if decision and not decision.evidence:
+             answer = replace(answer, fact='There isn’t enough supporting evidence to answer.', interpretation='', suggestion='')
+         if preview:
+             c['reviewed'] = len(review)
+             c['shortlist'] = len(result.hits)
+-        self.remember(result.hits)
++        self.remember(result.hits, decision)
++        if c.get('subject'):
++            c['label'] += ' · follow-up' if ' · follow-up' not in c['label'] else ''
+         if prose:
+             facts = [f'{i}. {line}' for i,line in enumerate(facts,1)]
+         details = trace(c, result, answer, decision, duration)
+@@ -627,7 +705,13 @@
+         except (ValueError, OSError):
+             self.show(replace(c['local'], warning='Daily limit or counter unavailable. No send.'))
+             return
++        # Confined to this service instance. Consume before dispatch so that
++        # failed or cancelled checks cannot leave a positive entry behind.
++        cached, self.catalogue = self.catalogue, None
+         def answered(value):
++            c['metrics'] = value.get('metrics', {})
++            if plan.provider == 'nvidia' and not c['demo'] and value.get('sent'):
++                self.catalogue = value.get('catalogue')
+             c['sent'] = (len(result.hits) if value['sent'] else 0) if 'sent' in value else 'unknown'
+             aliases = {f'e{i}':r for i,r in enumerate(result.hits,1)}
+             try:
+@@ -638,7 +722,12 @@
+             except (TypeError,ValueError,KeyError):
+                 warning = value.get('warning', value.get('status'))
+                 if warning not in ('Rate limited', 'Key rejected', 'Access denied', 'Credits required',
+-                                   'Model missing from catalogue', 'Endpoint or model unavailable','Provider timed out'):
++                                   'Model missing from catalogue', 'Endpoint or model unavailable','Provider timed out',
++                                   'Explanation lacked support in the cited titles. Showing local evidence.',
++                                   'Response format or safety check failed. Showing local evidence.',
++                                   'Provider unavailable. Showing local evidence.',
++                                   'verification blocked: disable Ollama Cloud on the server (OLLAMA_NO_CLOUD=1)',
++                                   'verification blocked: this Ollama server cannot confirm local-only mode'):
+                     warning = 'No verified model answer. Showing local matches.'
+                 return self.show(replace(c['local'],warning=' '.join([c['local'].warning,warning])))
+             cited = [k for k in aliases if k in decision.evidence]
+@@ -649,6 +738,7 @@
+                                  decision=decision)
+             self.show(replace(result,hits=hits), decision=decision)
+         self.run(dict(action='confirm', deadline=c['deadline'], provider=plan.provider,
++                      catalogue=cached if plan.provider=='nvidia' and not c['demo'] else None,
+                       question=c['question'], profile=c['profile'], config=config, payload=plan.payload.decode(),
+                       cloud=c['demo'] or c['sharing'], retrieval=result.retrieval,
+                       rows=[asdict(r) for r in result.hits]), answered)
+diff --git a/companion/hybrid_worker.py b/companion/hybrid_worker.py
+--- a/companion/hybrid_worker.py
++++ b/companion/hybrid_worker.py
+@@ -1,4 +1,7 @@
+ """Single-use child process. Only the service may construct the private job."""
++from hashlib import blake2s
++import hmac
++import secrets
+ import json
+ from dataclasses import asdict
+ import sys
+@@ -22,9 +25,24 @@
+             ('provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs')}
+ 
+ 
++CATALOGUE_TTL = 300
++
++
++class LocalModeError(RequestError):
++    """Message is fixed in code and safe for the Settings window."""
++
++
+ def verify_local(model, capability):
+     cfg.check_model('ollama', model)
+-    require('/' not in model and Ollama.call('/api/status')['cloud']['disabled'] is True)
++    require('/' not in model)
++    try:
++        cloud = Ollama.call('/api/status')['cloud']['disabled']
++    except (KeyError, TypeError, RequestError, ValueError):
++        raise LocalModeError('verification blocked: this Ollama server cannot confirm local-only mode') from None
++    if cloud is False:
++        raise LocalModeError('verification blocked: disable Ollama Cloud on the server (OLLAMA_NO_CLOUD=1)')
++    if cloud is not True:
++        raise LocalModeError('verification blocked: this Ollama server cannot confirm local-only mode')
+     info = Ollama(model).local_details(model)
+     require(capability in info.get('capabilities', []))
+ 
+@@ -37,6 +55,8 @@
+         return Ollama.call('/api/embed', payload)
+     except TimeoutError:
+         raise ModelError('local model timed out') from None
++    except LocalModeError as exc:
++        raise ModelError(str(exc)) from None
+     except RequestError as exc:
+         raise ModelError('model missing' if str(exc) == 'Model missing from catalogue'
+                          else 'local model unavailable') from None
+@@ -66,18 +86,36 @@
+     return dict(local, review=review)
+ 
+ 
++def nvidia_catalogue(client, model, key, previous):
++    """A RAM-only receipt for one endpoint, model and key. No cached authorization."""
++    # The service never receives the credential. Recompute the binding with the
++    # current keyring value inside the single-use worker on every dispatch.
++    def binding(salt):
++        data = json.dumps([CHAT['nvidia'], model, salt, key]).encode()
++        return blake2s(data, digest_size=20).hexdigest()
++
++    if (previous and 0 < previous['expires'] - time.monotonic() <= CATALOGUE_TTL
++            and hmac.compare_digest(previous['tag'], binding(previous['salt']))):
++        return previous, 'cached'
++    client.get_capabilities(model)
++    salt = secrets.token_hex(16)
++    return dict(salt=salt, tag=binding(salt), expires=time.monotonic()+CATALOGUE_TTL), 'checked'
++
++
+ def confirm(job):
+     provider, profile = job['provider'], job['profile']
+     model = profile['model']
+     client = adapter(provider, **profile)
+     error = ''
+     sent = False
++    metrics = {}
++    receipt = None
+ 
+     def authorized(_):
+         return time.monotonic() < job['deadline'] and cfg.load() == job['config']
+ 
+     def transport(url, payload, key=''):
+-        nonlocal error, sent
++        nonlocal error, sent, receipt
+         require(url == CHAT[provider] and payload.decode() == job['payload'])
+         try:
+             if provider == 'ollama':
+@@ -89,11 +127,21 @@
+                 return client.call('/api/chat', payload)
+             require(provider in ('nvidia', 'openrouter') and credentials.valid(key))
+             client.lookup = lambda: key
+-            client.get_capabilities(model)
++            begin = time.monotonic()
++            if provider == 'nvidia':
++                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))
++            else:
++                client.get_capabilities(model)
++                metrics['catalogue'] = 'checked'
++            metrics['catalogue_ms'] = int((time.monotonic()-begin)*1000)
+             if not authorized(None):
+                 raise InvalidReview()
+             sent = True
+-            return client.call('/chat/completions', payload)
++            begin = time.monotonic()
++            try:
++                return client.call('/chat/completions', payload)
++            finally:
++                metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
+         except TimeoutError:
+             error = 'Provider timed out'
+             raise
+@@ -111,11 +159,13 @@
+     # The service has already consumed the user's ticket. This one-use engine
+     # only releases its independently reconstructed, byte-identical request.
+     result = engine.confirm(plan.nonce, still_allowed=authorized, get_key=credentials.lookup)
++    # Never send a key or an unvalidated explanation through the private pipe.
++    meta = dict(metrics=metrics, catalogue=receipt if sent and result.decision else None)
+     # Transport only validated statements. The service validates them again.
+     if isinstance(result.decision, Narration):
+-        return dict(decision=asdict(result.decision), source=result.source, sent=sent)
++        return dict(decision=asdict(result.decision), source=result.source, sent=sent, **meta)
+     return dict(decision=dict(asdict(result.decision), evidence=list(result.decision.evidence)) if result.decision else None, source=result.source, sent=sent,
+-                warning=error or result.warning)
++                warning=error or result.warning, **meta)
+ 
+ 
+ if __name__ == '__main__':
+diff --git a/companion/service.py b/companion/service.py
+--- a/companion/service.py
++++ b/companion/service.py
+@@ -167,7 +167,9 @@
+         view = self.timeline.dispatch(request, self.extra)
+         op = request['op']
+         if hasattr(self, 'hybrid') and op != 'recall':
+-            self.hybrid.cancel()
++            # Opening Settings itself invalidates focus. Cancel the outstanding
++            # ticket and worker, but retain the last completed local subject.
++            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
+         if hasattr(self, 'archive'):
+             self.archive.change(op)
+         if op in ('off', 'start', 'invalidate'):
+diff --git a/companion/settings.py b/companion/settings.py
+--- a/companion/settings.py
++++ b/companion/settings.py
+@@ -382,6 +382,25 @@
+             switch.connect('notify::active', lambda *_: self.hybrid_status())
+         self.hybrid_status()
+         actions(section, [('Check local readiness', self.check_local)])
++        if p.props.settings_schema.has_key('brief-answers'):
++            short = Adw.SwitchRow(title='Brief answers', subtitle='Keep supporting observations under Why when an interpretation is available.')
++            section.add(short)
++            p.bind('brief-answers', short, 'active', Gio.SettingsBindFlags.DEFAULT)
++            counts = Adw.SwitchRow(title='Allow local answer ratings',
++                subtitle='Rate answers under Details. Saves two totals only. No titles or model training.')
++            section.add(counts)
++            p.bind('count-feedback', counts, 'active', Gio.SettingsBindFlags.DEFAULT)
++            totals = Adw.ActionRow(title='Answer ratings on this device')
++            section.add(totals)
++            def update_totals(*_):
++                totals.set_subtitle(f"Helpful {p.get_uint('useful-count')} · Not helpful {p.get_uint('unhelpful-count')}")
++            for key in ('useful-count', 'unhelpful-count'):
++                p.connect('changed::'+key, update_totals)
++            update_totals()
++            def reset_preferences():
++                for key in ('brief-answers','count-feedback','useful-count','unhelpful-count'):
++                    p.reset(key)
++            actions(section, [('Reset answer style and ratings', reset_preferences)])
+         if self.connected:
+             actions(section, [('Test connection · fictional review', lambda: self.send('hybrid', dict(action='demo')))])
+ 
+@@ -412,7 +431,7 @@
+             text.append('Reasoning off')
+         else:
+             profile = self.config['profiles'].get(provider)
+-            text.append(profile['model'] + ' · verified at send' if profile else 'Save a model for this provider')
++            text.append(profile['model'] + ' · checked at send' if profile else 'Save a model for this provider')
+             if provider != 'ollama' and not self.sharing.get_active():
+                 text.append('Fictional tests only')
+         self.hybrid_info.set_subtitle(' · '.join(text))
+@@ -431,7 +450,8 @@
+         section.add(self.scope_goal)
+         self.question_status = Adw.ActionRow(title='Ready for local search', use_markup=False)
+         section.add(self.question_status)
+-        actions(section, [('AI summary for this scope', lambda: self.ask('summary'))])
++        actions(section, [('AI summary for this scope', lambda: self.ask('summary')),
++                          ('Clear conversation', self.clear_conversation)])
+         for pairs in [[('Search or review', 'search'), ('Compare selected activity', 'compare')],
+                       [('Last place', 'last'), ('How long?', 'duration')],
+                       [('Selected recent item', 'object'), ('Cancel', 'cancel')]]:
+@@ -440,6 +460,11 @@
+                             (self.scope_goal, 'notify::active')]:
+             row.connect(signal, lambda *_: self.cancel_question())
+         self.asking = False
++
++    def clear_conversation(self):
++        self.asking = False
++        self.question.set_text('')
++        self.send('hybrid', dict(action='clear-thread'))
+ 
+     def cancel_question(self):
+         if self.asking:
+diff --git a/docs/README.md b/docs/README.md
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -12,5 +12,6 @@
+ | 4.2–4.5 · Activity awareness | [Usage](../README.md#activity-awareness--version-11) | [Layer 4](reports/layer-4.md) |
+ | 5 · Activity questions | [Usage](../README.md#ask-doodle--phase-5) | [Phase 5](reports/phase-5.md) |
+ | 5.1 · Evidence-based answers | [Usage](../README.md#ask-doodle--phase-5) | [Phase 5.1](reports/phase-5.1.md) |
++| 5.2–5.5 · Version 14 | [Manual tests](manual-tests.md) | [Fixes and local readiness](reports/phase-5-live.md) |
+ 
+ The [original architecture](archive/original-architecture.md) and earlier reports describe previous releases. Use lowercase hyphenated filenames for Markdown documents and snake_case for Python modules. Reserve uppercase README.md for directory entry points.
+diff --git a/docs/architecture.md b/docs/architecture.md
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -93,7 +93,7 @@
+ 
+ The GTK helper sends scope and question through the private panel pipe. The Shell owner uses the existing Companion2 History method with the hybrid operation. The service derives permission and model settings from its own state. Live labels use the v11 timeline, stable event references and activity memberships. Saved ranges go through a bounded query on the same SQLite writer. The history projection represents verified document and file chooser labels as selected labels. Background folder events and MPRIS state are excluded. Scope restriction precedes ranking. No vectors, queries or answers are persisted.
+ 
+-The GLib controller in `companion/hybrid.py` owns one immutable review at a time. It cancels stale jobs, checks the unique owner, timeline, profile and activity revisions and enforces both monotonic and evidence deadlines. It signals Shell to discard an invalid review. A private, single-use child in `companion/hybrid_worker.py` runs the supplied ranker, or reconstructs the authorized request for one confirmed send. The original provider adapters handle cost policy, catalogs, transport and keyring selection. The chat bytes must match the review before transmission. Worker output contains validated record references and status. The parent derives facts, shared terms and explanatory text locally. The service never accepts cloud authorization, endpoint, model or evidence text as caller policy.
++The GLib controller in `companion/hybrid.py` owns one immutable review at a time. It cancels stale jobs, checks the unique owner, timeline, profile and activity revisions and enforces both monotonic and evidence deadlines. It signals Shell to discard an invalid review. A private, single-use child in `companion/hybrid_worker.py` runs the supplied ranker, or reconstructs the authorized request for one confirmed send. The original provider adapters handle cost policy, catalogs, transport and keyring selection. The chat bytes must match the review before transmission. Worker output contains checked interpretations, references, status and optional timing information. The parent revalidates interpretations and computes times and local facts independently. The service never accepts cloud authorization, endpoint, model or evidence text as caller policy.
+ 
+ ### Phase 5.1 · local answers and checked relationships
+ 
+@@ -101,7 +101,13 @@
+ 
+ `doodle_hybrid/topics.py` maintains a content view for phrase scoring. The original label supplies the visible evidence and exact request. The engine gives up to 12 distinct eligible labels to the verified local embedder when enabled. It merges term and semantic ranks, keeping individual visits for time questions. The parent constructs an ephemeral typed answer. The GJS bubble has separate answer, evidence, details and review views.
+ 
+-Only the explicitly reviewed question and up to four chronological labels with request aliases go into the model's user message. The worker and parent both validate the bounded relation, evidence, topic source and proposed next step. Neither a valid alias nor a model preference proves intent. Both require independent content support for a shared topic, respecting separation and activity boundaries. See the [current report](reports/phase-5.1.md).
++Only the explicitly reviewed question and up to four chronological labels with request aliases go into the model's user message. The worker and parent both validate the bounded relation, evidence, topic source and proposed next step. Neither a valid alias nor a model preference proves intent. Both require independent content support for a shared topic, respecting separation and activity boundaries. See the [5.1 report](reports/phase-5.1.md).
++
++### Phase 5.2–5.5 · version 14
++
++The [repair guide](reports/phase-5-live.md) covers updated controls and limits. Generation changes invalidate jobs and approvals. A separate ten-minute follow-up record uses event IDs, timestamps and scope information. Each use projects the records again against the current policy. A reset, anonymous gap, owner change, activity edit, deletion or revoked policy invalidates the subject. The first exact match can anchor chronology while a different pointer identifies the single visible record for Interpret. The full authorized reference set stays available for duration. Ambiguity prompts a clarification.
++
++A transient NVIDIA catalogue receipt contains a random salt, a digest bound to the endpoint, model and current key, and a monotonic expiry. Only the child sees the raw key. The receipt is consumed before dispatch. A valid answer can return it with the original expiry. A failed dispatch discards it. A cache hit never releases a request. Every generation needs a fresh exact review, independent key lookup, budget check and deadline validation. Neither titles nor model answers are in the receipt. Local-only verification still runs for each Ollama batch.
+ 
+ ## 3. The event contract
+ 
+diff --git a/docs/manual-tests.md b/docs/manual-tests.md
+--- a/docs/manual-tests.md
++++ b/docs/manual-tests.md
+@@ -2,7 +2,14 @@
+ 
+ **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
+ 
+-## Activity questions · version 13
++## Activity questions · version 14
++
++- [ ] Run the [offline replay](reports/phase-5-live.md) before installation. Confirm all six checks. Verify local MiniLM separately only on a trusted loopback server.
++- [ ] With two harmless approved titles on one topic, ask about the topic and then reopen Settings. Ask “When did I first see it?” and type “How long?”. Compare with the permitted visits. Confirm **Clear conversation** removes the referent and preserves history.
++- [ ] Revoke title access, lock, suspend or wait ten minutes in separate runs. Confirm the old topic cannot be used. Changing focus during a model review must invalidate the send.
++- [ ] Split an activity and undo within ten minutes. Check the goal-filtered time. Turn on brief answers and ratings, rate once under Details, then reset both preferences. Verify app access is unchanged.
++- [ ] Only if already authorized for two reviewed requests, use harmless evidence twice within five minutes. Inspect **Details** for checked then cached NVIDIA catalogue lookups. Check both requests require separate confirmation. A fictional connection test bypasses this cache.
++
+ 
+ - [ ] With reasoning and MiniLM off, use a harmless search title, matching page title and unrelated later title. Ask “What was I learning earlier?” and “Which tab did I see last?” Check the distinction between topic and last visit. Verify source type, local time and no automatic tab switch.
+ - [ ] Navigate Why?, Back, Details, Edit and Close with the keyboard and reduced animation. Under Details check Local history for direct lookups, Keyword search for local search and actual reasoning separately.
+diff --git a/docs/project-context.md b/docs/project-context.md
+--- a/docs/project-context.md
++++ b/docs/project-context.md
+@@ -1,6 +1,8 @@
+ # Where Was I? — Full project prompt for Codex
+ 
+-**Phase 5.1 · version 13** adds [local answers, evidence and decision checks](reports/phase-5.1.md). Exact questions use local observations. Topical questions can use optional retrieval and reviewed reasoning. New answers are ephemeral. Follow-ups, personalization and background inference remain deferred.
++**Phase 5.2–5.5 · version 14** includes [the Phase 5 repair and verification guide](reports/phase-5-live.md). Follow-up references expire in RAM. Activity corrections use the existing retention and permission controls. Style and aggregate ratings are optional. The desktop and real providers still require live verification.
++
++**Phase 5.1 · version 13** adds [local answers, evidence and decision checks](reports/phase-5.1.md). Exact questions use local observations. Topical questions can use optional retrieval and reviewed reasoning. New answers are ephemeral. This earlier version deferred follow-ups and personalization.
+ 
+ **Phase 5 · version 12** adds [Ask Doodle](reports/phase-5.md). Retrieval defaults to offline keywords. Local MiniLM and chat reasoning are independent opt-ins. Reviewed hosted questions have their own disabled-by-default consent. The existing automatic rules, summary policies and seven-day retention remain in force.
+ 
+diff --git a/docs/reports/phase-5-live.md b/docs/reports/phase-5-live.md
+new file mode 100644
+--- /dev/null
++++ b/docs/reports/phase-5-live.md
+@@ -0,0 +1,78 @@
++# Phase 5 repairs and verification · version 14
++
++The patch targets the supplied version 13 checkout. It keeps the GNOME extension ID, existing service, seven-day SQLite schema and model profiles. No new dependencies, models, background inference or data migrations are required.
++
++## Apply one distribution
++
++If you already have a Git checkout, save the patch in Downloads and run the following in the matching checkout. Check your local changes first. If the check fails, stop and compare the file versions. Do not force the patch.
++
++```bash
++cd ~/Programs/Doodle
++git status --short
++git apply --check ~/Downloads/Doodle-Phase-5.patch && git apply ~/Downloads/Doodle-Phase-5.patch
++```
++
++Alternatively extract the full ZIP into an empty directory and open its Doodle folder. It contains the patched source and assets without repository history. Do not apply the patch to the ZIP copy.
++
++## Check before updating
++
++```bash
++bash test.sh
++/usr/bin/python3 -B -m tools.replay_phase5
++bash test.sh --bus
++bash doctor.sh
++```
++
++The replay uses a temporary database, simulated provider responses and fictional labels. It verifies the reported NVIDIA sentences, local follow-ups and a total of 32 seconds from visits of 12 and 20 seconds. Two approved simulated generations should need one catalogue request. This checks the service logic and the card data. It does not time a real NVIDIA request. The optional private bus test needs permission to create a temporary socket. The doctor can report expected differences between old and new files before update.
++
++Save work, select **Pause · keep saved history**, then run `bash update.sh` from the patched directory as the regular desktop user. Sign out, sign back in and run `bash doctor.sh` there again. See the [update and recovery steps](../../README.md#update-an-existing-installation). This restarts a running backend and discards the live session. The update does not reconfigure Ollama.
++
++## Optional MiniLM setup
++
++Doodle requires a trusted Ollama instance on 127.0.0.1 port 11434. If your existing server is shared or you rely on Ollama cloud models, leave it alone and use keyword retrieval. NVIDIA direct is independent of Ollama cloud. Do not publish this loopback service through a tunnel.
++
++Run this from the patched project directory on the machine that runs Ollama. Only synthetic labels go to the local embedding endpoint. Doodle verifies cloud status, model listing, local GGUF details and the embedding capability before trying the vectors. The check does not read your database or API key. The probe exits with status 1 if it falls back to keywords.
++
++```bash
++/usr/bin/python3 -B -m tools.check_minilm
++```
++
++If the message includes `OLLAMA_NO_CLOUD`, the server still permits cloud features. On a personal Linux machine using the system service, finish any active requests and run `sudo systemctl edit ollama.service`. Add this above the editor's discard marker while keeping any unrelated settings.
++
++```ini
++[Service]
++Environment="OLLAMA_NO_CLOUD=1"
++```
++
++Save the override. This disables Ollama cloud models and web search for **all clients on that server**. Restarting interrupts active Ollama requests.
++
++```bash
++sudo systemctl daemon-reload
++sudo systemctl restart ollama.service
++curl -fsS --noproxy '*' http://127.0.0.1:11434/api/status
++/usr/bin/python3 -B -m tools.check_minilm
++```
++
++Look for `cloud.disabled` set to the JSON boolean `true` and then **Local MiniLM ready**. If you start Ollama manually, stop that instance and start it with `OLLAMA_NO_CLOUD=1 ollama serve` instead of editing the system service. Do not run two servers on port 11434. To reverse the change, remove only the added environment line and reload and restart the service, or relaunch your manual server with its previous environment. If you see a missing model error, check `ollama list` and the exact `all-minilm:22m` tag. A missing or malformed status response leaves embeddings blocked.
++
++Open **Settings → AI Models → Activity questions**, turn on MiniLM and choose **Check local readiness**. Use **Details** after a topical question to verify actual retrieval. Direct time questions use Local history by design. Read [Ollama’s cloud settings](https://docs.ollama.com/faq) and [Linux instructions](https://docs.ollama.com/linux) before changing a shared configuration.
++
++## What changed
++
++| Area | Behavior |
++|---|---|
++| 5.2 · Reviewed answers | The worker and service accept supported inflections and tentative phrasing. Each cited title must support a content term. Each substantive claim term must have support in the cited titles. Unsupported claims, unsafe commands, invalid IDs and malformed answers fall back to local evidence. Two interpretations can cite separate activities. |
++| 5.3 · Follow-ups | Doodle keeps the latest subject in RAM for up to ten minutes of inactivity, bounded by evidence expiry. Opening Settings cancels a pending send and keeps permitted references. First-seen questions prefer full matches. A weaker result is marked partial. A single displayed first visit does not replace the whole subject for the next duration question. |
++| 5.4 · Corrections and style | Live links survive the 15-minute picker limit within the existing live buffer. A session separation blocks conflicting assignment. A repeated separation preserves undo. One reversible edit is available for ten minutes. Brief answers and two device-only rating counters are optional. |
++| 5.5 · Diagnostics and performance | **Details** separates retrieval and actual reasoning, fallback, catalogue and generation timings. A successful non-demo NVIDIA request can reuse its model lookup for up to five minutes. The key is fetched again for every send. A key or model change causes a fresh check. Failures do not retry automatically. |
++
++**Clear conversation** in Settings → Session drops the prior references and pending review without deleting saved activity. Closing or editing an answer cancels its review. Use the typed question “How long?” for the current topic. The dedicated **How long?** button totals the selected scope. For a different day, include the topic and select the matching date. Doodle asks for clarification on ambiguous dates such as “kal”. Common Hindi and Hinglish time patterns are handled locally, for example “Maine solar energy pehli baar kab dekha?” and “solar par kitna time bitaya?”.
++
++**Brief answers** keeps supporting observations under **Why?**. **Allow local answer ratings** enables Helpful and Not helpful under **Details** on completed, non-demo answers without a pending review. **Reset answer style and ratings** clears these preferences. The counters do not train a model or alter permissions. Existing confirmed membership persistence requires History and saved notes consent. Keep separate remains session-only.
++
++## Verification boundaries
++
++- The offline suite includes synthetic provider and GNOME events. The new regressions cover review cancellation, rate limiting, rejected claims, cached and fresh catalogue checks, long sessions, a 23 → 16 → 23 minute split and undo, and a relevant visit followed by 1,120 unrelated visits. The deterministic replay also detects an intentionally incorrect duration injected into a test copy.
++- The full live buffer still holds 100 visits. Saved intervals are streamed, with bounded ranking, up to 12 embedding labels and up to four reviewed labels. Follow-ups keep at most 100 exact references plus the earliest match and visible hits. Truncation is flagged. Name the topic for a fresh full-scope factual scan. A partial title match cannot establish an exact first visit. No time is inferred from gaps.
++- A title cannot prove that a person read, learned or completed something. Validation checks the form and lexical support of short interpretations. It can reject legitimate paraphrases or miss errors. Arbitrary languages and natural dialogue remain limited. No transcript, embedding store or cross-restart conversation was added.
++- This release was checked in a separate workspace. Live focus behavior, GTK and GNOME rendering, the real Ollama server, the private D-Bus integration and real provider speed still need verification on a compatible desktop. Use the [manual checklist](../manual-tests.md). No user data or real credentials are required for the offline replay.
+diff --git a/doodle_hybrid/engine.py b/doodle_hybrid/engine.py
+--- a/doodle_hybrid/engine.py
++++ b/doodle_hybrid/engine.py
+@@ -9,7 +9,7 @@
+ import time
+ import unicodedata
+ from collections import Counter
+-from .topics import Decision, Narration, clusters, validate
++from .topics import Decision, Narration, UnsupportedClaim, clusters, noun_forms, validate
+ from dataclasses import dataclass
+ 
+ MAX_AGE = 7 * 86400
+@@ -34,6 +34,7 @@
+ {"interpretations":[{"text":"...","evidence":["e1"]}],"suggestion":null}
+ Give at most two tentative sentences, each up to 200 characters. Use words from cited titles.
+ Prefer "The titles suggest an interest in ..." or "You might have been exploring ...".
++For different subjects, describe them separately. Only cite titles supporting that sentence.
+ Optionally replace null with {"text":"You could revisit ...","evidence":["e1"]}.
+ Cite supporting IDs for each statement. No IDs in prose. No invented facts, page contents,
+ intent, completion, times, quantities, apps, tools, commands, URLs, code or markup.
+@@ -133,12 +134,17 @@
+                        for c in s.casefold()).split())
+ 
+ 
++def matching_terms(words):
++    """App-independent English inflections, preserving other scripts unchanged."""
++    return {min(noun_forms(w), key=len) for w in words}
++
++
+ def lexical(query, rows):
+     """Small sparse TF-IDF vectors with binary term frequencies."""
+-    docs = [terms(r.content or r.label) for r in rows]
++    docs = [matching_terms(terms(r.content or r.label)) for r in rows]
+     freq = Counter(t for doc in docs for t in doc)
+     weights = {t: (1 + math.log((len(rows)+1)/(n+1)))**2 for t, n in freq.items()}
+-    q = terms(query)
++    q = matching_terms(terms(query))
+     def weight(items):
+         return sum(weights.get(t, 1) for t in sorted(items))
+     qn = weight(q)
+@@ -241,7 +247,9 @@
+                 if isinstance(exc, TimeoutError):
+                     reason = "local model timed out"
+                 if reason not in ("local model unavailable", "model missing", "local model timed out",
+-                                  "local verification blocked", "No eligible labels"):
++                                  "local verification blocked", "No eligible labels",
++                                  "verification blocked: disable Ollama Cloud on the server (OLLAMA_NO_CLOUD=1)",
++                                  "verification blocked: this Ollama server cannot confirm local-only mode"):
+                     reason = "invalid local model response"
+                 warning = "Keyword search used · " + reason
+         if similarity:
+@@ -364,9 +372,11 @@
+         check()
+         key = "" if plan.provider == "ollama" else get_key(plan.provider)
+         check()
++        received = False
+         try:
+             reply = self.send(plan.endpoint, plan.payload, key)
+             check()
++            received = True
+             message = reply["message"] if plan.provider == "ollama" else reply["choices"][0]["message"]
+             if (message.get("tool_calls") is not None or message.get("function_call") is not None
+                     or reply.get("tool_calls") is not None or reply.get("function_call") is not None):
+@@ -382,10 +392,15 @@
+             hits = tuple(aliases[k] for k in decision.evidence)
+             return Result(hits, plan.fallback.retrieval, source=plan.provider,
+                           warning=plan.fallback.warning, decision=decision)
++        except UnsupportedClaim:
++            check()
++            return Result(plan.fallback.hits, plan.fallback.retrieval,
++                          warning="Explanation lacked support in the cited titles. Showing local evidence.")
+         except (OSError, http.client.HTTPException, KeyError, TypeError, IndexError,
+                 AttributeError, ValueError, ModelError, RecursionError) as exc:
+             if isinstance(exc, InvalidReview):
+                 raise
+             check()
+             return Result(plan.fallback.hits, plan.fallback.retrieval,
+-                          warning="No usable model answer. Showing local matches only.")
++                          warning=("Response format or safety check failed. Showing local evidence." if received
++                                   else "Provider unavailable. Showing local evidence."))
+diff --git a/doodle_hybrid/topics.py b/doodle_hybrid/topics.py
+--- a/doodle_hybrid/topics.py
++++ b/doodle_hybrid/topics.py
+@@ -152,20 +152,71 @@
+     suggest suggests suggesting indicate indicates point points possible possibly
+     likely perhaps appear appears related relate connected connection shared common
+     topic theme interest interested exploring looking comparing researching
++    across among regarding relating linked
++    concern concerns concerning involve involves involving material subject area
++    looks like there is between based information learning more
+     focused focus titles title observations observation labels
+     label page pages window windows tab tabs document documents activity activities
+     revisit review return compare again consider""".split())
+-TENTATIVE = re.compile(r'\b(?:may|might|could|suggests?|seems?|appears?|possible|possibly|likely|perhaps)\b', re.I)
++TENTATIVE = re.compile(r'\b(?:may|might|could|suggests?|seems?|appears?|indicates?|looks? like|possible|possibly|likely|perhaps)\b', re.I)
+ UNSAFE = re.compile(r'\b(?:e\d+|read|watch\w*|submit\w*|finish\w*|complet\w*|purchas\w*|'
+                     r'buy|bought|paid|sold|ran|run|execut\w*|edit\w*|wrote|sent|download\w*|'
+                     r'understood|learned|visited|opened|ignore|click|open|delete|install|send|'
+                     r'password|command|script|https?|www|yesterday|today|tomorrow|minutes?|hours?)\b', re.I)
+ 
+ 
++def noun_forms(word):
++    """Singular and plural variants for retrieval and exact chronology."""
++
++    yield word
++    if not word.isascii() or len(word) < 4 or word in ('news','series','species'):
++        return
++    if word.endswith("ies") and len(word) > 4:
++        yield word[:-3] + "y"
++    elif word.endswith(("ches", "shes", "sses", "xes", "zzes")):
++        yield word[:-2]
++    elif word.endswith("s") and not word.endswith(("ss", "us", "is")):
++        yield word[:-1]
++
++
++def forms(word):
++    """Further inflections only for testing support for tentative model prose."""
++    yield from noun_forms(word)
++    if not word.isascii():
++        return
++    for suffix in ("ing", "ed", "ion"):
++        if word.endswith(suffix) and len(word) >= len(suffix) + 4:
++            base = word[:-len(suffix)]
++            yield base
++            if suffix == "ion":
++                continue
++            yield base + "e"
++            if base[-1] == base[-2]:
++                yield base[:-1]
++
++
+ def roots(text):
+-    words = set(re.findall(r'[^\W\d_]+', text.casefold()))
+-    return words | {w[:-len(s)] for w in words for s in ('ing','ion','ed','es','s')
+-                    if w.endswith(s) and len(w) >= len(s)+4}
++    # Do not cache private label tokens across turns or after a deletion.
++    return {v for w in re.findall(r'[^\W\d_]+', text.casefold()) for v in forms(w)}
++
++
++# Apply the same normalization to grammatical framing and to the evidence.
++# Framing cannot by itself ground a claim or satisfy a citation.
++FRAME_ROOTS = frozenset(v for w in FRAME for v in forms(w))
++
++
++class UnsupportedClaim(ValueError):
++    """An explanation is well formed but lacks reviewed title support."""
++
++
++def grounding(text, rows):
++    claims = [set(forms(w)) for w in re.findall(r'[^\W\d_]+', text.casefold())]
++    claims = [c for c in claims if c.isdisjoint(FRAME_ROOTS)]
++    labels = [roots(r.content or r.label) for r in rows]
++    if not claims or not all(any(c & label for label in labels) for c in claims):
++        raise UnsupportedClaim
++    if not all(any(c & label for c in claims) for label in labels):
++        raise UnsupportedClaim
+ 
+ 
+ def narration(data, aliases):
+@@ -194,10 +245,5 @@
+         rows = [aliases[k] for k in refs]
+         if not compatible(rows) or any(not r.model or r.kind == 'app' for r in rows):
+             raise ValueError
+-        labels = [roots(r.content or r.label) for r in rows]
+-        words = set(re.findall(r'[^\W\d_]+', text.casefold())) - FRAME
+-        support = set.union(*labels)
+-        if (not words or any(not roots(w) & support for w in words)
+-                or any(not roots(' '.join(words)).intersection(label) for label in labels)):
+-            raise ValueError
++        grounding(text, rows)
+     return Narration(lines, step)
+diff --git a/gnome/character/conversation.js b/gnome/character/conversation.js
+--- a/gnome/character/conversation.js
++++ b/gnome/character/conversation.js
+@@ -201,6 +201,7 @@
+ 
+     showQuestion(value) {
+         this.question = value;
++        this.rated = false;
+         this.questionView = 'answer';
+         this.page = 'question';
+         this.revision++;
+@@ -221,8 +222,9 @@
+             card.intro = null;
+             if (this.questionView === 'answer') {
+                 card.intro = q.scope;
++                const brief = this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
+                 card.body = [a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
+-                    '\n' + a.interpretation, 'Local evidence\n' + a.fact,
++                    '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : 'Local evidence\n' + a.fact,
+                     a.suggestion && 'Possible next step\n' + a.suggestion,
+                     a.fallback].filter(Boolean).join('\n');
+                 card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
+@@ -240,6 +242,13 @@
+                     [a.explanation, ...q.facts].filter(Boolean).join('\n') || a.fact :
+                     q.details.join('\n');
+                 card.footer = [['answer-question', 'Back'], ['cancel', 'Close']];
++                if (this.questionView === 'details' && !q.demo && !q.ticket &&
++                    this.owner._phase?.settings?.get_boolean?.('count-feedback')) {
++                    if (this.rated)
++                        card.meta = 'Rating saved on this device';
++                    else
++                        card.footer.splice(1, 0, ['rate-up', 'Helpful'], ['rate-down', 'Not helpful']);
++                }
+                 if (this.questionView === 'why')
+                     card.footer.splice(1, 0, ['details-question', 'Details']);
+             }
+@@ -316,6 +325,16 @@
+             return owner._phase.askDoodle();
+         if (this.question) {
+             const ticket = this.question.ticket;
++            if (key === 'rate-up' || key === 'rate-down') {
++                const settings = owner._phase?.settings;
++                if (!this.rated && !ticket && this.question.answer && !this.question.demo &&
++                    this.questionView === 'details' && settings?.get_boolean?.('count-feedback')) {
++                    const counter = key === 'rate-up' ? 'useful-count' : 'unhelpful-count';
++                    this.rated = settings.set_uint(counter, Math.min(0xffffffff, settings.get_uint(counter) + 1));
++                    this.refresh();
++                }
++                return;
++            }
+             if (this.question.answer && (['why-question', 'details-question', 'answer-question'].includes(key) ||
+                 (key === 'review-question' && ticket))) {
+                 this.questionView = key.split('-')[0];
+diff --git a/gnome/metadata.json b/gnome/metadata.json
+--- a/gnome/metadata.json
++++ b/gnome/metadata.json
+@@ -5,5 +5,5 @@
+     "shell-version": ["46", "50"],
+     "session-modes": ["user"],
+     "settings-schema": "org.gnome.shell.extensions.where-was-i",
+-    "version": 13
++    "version": 14
+ }
+diff --git a/gnome/panel.js b/gnome/panel.js
+--- a/gnome/panel.js
++++ b/gnome/panel.js
+@@ -243,6 +243,15 @@
+ 
+     question(data) {
+         const o = this.owner, pet = o._character, chat = pet?.conversation;
++        if (data.action === 'clear-thread') {
++            chat?.clear(true);
++            this.stopQuestion();
++            this.history({op: 'hybrid', action: 'cancel'}, reply => {
++                this.hybridStatus = reply.status || 'Conversation cleared · history unchanged';
++                this.publish(o._view);
++            });
++            return;
++        }
+         if (data.action === 'cancel') {
+             if (this.questionOpen)
+                 chat?.clear(true);
+@@ -585,7 +594,7 @@
+ 
+     command({op, data, session, anchor}) {
+         if (op === 'hybrid') {
+-            if (['cancel', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
++            if (['cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
+                 && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))
+                 this.question(data);
+             return;
+diff --git a/gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml b/gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml
+--- a/gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml
++++ b/gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml
+@@ -32,5 +32,9 @@
+     </key>
+     <key name="hybrid-summaries" type="b"><default>false</default></key>
+     <key name="hybrid-sharing" type="b"><default>false</default></key>
++    <key name="brief-answers" type="b"><default>false</default></key>
++    <key name="count-feedback" type="b"><default>false</default></key>
++    <key name="useful-count" type="u"><default>0</default></key>
++    <key name="unhelpful-count" type="u"><default>0</default></key>
+   </schema>
+ </schemalist>
+diff --git a/tests/character.mjs b/tests/character.mjs
+--- a/tests/character.mjs
++++ b/tests/character.mjs
+@@ -545,6 +545,23 @@
+ assert.equal(daily.bubble.card.preview, natural.preview);
+ daily.bubble.buttons.get('cancel').emit('clicked');
+ assert(!daily.bubble.visible);
++const ratings = new Map();
++owner._phase.settings = {
++    get_boolean: k => k === 'brief-answers' || k === 'count-feedback',
++    get_uint: k => ratings.get(k) ?? 0,
++    set_uint: (k, v) => { ratings.set(k, v); return true; },
++};
++conversation.showQuestion({...natural, ticket: null, ai: true,
++    answer: {...natural.answer, interpretation:'The titles suggest an interest in solar energy topics.'}});
++assert(daily.bubble.card.body.includes('solar energy topics.'));
++assert(!daily.bubble.card.body.includes('Permitted title'));
++daily.bubble.buttons.get('details-question').emit('clicked');
++daily.bubble.buttons.get('rate-up').emit('clicked');
++conversation.action('rate-up');
++assert.equal(ratings.get('useful-count'), 1);
++assert.equal(ratings.size, 1);
++conversation.clear(true);
++console.log('PASS  Brief evidence, natural provider prose and opt-in rating once per answer');
+ daily.destroy();
+ assert.equal(chrome.size + timers.size, 0);
+ console.log('PASS  Check-in, quiet timeout, skip, supporting clues and late result cancellation');
+diff --git a/tests/test_answers.py b/tests/test_answers.py
+--- a/tests/test_answers.py
++++ b/tests/test_answers.py
+@@ -71,8 +71,13 @@
+     def approve(self, plan, data, **extra):
+         self.keys.side_effect = None
+         self.keys.return_value = 'x'*32
+-        self.http.side_effect = [{'data':[{'id':plan['model']}]},
+-            {'choices':[{'message':dict(content=json.dumps(data), **extra)}]}]
++        # Catalogue checks are optional on a verified five-minute cache hit.
++        def respond(connection, path, *args, **kw):
++            if path.endswith('/models'):
++                return {'data':[{'id':plan['model']}]}
++            self.assertTrue(path.endswith('/chat/completions'))
++            return {'choices':[{'message':dict(content=json.dumps(data),**extra)}]}
++        self.http.side_effect = respond
+         return self.ask('confirm',ticket=plan['ticket'])
+ 
+     def test_modes_and_reproduction(self):
+diff --git a/tests/test_live_regressions.py b/tests/test_live_regressions.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_live_regressions.py
+@@ -0,0 +1,248 @@
++"""Replay the reported NVIDIA wording with invented desktop visits and mock transports."""
++from datetime import datetime
++import json
++import time
++import unittest
++from tests.test_hybrid_service import HybridHarness
++from doodle_hybrid.topics import validate
++from doodle_hybrid.engine import Evidence, DEFAULT_NV
++from companion import configuration as cfg
++
++FIRST = 'Solar energy basics'
++SECOND = 'Solar panel installation cost'
++TEXT = 'The titles suggest an interest in solar energy topics.'
++STEP = 'You could revisit solar energy basics and installation costs.'
++
++
++def narrative(text=TEXT, step=STEP):
++    refs = ['e1', 'e2']
++    return dict(interpretations=[dict(text=text, evidence=refs)],
++                suggestion=dict(text=step, evidence=refs) if step else None)
++
++
++class Solar(HybridHarness, unittest.TestCase):
++    def setUp(self):
++        super().setUp()
++        self.config['profiles']['nvidia'] = cfg.profile('nvidia', DEFAULT_NV)
++        cfg.save(self.config)
++        self.t0 = int(time.time()) - 600
++        self.clock = self.t0
++        self.s.timeline.wall = lambda: datetime.fromtimestamp(self.clock).astimezone().isoformat()
++        self.s.timeline.clock = lambda: self.clock
++        self.first = datetime.fromtimestamp(self.t0).strftime('%b %d %H:%M')
++
++    def add(self, title, seconds):
++        self.visit(title=title)
++        self.clock += seconds
++        self.pulse('boundary')
++
++    def solar(self):
++        self.add(FIRST,12)
++        self.add(SECOND,20)
++        self.add('Cinema listings',5)
++
++    def hosted(self):
++        self.options['hybrid-sharing']=True
++        self.provider='nvidia'
++        self.keys.side_effect=None
++        self.keys.return_value='nvapi-'+'x'*30
++
++    def transport(self, conn, path, *args, **kwargs):
++        if path.endswith('/models'):
++            return {'data':[{'id': DEFAULT_NV}]}
++        assert path.endswith('/chat/completions')
++        return {'choices':[{'message':{'content':json.dumps(narrative())}}]}
++
++    def test_provider_prose_in_bubble_payload(self):
++        self.solar()
++        self.hosted()
++        plan=self.ask(question='What was I learning about solar energy?')
++        self.http.side_effect=self.transport
++        reply=self.ask('confirm',ticket=plan['ticket'])
++        self.assertEqual(reply['answer']['interpretation'],TEXT)
++        self.assertEqual(reply['answer']['suggestion'],STEP)
++        self.assertTrue(reply['ai'])
++
++    def test_local_followup_after_settings_focus_and_review_dismissal(self):
++        self.solar()
++        self.hosted()
++        self.assertIn('ticket', self.ask(question='What was I learning about solar energy?'))
++        self.ask('dismiss')
++        self.step('invalidate')   # focusing Doodle Settings advances GNOME generation
++        reply=self.ask(question='When did I first see it?')
++        self.assertIn(self.first,reply.get('answer',{}).get('fact',''))
++        self.keys.assert_not_called()
++        self.http.assert_not_called()
++
++    def test_first_partial_subject_never_claims_exact_match(self):
++        self.add(SECOND,20)
++        r=self.ask(question='When did I first see solar energy?')
++        self.assertIn(SECOND, str(r['facts']))
++        self.assertIn('partial',r['answer']['fact'].lower())
++
++    def test_first_exact(self):
++        self.solar()
++        self.assertIn(self.first,self.ask(question='When did I first see solar energy?')['answer']['fact'])
++
++    def test_duration_subject_survives_chain(self):
++        self.solar()
++        self.ask(question='What was I learning about solar energy?')
++        self.ask(question='When did I first see it?')
++        self.assertIn('32 s',self.ask(question='How long did I spend on it?')['answer']['fact'])
++
++    def test_scope_reset(self):
++        self.solar()
++        self.ask(question='solar')
++        self.step('invalidate')
++        self.step('gap')
++        self.assertIn('Which',self.ask(question='When did I first see it?')['status'])
++        self.ask(question='solar')
++        self.s.dispatch(dict(version=2, op='off'))
++        self.assertIsNone(self.h.prior)
++
++    def test_catalogue_cache_never_reuses_key_or_approval(self):
++        self.solar()
++        self.hosted()
++        self.http.side_effect=self.transport
++        def count(path):
++            return sum(c.args[1].endswith(path) for c in self.http.call_args_list)
++        def submit():
++            plan=self.ask(question='solar energy')
++            answer=self.ask('confirm',ticket=plan['ticket'])
++            self.assertTrue(answer['ai'])
++            self.assertNotIn('nvapi-', str([answer, self.jobs]))
++            self.assertEqual(self.http.call_args.args[2],plan['preview'].encode())
++            return answer
++        self.assertIn('checked',str(submit()['details']))
++        self.assertIn('cached',str(submit()['details']))
++        self.assertEqual((count('/models'),count('/completions')),(1,2))
++        self.assertEqual(self.keys.call_count,2)
++        self.keys.return_value='nvapi-'+'y'*32
++        self.assertIn('checked',str(submit()['details']))
++        self.h.catalogue['expires'] = time.monotonic()-1
++        self.assertIn('checked',str(submit()['details']))
++        self.assertEqual((count('/models'),count('/completions')),(3,4))
++
++    def test_revoked_or_changed_profile_invalidates_cache(self):
++        self.solar()
++        self.hosted()
++        self.http.side_effect=self.transport
++        self.ask('confirm',ticket=self.ask(question='solar')['ticket'])
++        self.assertTrue(self.h.catalogue)
++        self.config['profiles']['nvidia']=cfg.profile('nvidia','another/id')
++        cfg.save(self.config)
++        answer=self.ask('confirm',ticket=self.ask(question='solar')['ticket'])
++        self.assertIn('missing from catalogue',str(answer))
++        self.assertIsNone(self.h.catalogue)
++        self.assertEqual(len(self.http.call_args_list),3)
++
++    def test_ollama_cloud_status_required(self):
++        self.options['hybrid-minilm']=True
++        self.solar()
++        for response, reason in (({'cloud':{'disabled':False,'source':'none'}},'OLLAMA_NO_CLOUD'),
++                                 ({},'cannot confirm'),({'cloud':{'disabled':1}},'cannot confirm')):
++            self.http.reset_mock()
++            self.http.side_effect=[response]
++            result=self.ask(question='solar energy')
++            self.assertIn(reason, result['answer']['fallback'])
++            self.assertEqual(result['answer']['retrieval'],'Keyword search')
++            self.assertEqual(self.http.call_count,1)
++            self.assertEqual(self.http.call_args.args[1],'/api/status')
++
++    def test_devanagari_and_hinglish(self):
++        self.solar()
++        for q in ('Maine solar energy pehli baar kab dekha?', 'मैंने solar energy पहली बार कब देखा?'):
++            self.assertIn(self.first,self.ask(question=q)['answer']['fact'])
++        self.assertIn('32 s',self.ask(question='solar par kitna time bitaya?')['answer']['fact'])
++        self.assertFalse(self.jobs)
++
++    def test_exact_beats_earlier_partial(self):
++        self.add('Wind energy',10)
++        self.add(FIRST,7)
++        r=self.ask(question='When did I first see solar energy?')
++        self.assertIn(FIRST,r['answer']['fact'])
++        self.assertNotIn('Wind',str(r))
++
++    def test_cancel_previous_review_on_focus_change(self):
++        self.solar()
++        self.hosted()
++        plan=self.ask(question='solar')
++        self.assertIsNotNone(self.h.prior)
++        self.step('invalidate')
++        self.assertIsNone(self.h.plan)
++        self.ask('confirm',ticket=plan['ticket'])
++        self.http.assert_not_called()
++
++    def test_provider_failure_preserves_local_subject(self):
++        self.solar()
++        self.hosted()
++        plan=self.ask(question='solar')
++        self.http.side_effect=[{'data':[{'id':DEFAULT_NV}]},{'choices':[{'message':{
++            'content':json.dumps(narrative('You might have installed the solar panels.'))}}]}]
++        reply=self.ask('confirm',ticket=plan['ticket'])
++        self.assertFalse(reply['ai'])
++        self.assertNotIn('installed',str(reply))
++        self.assertIn(self.first,self.ask(question='When did I first see it?')['answer']['fact'])
++
++    def test_group_support_and_invalid_prose(self):
++        aliases={f'e{i}':Evidence(str(i),0,label) for i,label in enumerate((FIRST,SECOND),1)}
++        for tail in ('topics', 'topic', 'themes', 'subjects'):
++            text='The titles suggest an interest in solar energy '+tail+'.'
++            self.assertEqual(validate(narrative(text),aliases).interpretations[0]['text'],text)
++        for claim in ('You may have completed the solar installation.',
++                      'The titles suggest a solar energy investment.',
++                      'The titles suggest an interest in topics.',
++                      'The titles suggest a cost of 5000.',
++                      'You could run solar.', 'You might open a solar page.'):
++            with self.assertRaises(ValueError):
++                validate(narrative(claim),aliases)
++
++    def test_exact_reported_question_with_only_two_labels(self):
++        self.add(FIRST,12)
++        self.add(SECOND,20)
++        self.hosted()
++        self.http.side_effect=self.transport
++        review=self.ask(question='What connects these activities?')
++        self.assertEqual(len(review['review']),2)
++        reply=self.ask('confirm',ticket=review['ticket'])
++        self.assertEqual(reply['answer']['interpretation'],TEXT)
++        self.assertEqual(reply['answer']['suggestion'],STEP)
++        self.assertIn(self.first,self.ask(question='When did I first see it?')['answer']['fact'])
++
++    def test_earlier_partial_may_not_backdate_a_first_seen_followup(self):
++        self.add('Solar thermal',80)
++        self.add(FIRST,12)
++        self.add(SECOND,20)
++        self.ask(question='What was I learning about solar energy?')
++        first=self.ask(question='When did I first see it?')
++        self.assertIn(FIRST,first['answer']['fact'])
++
++    def test_cached_catalogue_does_not_retry_after_rate_limit(self):
++        from companion.inference import RequestError
++        self.solar()
++        self.hosted()
++        self.http.side_effect=self.transport
++        self.ask('confirm',ticket=self.ask(question='solar')['ticket'])
++        self.http.reset_mock()
++        self.http.side_effect=RequestError('Rate limited')
++        reply=self.ask('confirm',ticket=self.ask(question='solar')['ticket'])
++        self.assertIn('Rate limited',reply['answer']['fallback'])
++        self.assertTrue(reply['facts'])
++        self.assertIsNone(self.h.catalogue)
++        self.assertEqual(self.http.call_count,1)
++
++    def test_summary_keeps_distinct_subjects_and_local_visit_count(self):
++        self.add(FIRST,12)
++        self.add('Ceramics workshop',20)
++        self.hosted()
++        self.options['hybrid-summaries'] = True
++        plan=self.ask('summary')
++        lines=[dict(text='The titles suggest an interest in solar energy.',evidence=['e1']),
++               dict(text='You might have been exploring ceramics.',evidence=['e2'])]
++        payload=dict(interpretations=lines,suggestion=None)
++        self.http.side_effect=[{'data':[{'id':DEFAULT_NV}]},
++            {'choices':[{'message':{'content':json.dumps(payload)}}]}]
++        reply=self.ask('confirm',ticket=plan['ticket'])
++        self.assertIn('2 permitted foreground visits',reply['answer']['fact'])
++        self.assertEqual(reply['answer']['interpretation'],'\n'.join(i['text'] for i in lines))
++        self.assertIn('Which',self.ask(question='How long on that?')['status'])
+diff --git a/tests/test_phase5_quality.py b/tests/test_phase5_quality.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_phase5_quality.py
+@@ -0,0 +1,161 @@
++"""Fictional Phase 5 acceptance tests. No live desktop or model requests."""
++from contextlib import redirect_stdout
++from datetime import datetime
++from io import StringIO
++import json
++import time
++import unittest
++
++from companion.activities import Activities
++from doodle_hybrid.engine import EMBED_MODEL
++from tests import test_answers, test_activities
++from tests.test_hybrid_service import HybridHarness
++from tools import check_minilm
++
++
++class PhaseFive(HybridHarness, unittest.TestCase):
++    saved = test_answers.Answers.saved
++
++    def setUp(self):
++        super().setUp()
++        self.clock = int(time.time()) - 3600
++        self.s.timeline.wall = lambda: datetime.fromtimestamp(self.clock).astimezone().isoformat()
++        self.s.timeline.clock = lambda: self.clock
++
++    def add(self, title, minutes):
++        self.visit(title=title)
++        self.clock += minutes * 60
++        self.pulse('boundary')
++        return self.s.timeline.current['event_id']
++
++    def activity(self, **kwargs):
++        t = self.s.timeline
++        return self.request('activities', session=t.session, generation=t.generation, **kwargs)
++
++    def test_19_exact_chronology_keeps_full_topic_in_both_directions(self):
++        self.add('Garden poster draft', 7)
++        self.add('Garden poster layout', 9)
++        self.add('Ticket prices', 4)
++        for start in ('When did I first see garden poster?', 'How long on garden poster?'):
++            self.ask(question=start)
++            first = self.ask(question='When did I first see it?')
++            self.assertIn('draft', first['answer']['fact'])
++            self.assertIn('16 min 0 s', self.ask(question='How long?')['answer']['fact'])
++        self.assertFalse(self.jobs)
++        self.assertNotIn('Garden', str(self.h.prior))
++
++    def test_20_ambiguity_and_explicit_selection(self):
++        self.add('Garden poster', 20)
++        self.add('Concert poster', 6)
++        self.assertEqual(len(self.ask(question='Show both posters')['facts']), 2)
++        self.assertIn('Which', self.ask(question='How long on that?')['status'])
++        for name, total in [('garden',20), ('concert',6)]:
++            self.assertIn(f'{total} min 0 s', self.ask(question=f'How long on {name}?')['answer']['fact'])
++
++    def test_21_change_of_day_never_substitutes_generic_results(self):
++        self.saved([(0,12,'Kitchen cabinet','foreground')])
++        self.add('Seed catalog', 2)
++        self.ask(question='Seed catalog')
++        self.assertIn('Which topic',self.ask(question='What about yesterday?')['status'])
++        self.assertIn('date',self.ask(question='Aur kal?')['status'])
++        self.http.assert_not_called()
++
++    def test_22_before_that_uses_visible_anchor_and_full_cancel_clears(self):
++        self.add('Budget notes', 2)
++        self.add('Timetable', 1)
++        self.add('Meal planning', 1)
++        self.add('Painting', 1)
++        self.ask(question='When did I first see timetable?')
++        self.assertIn('Budget notes',self.ask(question='What was I doing before that?')['answer']['fact'])
++        self.ask('cancel')
++        self.assertIn('Which', self.ask(question='When did I first see it?')['status'])
++
++    def test_24_split_and_undo_recompute_all_live_goal_intervals(self):
++        a = self.add('Garden poster draft', 7)
++        b = self.add('Garden poster layout', 9)
++        state = self.activity()
++        state = self.activity(action='create', revision=state['revision'], name='Poster', items=[a,b])
++        key = state['goals'][0]['id']
++        c = self.add('Venue spreadsheet', 7)
++        state = self.activity()
++        state = self.activity(action='assign', revision=state['revision'], id=key, items=[c])
++        def duration():
++            return self.ask('duration',goal=key)['answer']['fact']
++        self.assertIn('23 min 0 s',duration())
++        state = self.activity(action='split', revision=state['revision'], id=key, items=[c],name='Venue')
++        self.assertIn('16 min 0 s',duration())
++        self.activity(action='undo', revision=state['revision'])
++        self.assertIn('23 min 0 s',duration())
++        self.http.assert_not_called()
++
++    def test_25_corrections_survive_high_similarity(self):
++        a = self.add('Woven textile patterns', 2)
++        b = self.add('Woven textile prices', 2)
++        initial = self.activity()
++        self.activity(action='separate', revision=initial['revision'], items=[a,b])
++        self.options['hybrid-minilm'] = True
++        self.http.side_effect = [{'cloud':{'disabled':True}}, {'models':[{'name':EMBED_MODEL}]},
++             {'details':{'format':'gguf'},'capabilities':['embedding']},
++             {'embeddings':[[1,0],[1,0],[1,0]]}]
++        reply = self.ask(question='Woven textile')
++        self.assertEqual(reply['answer']['retrieval'],'Local MiniLM')
++        self.assertFalse(reply['answer']['interpretation'])
++        self.assertIn('Which',self.ask(question='How long did I spend on that?')['status'])
++
++    def test_26_stale_undo_expiry_and_own_separation(self):
++        clock = [1]
++        book = Activities(clock=lambda:clock[0])
++        rows = test_activities.items('Astronomy research','Astronomy club')
++        ids = [r['event_id'] for r in rows]
++        stale = book.revision
++        test_activities.change(book,'separate',rows,items=ids)
++        with self.assertRaises(ValueError):
++            book.change(dict(action='undo',revision=stale),rows,'fixture')
++        with self.assertRaises(ValueError):
++            test_activities.change(book,'create',rows,items=ids,name='Combined')
++        clock[0] += 600
++        with self.assertRaises(ValueError):
++            test_activities.change(book,'undo')
++        self.assertFalse(book.links)
++        self.assertEqual(len(book.separate),1)
++
++    def test_29_early_match_with_1120_later_visits(self):
++        dates = self.saved([(0,30,'Orchid care','foreground')] +
++                           [(20*i,12,f'Other label {i}','foreground') for i in range(1,1121)])
++        answer = self.ask(question='Orchid',**dates)
++        self.assertIn('Orchid care',str(answer['facts']))
++        self.assertIn('Sampled',answer['answer']['fallback'])
++        self.assertIn('10:00',self.ask(question='When did I first see it?')['answer']['fact'])
++
++    def test_31_production_local_probe_checks_privacy_before_embedding(self):
++        for disabled in [False, True]:
++            with self.subTest(disabled=disabled), redirect_stdout(StringIO()) as output:
++                self.http.reset_mock()
++                self.http.side_effect = [{'cloud':{'disabled':disabled}}, {'models':[{'name':EMBED_MODEL}]},
++                    {'details':{'format':'gguf'},'capabilities':['embedding']},
++                    {'embeddings':[[1,0],[1,0],[0,1]]}]
++                self.assertEqual(check_minilm.main(),0 if disabled else 1)
++                self.assertEqual(self.http.call_count,4 if disabled else 1)
++                if disabled:
++                    self.assertEqual(self.http.call_args.args[1],'/api/embed')
++                    self.assertEqual(json.loads(self.http.call_args.args[2])['keep_alive'],0)
++                else:
++                    self.assertIn('OLLAMA_NO_CLOUD',output.getvalue())
++                self.keys.assert_not_called()
++
++    def test_repeat_separation_does_not_consume_undo(self):
++        book = Activities()
++        rows = test_activities.items('Bus routes', 'Bus design')
++        ids = [row['event_id'] for row in rows]
++        for _ in range(2):
++            test_activities.change(book, 'separate', rows, items=ids)
++        test_activities.change(book, 'undo')
++        self.assertFalse(book.separate)
++
++    def test_32_stable_replay_and_deliberate_wrong_answer(self):
++        from tools.replay_phase5 import check, replay
++        first = replay()
++        check(first)
++        self.assertEqual(first,replay())
++        with self.assertRaisesRegex(AssertionError, r'solar\.duration'):
++            check({**first,'solar.duration':'0 min 12 s of recorded foreground time.'})
+diff --git a/tools/check_minilm.py b/tools/check_minilm.py
+new file mode 100644
+--- /dev/null
++++ b/tools/check_minilm.py
+@@ -0,0 +1,23 @@
++"""Optional loopback smoke test. No desktop, saved settings, keys or activity."""
++import time
++
++from companion.hybrid_worker import embed
++from doodle_hybrid import Engine, Evidence
++from doodle_hybrid.engine import EMBED_MODEL
++
++
++def main():
++    print(f'Checking {EMBED_MODEL} on 127.0.0.1:11434 with synthetic labels only.')
++    now = int(time.time())
++    rows = [Evidence('one', now, 'Bicycle maintenance guide', True),
++            Evidence('two', now-10, 'Making bread at home', True)]
++    result = Engine(transport=embed).retrieve('Bicycle repairs', rows, semantic=True)
++    if result.retrieval != 'local-minilm':
++        print(result.warning or 'Local MiniLM check failed.')
++        return 1
++    print('Local MiniLM ready. Ollama reported cloud disabled and returned usable vectors.')
++    return 0
++
++
++if __name__ == '__main__':
++    raise SystemExit(main())
+diff --git a/tools/replay_phase5.py b/tools/replay_phase5.py
+new file mode 100644
+--- /dev/null
++++ b/tools/replay_phase5.py
+@@ -0,0 +1,51 @@
++"""Exercise real Doodle service logic using a temporary database and simulated providers."""
++from tests.test_live_regressions import Solar, FIRST, SECOND, TEXT, STEP
++
++
++def replay():
++    scenario = Solar()
++    try:
++        scenario.setUp()
++        scenario.add(FIRST,12)
++        scenario.add(SECOND,20)
++        scenario.hosted()
++        scenario.http.side_effect = scenario.transport
++        review = scenario.ask(question='What connects these activities?')
++        scenario.http.assert_not_called()
++        result = scenario.ask('confirm',ticket=review['ticket'])
++        scenario.ask('dismiss')
++        scenario.step('invalidate')
++        first = scenario.ask(question='When did I first see it?')
++        total = scenario.ask(question='How long?')
++        scenario.add('Cinema listings',5)
++        scenario.ask('confirm',ticket=scenario.ask(question='solar')['ticket'])
++        paths = [c.args[1] for c in scenario.http.call_args_list]
++        return {
++            'solar.explanation': result['answer']['interpretation'],
++            'solar.suggestion': result['answer']['suggestion'],
++            'solar.first': FIRST in first['answer']['fact'] and scenario.first in first['answer']['fact'],
++            'solar.duration': total['answer']['fact'],
++            'nvidia.simulated_catalogue_calls': sum(path.endswith('/models') for path in paths),
++            'nvidia.simulated_generation_calls': sum(path.endswith('/chat/completions') for path in paths),
++        }
++    finally:
++        scenario.doCleanups()
++
++
++def check(report):
++    expected = {
++        'solar.explanation': TEXT, 'solar.suggestion': STEP, 'solar.first': True,
++        'solar.duration': '0 min 32 s of recorded foreground time.',
++        'nvidia.simulated_catalogue_calls': 1, 'nvidia.simulated_generation_calls': 2,
++    }
++    for name, want in expected.items():
++        if report.get(name) != want:
++            raise AssertionError(f'{name} · expected {want!r}, got {report.get(name)!r}')
++
++
++if __name__ == '__main__':
++    print('Fictional activity and simulated NVIDIA replies. No desktop or network access.')
++    results = replay()
++    check(results)
++    for case, value in results.items():
++        print(f'PASS  {case} · {value}')

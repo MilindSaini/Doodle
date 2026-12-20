@@ -36,6 +36,10 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.present()
     settle()
     assert not window.minilm.get_active() and not window.sharing.get_active()
+    assert not window.summary_sharing.get_active()
+    window.summary_sharing.set_active(True)
+    assert privacy.get_boolean('hybrid-summaries') and not privacy.get_boolean('hybrid-sharing')
+    window.summary_sharing.set_active(False)
     assert window.reasoning.get_selected() == 0
     window.reasoning.set_selected(2)
     assert privacy.get_string('hybrid-reasoning') == 'nvidia'
@@ -126,7 +130,8 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         assert not ui.sharing.get_active() and plan['provider'] == 'nvidia'
         assert 'Cinema' not in plan['preview'] and case.http.call_count == 0
         result = case.approve(plan,dict(relation='unclear',evidence=[],topic_source=None,next_step='none'))
-        assert 'NVIDIA' in result['answer']['reasoning'] and case.http.call_count == 2
+        assert result['answer']['reasoning'] == 'Local' and not result['ai']
+        assert 'NVIDIA' in str(result['details']) and case.http.call_count == 2
         print('PASS  Installed schema paths, GTK switches, service search, simulated MiniLM, missing Ollama and fictional NVIDIA review')
     finally:
         case.doCleanups()
@@ -159,6 +164,9 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         sent.assert_called_with('hybrid', {'action':'search', 'question':'Synthetic'})
         window.question.set_text('Revised')
         sent.assert_called_with('hybrid', {'action':'cancel'})
+        window.ask('summary')
+        sent.assert_called_with('hybrid', {'action':'summary','question':'Summarize my activities'})
+        window.cancel_question()
         window.set_visible_page(window.observation_page)
         settle()
         sent.assert_called_with('app-page', {'visible': True})
