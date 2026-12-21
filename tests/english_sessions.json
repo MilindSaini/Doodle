@@ -1,0 +1,19 @@
+[
+ ["development","ceramics","Ceramics kiln settings","Ceramics glaze chart","Clay firing schedule"],
+ ["development","cycling","Cycling route planner","Cycling tyre pressure","Bicycle repair stand"],
+ ["development","woodworking","Woodworking plans","Woodworking joint guide","Oak board dimensions"],
+ ["development","choir","Choir rehearsal dates","Choir score","Vocal warmups"],
+ ["development","quilting","Quilting fabric samples","Quilting measurements","Patchwork patterns"],
+ ["development","fishing","Fishing permits","Fishing supplies","River tackle guide"],
+ ["validation","sailing","Sailing school","Sailing knots","Harbor tide chart"],
+ ["validation","pottery restoration","Pottery restoration estimates","Pottery restoration photos","Repairing a broken vase"],
+ ["validation","animation","Animation keyframes","Animation timeline","Drawing movement arcs"],
+ ["validation","bookbinding","Bookbinding supplies","Bookbinding tools","Sewing folded signatures"],
+ ["validation","recycling","Recycling schedule","Recycling centers","Sorting plastic waste"],
+ ["held-out","beekeeping","Beekeeping calendar","Beekeeping tools","Hive inspection notes"],
+ ["held-out","birdwatching","Birdwatching weekend","Birdwatching field trip","Identifying birdsong"],
+ ["held-out","archery","Archery tournament","Archery equipment","Arrow length chart"],
+ ["held-out","volunteering","Volunteering schedule","Volunteering handbook","Community service hours"],
+ ["held-out","embroidery","Embroidery hoop","Embroidery designs","Cross stitch thread colors"],
+ ["held-out","origami","Origami workshop","Origami paper","Folding a crane"]
+]

@@ -2,9 +2,9 @@ import unittest
 from companion.events import begin, envelope, normalize, token
 
 
-def sample(name='firefox', title='Guide', **kw):
+def sample(name='reviewer', title='Guide', **kw):
     return dict(dict(app_id=name + '.desktop', app=name, title=title,
-                     window_ref=token(), category='Other', monitor=1, workspace=2), **kw)
+                     window_ref=token(), category='TextEditor', monitor=1, workspace=2), **kw)
 
 
 class Events(unittest.TestCase):
@@ -12,13 +12,13 @@ class Events(unittest.TestCase):
         for mode, level in [('apps', 'labels'), ('titles', 'apps'), ('titles', 'titles'),
                             ('titles', None)]:
             with self.assertRaises(ValueError):
-                normalize(sample(pid=1), {'firefox.desktop': level}, mode, 'now')
+                normalize(sample(pid=1), {'reviewer.desktop': level}, mode, 'now')
         for args in [dict(title='Private browsing'), dict(title='https://hidden'),
                      dict(title='x'*121), dict(monitor=True), dict(window_ref='1'),
                      dict(extra=True), dict(category='TerminalEmulator')]:
             with self.assertRaises(ValueError):
-                normalize(sample(**args), {'firefox.desktop': 'labels'}, 'titles', 'now')
-        event, lookup = normalize(sample(pid=111), {'firefox.desktop': 'labels'}, 'titles', 'now')
+                normalize(sample(**args), {'reviewer.desktop': 'labels'}, 'titles', 'now')
+        event, lookup = normalize(sample(pid=111), {'reviewer.desktop': 'labels'}, 'titles', 'now')
         self.assertNotIn('pid', event)
         self.assertEqual(lookup['pid'], 111)
         self.assertEqual(event['source'], 'window title')
@@ -57,7 +57,7 @@ class Events(unittest.TestCase):
             with self.assertRaises(ValueError):
                 normalize(changed, policy, mode, 'now')
         for changed in [dict(request, all_apps=True), dict(request, mode='apps'),
-                        dict(request, permissions={'firefox.desktop': 'ignore'}),
+                        dict(request, permissions={'reviewer.desktop': 'ignore'}),
                         dict(request, matches=[dict(grant, title='Private browsing')])]:
             with self.assertRaises(ValueError):
                 begin(changed)

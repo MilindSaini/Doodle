@@ -47,6 +47,8 @@ class Service:
     preference_timer = 0
 
     def __init__(self, bus):
+        from .adapters import registered
+        self.registry = registered
         self.bus = bus
         self.core = Recall()
         self.owner = None
@@ -164,7 +166,34 @@ class Service:
         return self.summaries.handle(op, data, self.timeline, self.notify)
 
     def dispatch(self, request):
-        view = self.timeline.dispatch(request, self.extra)
+        registry = getattr(self, 'registry', None)
+        if registry and isinstance(request, dict):
+            if request.get('op') == 'start':
+                for match in request.get('matches') or ():
+                    require(isinstance(match,dict) and registry(match.get('app_id')) == 'titles')
+            elif request.get('op') == 'focus':
+                app = request.get('app_id')
+                anonymous = (self.timeline.mode == 'apps' and isinstance(app,str)
+                             and app.startswith('window-') and request.get('app') == 'Unregistered window')
+                if not anonymous:
+                    cap = registry(app, request.get('app'))
+                    if cap == 'ignore' or (cap != 'titles' and (request.get('title') or 'pid' in request)):
+                        request = {k: v for k,v in request.items() if k in ('version','session','generation','seq')}
+                        request['op'] = 'gap'
+        try:
+            view = self.timeline.dispatch(request, self.extra)
+        except (KeyError, TypeError, ValueError):
+            if isinstance(request,dict) and request.get('op') == 'focus':
+                self.timeline.close()
+                self.timeline.gap = True
+                self.pending = None
+                self.access.cancel()
+                self.summaries.clear()
+                if hasattr(self, 'hybrid'):
+                    self.hybrid.cancel()
+                if hasattr(self, 'archive'):
+                    self.archive.change('gap')
+            raise
         op = request['op']
         if hasattr(self, 'hybrid') and op != 'recall':
             # Opening Settings itself invalidates focus. Cancel the outstanding
@@ -172,7 +201,7 @@ class Service:
             self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
-        if op in ('off', 'start', 'invalidate'):
+        if op in ('off', 'start', 'invalidate', 'gap'):
             self.access.cancel()
             self.pending = None
             self.core.reset()
@@ -193,6 +222,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
+        view['build'] = '5.8.0'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

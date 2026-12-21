@@ -8,7 +8,7 @@ class Story(Session):
         self.visit(sample('code', 'JWTAuthFilter.java — DemoStore — Visual Studio Code'))
         self.mark()
         self.do('notes', goal='Fix JWT authentication', note='Check the token expiry test')
-        self.visit(sample('google-chrome', 'JWT authentication reference'))
+        self.visit(sample('reference', 'JWT authentication reference'))
         firefox = sample(title='JWT authentication test cases')
         self.visit(firefox)
         test = self.t.current['event_id']

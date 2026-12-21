@@ -2,6 +2,21 @@
 
 **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
 
+## Phase 5.8 release checks · version 16
+
+- [ ] Follow the [rollout guide](reports/phase-5-8.md). Doctor should show source comparison matches. Confirm Settings, Shell and the active service show 5.8.0. Keep AI off while checking privacy.
+- [ ] In a disposable account, use harmless, unique, ordinary-looking local titles. Compare two browser windows with the same synthetic title, one ordinary and one private. Include a localized title and a web launcher. Only app presence or gaps are expected. Repeat with All apps, old grants, Ignore, two monitors and a rapid switch to a native app. Verify the manual match is unavailable for browsers. Verify a permitted native title works.
+- [ ] With only synthetic data, check Recent, marks, History search, local context and restart. A single browser canary outside the browser blocks release. Use the automated storage and request tests before authorizing a separate model check. Do not expose personal history or send browser canaries.
+- [ ] Check [Fixture A and B results](reports/phase-5-7-results.md) with approved native titles. Record actual active seconds independently. Confirm the last switch, first literal and first related visits, duration after editing, Undo and selection of two visits with another window open.
+- [ ] With a harmless eligible review, use Tab and Return, then inspect Settings → Session → Review exact request. Verify exclusions, expiration within 90 seconds and cancellation. A separate positive action must be needed to send. Test GTK with the character hidden as well. Do not authorize a real provider for the privacy test.
+
+### English model checks after privacy verification
+
+- [ ] Run Section 12 and the [synthetic evaluation commands](../README.md#ask-doodle--phase-5). Keep hosted sharing off. Verify a legacy MiniLM choice survives upgrade. Select BGE and check local readiness. Confirm actual retrieval in Details. Check keyword fallback in a separate disposable profile without model files.
+- [ ] Follow the [six English steps in Section 12.4](../Doodle-Phase-5.8-English-Codex-Context.md#124-after-codex-finishes) using only permitted native windows. Record automatic results before corrections. Compare measured time against the real focus intervals. Verify possible additions, excluded time, first literal occurrence and Undo through a follow-up.
+- [ ] Compare the same live scope in the panel, Settings and bubble. Use the keyboard with brief answers, Unicode filenames, long labels and the character hidden. Switch backend during search and repeat with lock, pause, permission removal and history deletion. No stale result or approval should survive.
+- [ ] Check that ordinary searches never initiate chat. Only with separate authorization review an explanation using fictional permitted evidence. Confirm individual exclusions, deadline, endpoint and exact bytes. Compare the local totals before and after approval. Return to Keywords or MiniLM.
+
 ## Activity questions · version 14
 
 - [ ] Run the [offline replay](reports/phase-5-live.md) before installation. Confirm all six checks. Verify local MiniLM separately only on a trusted loopback server.
@@ -11,7 +26,7 @@
 - [ ] Only if already authorized for two reviewed requests, use harmless evidence twice within five minutes. Inspect **Details** for checked then cached NVIDIA catalogue lookups. Check both requests require separate confirmation. A fictional connection test bypasses this cache.
 
 
-- [ ] With reasoning and MiniLM off, use a harmless search title, matching page title and unrelated later title. Ask “What was I learning earlier?” and “Which tab did I see last?” Check the distinction between topic and last visit. Verify source type, local time and no automatic tab switch.
+- [ ] With reasoning and MiniLM off, use a harmless search title, matching page title and unrelated later title. Ask “What was I learning earlier?” and “Which window did I see last?” Check the distinction between topic and last visit. Verify source type, local time and no automatic tab switch.
 - [ ] Navigate Why?, Back, Details, Edit and Close with the keyboard and reduced animation. Under Details check Local history for direct lookups, Keyword search for local search and actual reasoning separately.
 - [ ] Check a day with idle time and overlapping records. Ask about duration and compare the foreground union with independently timed use. A time gap between point observations cannot prove a duration.
 - [ ] With an optional model configured, confirm the local answer appears before Review. No Send once control should appear until you open the exact request. Confirm one fictional test only if provider access is explicitly intended.
@@ -48,7 +63,7 @@ Use a disposable profile with harmless data. All checks below need a real, conse
 
 - [ ] With default settings, check paused startup. Start with no grants and verify the no-apps message. Refresh open apps in Settings → Observation. Check duplicate windows give one entry and no titles appear.
 - [ ] Approve two apps and explicitly ignore another. Start fresh. Confirm only approved places appear. Change to All apps and confirm recall clears. Restart and open a new app. Verify the ignored app remains excluded.
-- [ ] Return to Approved only and set the browser to Default. Add a harmless active tab title from the panel. Switch titles and windows. Verify other titles are skipped and the same title in another window is skipped. Pause, restart and check the match is gone.
+- [ ] Return to Approved only and set an eligible native editor to Default. Add a harmless active tab title from the panel. Switch titles and windows. Verify other titles are skipped and the same title in another window is skipped. Pause, restart and check the match is gone.
 - [ ] Opt into startup for app names and sign in again. Verify no titles, no restored history and no provider requests. Lock and unlock, then confirm paused. Restore Stay paused.
 - [ ] Check Session for an offline suggestion after two related titles. If using Ollama, inspect a preview without a marker. Cancel and check no marker was created.
 
@@ -86,9 +101,9 @@ All live steps remain pending. Use synthetic activity. Only perform the connecti
 Before the older observation checks below, approve the corresponding test apps. Changing a grant clears the session. Never collect real credentials, private windows or private code as test fixtures.
 
 - [ ] After updating and signing back in, verify paused startup. Open **Manage current app** on a harmless unfamiliar program. Confirm that it is ignored in a fresh session. Approve it for app names and start again. Save only if deliberately testing persistence.
-- [ ] Approve Chrome, Firefox and VS Code for titles. Start app-only. Compare two Chrome windows with the same title on separate workspaces. Check distinct Window codes, no titles, and the same code after moving one. Verify a temporary visit to the overview preserves the last observation.
-- [ ] Start with titles. Mark VS Code showing `JWTAuthFilter.java`. Attach “Fix JWT authentication” and “Check the token expiry test”. Visit Chrome “JWT authentication reference”, Firefox “JWT authentication test cases”, then Firefox “Cricket highlights”. Let each settle. Confirm the marker, note, Now, Before and two explained links. Correct a link and undo it. Repeat offline.
-- [ ] Compare harmless A → B → A tabs with titles alone and with **Allow titles and selected labels** in a fresh session. Include duplicate titles, a counter change, a second window and an in-page tab control. Repeat separately in Chrome, Chromium, Firefox and VS Code. Record the app version, desktop packaging, source and selection status only. A title change alone is no evidence of selection.
+- [ ] Allow only browser app names and approve an eligible editor for titles. Start app-only. Compare two Chrome windows with the same title on separate workspaces. Check distinct Window codes, no titles, and the same code after moving one. Verify a temporary visit to the overview preserves the last observation.
+- [ ] Start with titles. Mark VS Code showing `JWTAuthFilter.java`. Attach “Fix JWT authentication” and “Check the token expiry test”. Visit three approved native documents with the labels “JWT authentication reference”, “JWT authentication test cases” and “Cricket highlights”. Let each settle. Confirm the marker, note, Now, Before and two explained links. Correct a link and undo it. Repeat offline.
+- [ ] Compare harmless A → B → A tabs with titles alone and with **Allow titles and selected labels** in a fresh session. Include duplicate titles, a counter change, a second window and an in-page tab control. Use eligible native applications. Browsers must supply neither titles nor labels. Record the app version, desktop packaging, source and selection status only. A title change alone is no evidence of selection.
 - [ ] Open Recent, choose an event and use Why related? with the keyboard and screen reader. Check long text, short displays, goal and note editing, accessible names and Escape. Verify animation cannot steal typing focus.
 - [ ] Revoke labels while a lookup is pending. Look for an immediate clear followed by acknowledged deletion. Test idle, lock, suspend, monitor moves and one controlled service restart in the disposable session. A reconnect must remain paused.
 - [ ] Optional only with deliberate consent. Preview an Ollama fictional test using a trusted installed model. Check that cancellation or a missing model leaves local recall intact. For an authorized hosted evaluation, review provider terms first, leave all apps ignored and use only the fictional preview. Check that no request starts before confirmation. Never include keys or raw replies in results.
@@ -111,7 +126,7 @@ Use a local GNOME 46 Wayland session. After deliberately running `bash update.sh
 ## Phase 2 · State transitions and cleanup
 
 - [ ] Opt into app-only mode. Expect a wave and a laptop after VS Code settles. Mark work and check for exactly one celebration. The laptop should return. Moving windows and opening the panel must not repeat the celebration.
-- [ ] Using harmless title samples, start fresh, mark Login.java and visit Chrome Documentation and YouTube. Click Doodle and compare the bubble with the panel answer. Local recall should not start model processing. Return to the marked title and expect one greeting. Browsing alone must never trigger Pout.
+- [ ] Using harmless title samples, start fresh, mark Login.java and visit two native documents. Click Doodle and compare the bubble with the panel answer. Local recall should not start model processing. Return to the marked title and expect one greeting. Browsing alone must never trigger Pout.
 - [ ] Remove the marker. Click Doodle and verify the previous-place answer. Pause while a bubble is visible and while recall is pending. No old title should remain or reappear. Repeat the backend stop/reconnect test below. Expect a calm waiting pose followed by paused sleep.
 - [ ] Enable occasional walks and leave the panel closed during active observation. At the default interval, allow about 90–150 seconds. Check horizontal travel, direction reversal, smooth return and drag interruption. Disable walking to stop automatic trips.
 - [ ] Disable animation and test system reduced motion separately. Verify still poses and no movement. Test fullscreen on the character's display with hiding on and off. The latter should show a still character. Enter the overview, lock and suspend. No floating bubble should survive these transitions.
@@ -130,8 +145,8 @@ Use a local GNOME 46 Wayland session. After deliberately running `bash update.sh
 ## Observation, privacy and display
 
 1. [ ] Start app-only mode. Focus VS Code and mark it. Switch to Chrome. Confirm no titles, correct previous app and unchanged marker. Switch files inside one app. Confirm no fabricated file names.
-2. [ ] Start fresh with titles. Confirm all old places cleared. Mark VS Code showing Login.java, visit Chrome Documentation and switch to YouTube. Allow one second per change. Expect Now YouTube, Before Documentation and Marked work Login.java. Remove the marker. The documentation answer should remain.
-3. [ ] Test native, Snap and Flatpak variants already available for Chrome, Chromium, Firefox, VS Code and Files. Record any unsupported runtime IDs. Check two windows of one app, identical titles, editor title changes and browser title changes. Window codes must distinguish equal titles in separate windows. Identical tabs without reliable selection identity can remain indistinguishable.
+2. [ ] Start fresh with titles. Confirm all old places cleared. Mark VS Code showing Login.java, visit a documentation file and switch to a video in an approved native player. Allow one second per change. Expect Now the video, Before the documentation and Marked work Login.java. Remove the marker. The documentation answer should remain.
+3. [ ] Test native, Snap and Flatpak variants already available for Chrome, Chromium, Firefox, VS Code and Files. Record any unsupported runtime IDs. Check two windows of one app, identical titles, editor title changes and browser title suppression. Window codes must distinguish equal titles in separate windows. Identical tabs without reliable selection identity can remain indistinguishable.
 4. [ ] Switch rapidly and press Mark during the delay. Check that the old place cannot be pinned. Move a window between displays and workspaces, disconnect a monitor if available and check expanded locations. No new task should appear. The marker keeps its original location.
 5. [ ] Close and minimize windows, enter fullscreen, open the overview and open the panel menu. Check that a historical label never claims a closed window is active. Try an unsupported app and a harmless private-window indicator. Confirm a gap and intact marker.
 6. [ ] Test long Unicode labels, a harmless URL and text that looks like markup. Inspect the expanded row, compact menu, keyboard navigation and Escape. Check light/dark themes, small displays and available scaling settings. Verify menu actions remain reachable.

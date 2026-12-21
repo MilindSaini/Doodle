@@ -37,14 +37,45 @@ def verify_local(model, capability):
     require('/' not in model)
     try:
         cloud = Ollama.call('/api/status')['cloud']['disabled']
-    except (KeyError, TypeError, RequestError, ValueError):
+    except RequestError:
+        raise LocalModeError('verification blocked: status unsupported or unavailable') from None
+    except (KeyError, TypeError, ValueError):
         raise LocalModeError('verification blocked: this Ollama server cannot confirm local-only mode') from None
     if cloud is False:
         raise LocalModeError('verification blocked: disable Ollama Cloud on the server (OLLAMA_NO_CLOUD=1)')
     if cloud is not True:
         raise LocalModeError('verification blocked: this Ollama server cannot confirm local-only mode')
-    info = Ollama(model).local_details(model)
-    require(capability in info.get('capabilities', []))
+    if capability == 'embedding' and model != EMBED_MODEL:
+        raise LocalModeError('model missing')
+    from .catalog import remote
+    try:
+        entries = Ollama.call('/api/tags')['models']
+        matched = [item for item in entries if item.get('name') == model]
+        if not matched:
+            raise LocalModeError('model missing')
+        if any(remote(item) for item in matched):
+            raise LocalModeError('verification blocked: remote model')
+        info = Ollama.call('/api/show', {'model':model})
+        if remote(info):
+            raise LocalModeError('verification blocked: remote model')
+        if info.get('details',{}).get('format') != 'gguf':
+            raise LocalModeError('verification blocked: expected local GGUF')
+        caps = info.get('capabilities')
+        if type(caps) is not list or capability not in caps:
+            raise LocalModeError('verification blocked: wrong model capability')
+    except LocalModeError:
+        raise
+    except (TypeError, ValueError, AttributeError, KeyError):
+        raise LocalModeError('local verification blocked') from None
+
+
+def check_embeddings():
+    # Same verifier and vector validation as retrieval. Only explicit user checks run this.
+    rows = [Evidence('one', int(time.time()), 'Sample label one', True),
+            Evidence('two', int(time.time()), 'Sample label two', True)]
+    result = Engine(transport=embed).retrieve('Sample question', rows, semantic=True)
+    if result.retrieval != 'local-minilm':
+        raise LocalModeError(result.warning or 'local verification blocked')
 
 
 def embed(url, payload):
@@ -61,7 +92,7 @@ def embed(url, payload):
         raise ModelError('model missing' if str(exc) == 'Model missing from catalogue'
                          else 'local model unavailable') from None
     except OSError:
-        raise ModelError('local model unavailable') from None
+        raise ModelError('local model unavailable: server unreachable') from None
     except Exception:
         raise ModelError('local verification blocked') from None
 
@@ -77,7 +108,11 @@ def rank(job):
                                  keywords=job.get('keywords'))
         return dict(refs=[r.ref for r in result.hits], retrieval=result.retrieval,
                     warning=result.warning, signals=signals, embedded=len(scores))
-    local = select(job['rows'], job['semantic'])
+    if job.get('english') or job['semantic']=='bge':
+        from doodle_hybrid.discovery import rank as english_rank
+        local = english_rank(job,[Evidence(**r) for r in job['rows']],embed)
+    else:
+        local = select(job['rows'], job['semantic'])
     # Always the same lexical policy, even when the two sets happen to match.
     if job.get('projection'):
         local['review'] = select(job['projection'],False)
@@ -122,7 +157,11 @@ def confirm(job):
                 if not authorized(None):
                     raise InvalidReview()
                 sent = True
-                return client.call('/api/chat', payload)
+                begin = time.monotonic()
+                try:
+                    return client.call('/api/chat', payload)
+                finally:
+                    metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
             require(provider in ('nvidia', 'openrouter') and credentials.valid(key))
             client.lookup = lambda: key
             begin = time.monotonic()
@@ -156,8 +195,11 @@ def confirm(job):
     require(plan.payload.decode() == job['payload'])
     # The service has already consumed the user's ticket. This one-use engine
     # only releases its independently reconstructed, byte-identical request.
+    started = time.monotonic()
     result = engine.confirm(plan.nonce, still_allowed=authorized, get_key=credentials.lookup)
     # Never send a key or an unvalidated explanation through the private pipe.
+    metrics['validation_ms'] = max(0,int((time.monotonic()-started)*1000)
+        -metrics.get('catalogue_ms',0)-metrics.get('generation_ms',0))
     meta = dict(metrics=metrics, catalogue=receipt if sent and result.decision else None)
     # Transport only validated statements. The service validates them again.
     if isinstance(result.decision, Narration):

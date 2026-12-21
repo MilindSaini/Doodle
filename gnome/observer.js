@@ -2,8 +2,35 @@
 export const desktopId = id => typeof id === 'string' &&
     /^[\w+.-]{1,180}\.desktop$/.test(id);
 
+// Credentials and web capability outrank category and every user grant.
+// Keep in sync with companion.adapters and tests/privacy-cases.json.
+const web = /browser|chrom(?:e|ium)|firefox|webkit|webapp|epiphany|brave|vivaldi|librewolf|waterfox|microsoft.edge|--app[= -]|x-scheme-handler\/https?|https?:\/\//i;
+const denied = /--app(?:-id)?[= -]|(?:^|\s)(?:crx_|chrome-[a-p]{32}-)|password|keyring|keepass|bitwarden|credential|incognito|inprivate|private (window|browsing|tab)/i;
+const detailCategories = ['TextEditor', 'Development', 'Office', 'AudioVideo', 'Graphics', 'Science', 'Education', 'FileManager'];
+
+export function ceiling(app) {
+    if (!app || denied.test(app.id + ' ' + (app.name ?? '')))
+        return 'ignore';
+    if (['WebBrowser', 'TerminalEmulator'].includes(app.category) || web.test(app.id + ' ' + (app.name ?? '')))
+        return 'apps';
+    return detailCategories.includes(app.category) ? 'titles' : 'ignore';
+}
+
+export function unregistered(win, tracker) {
+    try {
+        if (!win || win.is_private?.() || win.is_password?.())
+            return false;
+        const id = tracker.get_window_app(win)?.get_id();
+        return !id || id.startsWith('window:');
+    } catch {
+        return false;
+    }
+}
+
 export function identify(win, tracker) {
     try {
+        if (win.is_private?.() || win.is_password?.())
+            return null;
         const app = tracker.get_window_app(win);
         const id = app?.get_id();
         if (!desktopId(id))
@@ -16,9 +43,19 @@ export function identify(win, tracker) {
         if (!name || name.length > 100 || name !== filterTitle(name) || /[\/\\?]/.test(name))
             return null;
         const tags = (entry.get_categories?.() ?? '').split(';');
-        const category = ['TerminalEmulator', 'WebBrowser', 'TextEditor', 'Development',
-            'Office', 'Utility'].find(tag => tags.includes(tag)) ?? 'Other';
-        return {id, name, category, generic: clean(entry.get_generic_name?.()).slice(0, 80)};
+        const generic = clean(entry.get_generic_name?.()).slice(0, 80);
+        const exec = entry.get_executable?.();
+        const metadata = [id, name, generic, exec, entry.get_commandline?.(),
+            entry.get_startup_wm_class?.(), entry.get_string?.('X-Flatpak'),
+            entry.get_string?.('X-SnapInstanceName'), entry.get_supported_types?.()?.join(' '), ...tags].join(' ');
+        if (!exec || denied.test(metadata))
+            return null;
+        let category = detailCategories.find(tag => tags.includes(tag)) ?? 'Other';
+        if (tags.includes('TerminalEmulator'))
+            category = 'TerminalEmulator';
+        if (web.test(metadata))
+            category = 'WebBrowser';
+        return category === 'Other' ? null : {id, name, category, generic};
     } catch {
         return null;
     }
@@ -56,9 +93,9 @@ export class Permissions {
         if (!app || !['apps', 'titles'].includes(mode))
             return 'ignore';
         const level = this.entries.get(app.id) ?? (this.all ? 'titles' : 'ignore');
-        if (level === 'ignore')
-            return level;
-        if (mode === 'apps' || app.category === 'TerminalEmulator')
+        if (level === 'ignore' || ceiling(app) === 'ignore')
+            return 'ignore';
+        if (mode === 'apps' || ceiling(app) === 'apps')
             return 'apps';
         return level;
     }
@@ -76,15 +113,16 @@ export function filterTitle(value) {
         .slice(0, 120).join('').trimEnd();
 }
 
-export function sample(win, tracker, permissions, mode) {
+export function sample(win, tracker, permissions, mode, exactOnly = false) {
     if (!win || win.minimized || mode === 'off')
         return null;
     const app = identify(win, tracker);
     const level = permissions.effective(app, mode);
-    if (level === 'ignore')
+    if (level === 'ignore' || ceiling(app) === 'ignore')
         return null;
-    const title = level === 'apps' ? '' : filterTitle(win.get_title() ?? '');
-    if (title === null)
+    const raw = level === 'apps' ? '' : win.get_title() ?? '';
+    const title = filterTitle(raw);
+    if (title === null || (exactOnly && title !== raw))
         return null;
     const data = {app_id: app.id, app: app.name, category: app.category, title,
         monitor: Math.max(0, win.get_monitor() + 1),

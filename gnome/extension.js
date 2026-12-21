@@ -1,3 +1,4 @@
+import {identify, ceiling} from './observer.js';
 import {createPanel} from './panel.js';
 import {recallCard} from './character/conversation.js';
 import {Character} from './character/character.js';
@@ -30,7 +31,7 @@ const APPS = Object.freeze({
 });
 
 function validPlace(place, mode, panel) {
-    return place === null || (place && (panel ? panel.valid(place, mode) : Object.values(APPS).includes(place.app)) &&
+    return place === null || (place && (panel ? panel.valid(place, mode) : (Object.values(APPS).includes(place.app) && (!place.title || ['VS Code','Files'].includes(place.app)))) &&
         typeof place.title === 'string' && place.title.length <= 240 &&
         Array.from(place.title).length <= 120 && !PRIVATE.test(place.title) &&
         !/[\p{Cc}\p{Cf}]|(?:https?|file):\/\//iu.test(place.title) &&
@@ -409,6 +410,8 @@ export default class WhereWasI extends Extension {
     _invalidate() {
         this._phase.pulse(Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
+        if (this._phase.settingsOnly)
+            this._phase.stopQuestion();
         this._phase.activityRequest++;
         this._phase.badge = null;
         this._phase.activityItem.label.text = 'Current activity';
@@ -432,10 +435,16 @@ export default class WhereWasI extends Extension {
     }
 
     _track() {
+        const hadWindow = Boolean(this._window);
         this._detach();
         const win = Main.overview.visible || this._idle ? null : global.display.get_focus_window();
         // A panel or overview may temporarily take focus. Preserve the snapshot.
         if (!win || this._phase?.owns(win)) {
+            // Moving focus between Settings and the bubble while already detached
+            // does not change evidence. Never skip a real focus or privacy boundary.
+            if (!hadWindow && this._phase?.questionOpen && !this._view?.active &&
+                !this._idle && !this._sleeping && !Main.sessionMode.isLocked && !Main.overview.visible)
+                return;
             if (this._phase) {
                 this._pending = false;
                 this._invalidate();
@@ -450,7 +459,12 @@ export default class WhereWasI extends Extension {
             'notify::minimized', 'notify::fullscreen', 'notify::wm-class'])
             this._windowSignals.push(win.connect(signal, changed));
         if (this._mode === 'titles')
-            this._windowSignals.push(win.connect('notify::title', changed));
+            this._windowSignals.push(win.connect('notify::title', () => {
+                // A newly mapped window may acquire its app identity later.
+                const app = identify(win, Shell.WindowTracker.get_default());
+                if (this._phase ? this._phase.watchesTitle(win, app) : ceiling(app) === 'titles')
+                    changed();
+            }));
         this._windowSignals.push(win.connect('unmanaged', () => {
             this._detach();
             this._pending = true;
@@ -512,14 +526,19 @@ export default class WhereWasI extends Extension {
         }
         const app = Shell.WindowTracker.get_default().get_window_app(win);
         const id = app?.get_id();
-        const key = !id || id.startsWith('window:') ? win.get_wm_class() : id;
-        const name = APPS[key?.toLowerCase().replace(/\.desktop$/, '')];
+        const name = APPS[id?.toLowerCase().replace(/\.desktop$/, '')];
         if (typeof name !== 'string') {
             this._sendObservation(); // An anonymous gap. Never read an unsupported title.
             return;
         }
         let title = '';
-        if (this._mode === 'titles') {
+        // A class-only match cannot authorize even a legacy observation.
+        const trusted = identify(win, Shell.WindowTracker.get_default());
+        if (!trusted || trusted.id !== id) {
+            this._sendObservation();
+            return;
+        }
+        if (this._mode === 'titles' && ceiling(trusted) === 'titles') {
             const value = win.get_title() ?? '';
             if (value.length > 4096) {
                 this._sendObservation();

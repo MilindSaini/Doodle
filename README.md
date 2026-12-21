@@ -2,6 +2,8 @@
 
 Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
+**Phase 5.8 · version 16 is awaiting desktop privacy and real-model verification.** Keep observation paused before private browsing, particularly on earlier builds. Leave embeddings and sharing off for affected history. The [English evaluation report](docs/reports/phase-5-8.md) includes diagnostics, update and rollback commands. See the [100-case results](docs/reports/phase-5-7-results.md) and [desktop checklist](docs/manual-tests.md).
+
 See [Ask Doodle](#ask-doodle--phase-5), the [AI repair report](docs/reports/ai-repair.md), the [Phase 5.1 results](docs/reports/phase-5.1.md), [activity awareness report](docs/reports/layer-4.md), [native bubble report](docs/reports/bubble.md), [Phase 4.1 report](docs/reports/phase-4.md), [architecture](docs/architecture.md), [project context](docs/project-context.md) and [manual verification checklist](docs/manual-tests.md).
 
 ## Run Doodle
@@ -55,6 +57,20 @@ The images above are original kit thumbnails. [preview.html](assets/doodle/previ
 
 ## Ask Doodle · Phase 5
 
+**Version 16 uses English questions.** A question can contain a Unicode title or filename. Try “What was I working on?”, “How long did I spend on it?” and “Which apps did I use for that?”. Quote an exact phrase or add “excluding” and a phrase to omit. Open **Why?** in Settings or the bubble to see elapsed seconds, uncertainty and correction controls. A suggested addition shows the change in total after accounting for overlap. Nearby observations remain outside the total until you include them.
+
+**Choose a retrieval backend** under **Settings → AI Models → Activity questions → Local search**. Existing MiniLM users stay on MiniLM. New users start on Keywords. BGE Small English (local) is optional and experimental. It uses a separate CPU worker. No model is installed or downloaded by Doodle. Use [Section 12 of the supplied setup guide](Doodle-Phase-5.8-English-Codex-Context.md#12-owner-run-downloads-and-local-checks) for the pinned model, tokenizer, checksums and dedicated virtual environment. Keep the system Python service unchanged. Run these from the checkout after setup, outside the disposable test wrapper.
+
+```bash
+/usr/bin/python3 -B -m tools.check_bge --synthetic
+/usr/bin/python3 -B -m tools.evaluate_english --backend bge --synthetic
+/usr/bin/python3 -B -m tools.evaluate_english --backend keywords --synthetic
+```
+
+The optional MiniLM comparison uses the existing verified loopback server. Run `/usr/bin/python3 -B -m tools.evaluate_english --backend minilm --synthetic` only when you want to contact that local instance. Add `--trace` for synthetic decision details. A readiness pass verifies inference, while the evaluation checks membership separately. See [results, limits and rollback](docs/reports/phase-5-8.md) before updating.
+
+**For a reviewed explanation**, ask “Explain my recent activities” or explicitly request AI summary. Ordinary searches and direct timing questions stay local. Check the provider, model and exact request before choosing **Send once**. Excluding a review item replaces the approval. Including or excluding a local member cancels it.
+
 See the [Phase 5 activity repair report](docs/reports/phase-5-repair.md) for the before-and-after results, privacy checks and manual update instructions. To replay the fictional examples without any model, run `/usr/bin/python3 -B doodle_phase5_probe.py` and `/usr/bin/python3 -B -m tools.benchmark_subjects` from this checkout. The simulated scores demonstrate how the app handles evidence. Accuracy with your local model may differ.
 
 **Version 14** includes [the Phase 5 fixes, replay and optional local-only Ollama setup](docs/reports/phase-5-live.md). Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **AI Models → Activity questions**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
@@ -66,14 +82,18 @@ For a live overview, choose **More → AI summary** on Doodle. For a saved day o
 Open the character → **More → Ask Doodle** or the panel → **More → Ask Doodle…**. This opens the native question field in **Settings → Session**. Enable the character and speech bubbles under Desktop to see results. No account, inference runtime, key, model or network access is needed for keyword search.
 
 1. Choose **Live session** or one of the saved date ranges. Saved dates require History to be enabled and already populated. For a specific activity, refresh **Activities**, select an activity and enable **Only the selected activity**. A goal does not automatically own every window opened since you named it.
-2. Choose **Search or review**. For chronological recall try “What was I doing before I opened the cinema listings?” For a single eligible result **Interpret** offers a separate review when a reasoning profile is selected. Ask about a topic and then “When did I first see it?” within ten minutes. Doodle keeps references in memory only and can ask you to name the topic again after a reset, access change or ambiguous match. Try “What was I learning earlier?” and then “Which tab did I see last?” The first asks about a possible topic. The second looks up the latest matching observation. A window title alone only establishes a window. Suggestions do not switch windows.
+2. Choose **Search or review**. For chronological recall try “What was I doing before I opened the cinema listings?” For a single eligible result **Interpret** offers a separate review when a reasoning profile is selected. Ask about a topic and then “When did I first see it?” within ten minutes. Doodle keeps references in memory only and can ask you to name the topic again after a reset, access change or ambiguous match. Try “What was I learning earlier?” and then “What was my latest activity?” The first asks about a possible topic. The second looks up the latest matching observation. A window title alone only establishes a window. Suggestions do not switch windows.
 3. **Why?** shows original permitted observations in local time order. **Details** separates actual retrieval, reasoning, elapsed processing time and fallback reasons. Keyword search works offline. Local MiniLM uses the optional verified loopback model. Local history covers direct questions without AI.
 4. **Last place**, **How long in scope?** and **Selected recent item** bypass models. Select a live item under Recent activity before using the last of those buttons. The live buffer contains up to 100 visits. The scope button totals the selected interval or confirmed activity. For a subject, type a question and use **Search or review**. Gaps between titles never measure time spent. **Compare selected activity** restricts the search to the chosen activity.
-5. With reasoning enabled, choose **Review** to inspect the destination, model, question, eligible records and complete JSON. Only this screen offers **Send once**. Excluding an item creates a new review. Editing, cancelling or changing access invalidates the old one. A review expires within 90 seconds. Sending cannot be undone. Doodle checks the proposed relationship locally and never executes a suggestion.
+5. With reasoning enabled, choose **Review** to inspect the destination, model, question, eligible records and complete JSON. Use Tab and Enter on **Review** in the bubble or expand **Review exact request** under **Settings → Session → Ask Doodle**. Both share one ticket, including when the bubble is hidden and Settings handles the question. Only **Send once** authorizes a request. Excluding an item creates a new review. Editing, cancelling or changing access invalidates the old one. A review expires within 90 seconds. Sending cannot be undone. Doodle checks the proposed relationship locally and never executes a suggestion.
 
-**Check a topic.** Ask “What was I researching about cycling?”, then “When did I first see it?” and “How long did I spend on it?” You can also ask “Cycling par kitna time bitaya?” directly. Quoting a phrase in a timing question like `How long on "cycling"?` limits the answer to literal title or selected label matches. Unquoted topic questions can use verified local embeddings when enabled. The time comes from foreground measurements. Whether a visit belongs to the topic can be uncertain.
+**Compare two visits.** In **Settings → Session → Activities**, select **Refresh**, expand **Choose observations** and select exactly two live visits from Recent. Choose **Compare two selected live visits**. A single common word may be inconclusive. A third focused window cannot replace the selection. A real focus change still cancels a pending request.
 
-**Check the calculation.** Open **Why?** for the local cutoff, visits, match reasons and seconds. Select **Exclude** on a visit to recompute the union. Select **Include** to restore it or accept a possible match. These edits affect the current conversation, close pending reviews and leave history intact. A partial result calls for a narrower scope. A provider review has its own **Exclude** controls for the outbound request.
+**Compare days.** With saved history enabled, ask “Compare today and yesterday”. Both numbers use local calendar days. Zero means no measured time. For a longer range, “Compare two days” uses the first and last dates of the chosen range. For a single morning use “What did I do this morning?”. Open Details to check full visit counts against the number of distinct labels embedded.
+
+**Check a topic.** Ask “What was I researching about cycling?”, then “When did I first see it?” and “How long did I spend on it?” Quoting a phrase in a timing question like `How long on "cycling"?` limits the answer to literal title or selected label matches. Unquoted topic questions can use verified local embeddings when enabled. The time comes from foreground measurements. Whether a visit belongs to the topic can be uncertain.
+
+**Check the calculation.** Open **Why?** for the local cutoff, visits, match reasons and seconds. Select **Exclude** on a visit to recompute the union. Select **Include** to restore it or accept a possible match. **Undo last change** restores one edit while that answer is active. These edits affect the current conversation, close pending reviews and leave history intact. A partial result calls for a narrower scope. A provider review has its own **Exclude** controls for the outbound request.
 
 **Troubleshooting.** If nothing matches, verify the selected day, activity filter, approved apps and title access. Saved dates cannot reconstruct unrecorded history. If **Review** is missing, check whether the question was a direct lookup, the provider profile was saved and any titles qualify. If MiniLM falls back, check **Details** and use **Check local readiness** only with your own trusted local server. You can keep reasoning off.
 
@@ -83,14 +103,16 @@ Under **Settings → AI Models → Activity questions**, the model controls belo
 
 | Control | Behavior |
 |---|---|
-| Use local MiniLM for retrieval | Off by default. Enabling it permits a local batch of the question and up to 12 eligible labels for search, topic timing, first seen or summaries, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
+| Local search → Keywords | Default for a new profile. No model process. |
+| Local search → BGE Small English (local) | Requires Section 12 files. Up to 16 distinct eligible titles per batch. Long discovery can use two time windows and a comparison batch. Missing or invalid files give a keyword answer. |
+| Local search → MiniLM (Ollama) | Optional. Enabling it permits a local batch of the question and up to 12 eligible labels for search, topic timing, first seen or summaries, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
 | Reasoning | Off by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
 | Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
 | Also allow reviewed hosted summaries | Off by default. Requires the hosted questions switch too. Enabling both allows review of a real summary for the selected scope. The same four-record, 8 KiB and single-use limits apply. |
 
 For local retrieval with NVIDIA reasoning, first save the NVIDIA profile using the [provider setup](#connect-a-provider). Enable MiniLM and choose NVIDIA direct. Keep hosted sharing off for **Test connection · fictional review**. That test reconstructs a fixed fictional question and observations. Choose **Review** in the bubble to inspect it. It ignores the contents of your question field. Confirming it contacts the selected provider and can cost credits. Each approved send checks current access. For real NVIDIA questions a successful model lookup may be reused for up to five minutes with the same key and model. Enable reviewed sharing only if your provider's terms permit the data and you want to review real questions. No models are installed by Doodle.
 
-The separate **History → Preview local Ollama topics** action stays local. The legacy custom endpoint remains limited to a fictional connection test. To disable all question and summary model use, turn off MiniLM and both hosted switches and set **Reasoning** to **Off**. The legacy topic and test profiles have their own default.
+The separate **History → Preview local Ollama topics** action stays local. The legacy custom endpoint remains limited to a fictional connection test. To disable all question and summary model use, select Keywords, turn off both hosted switches and set **Reasoning** to **Off**. The legacy topic and test profiles have their own default.
 
 ## Activity awareness · version 11
 
@@ -194,7 +216,7 @@ Click Doodle’s face or torso. The answer stays open while you read. Click the 
 | Marked work | The current marker, any saved goal and your next step. Add or change notes in **Settings → Session**. |
 | Where was I? | The live marker, then the previous distinct observation. With history enabled and neither available, Doodle can show an earlier saved marker or foreground observation, even while paused. Current privacy and retention rules still apply. |
 | Mark work or Remove work | Available once the observation is stable. Wait for the service acknowledgement. Removing the marker preserves ordinary history. Closing the bubble leaves the marker alone. |
-| AI summary | Builds a live local overview. MiniLM can run if enabled. Chat always requires review. |
+| AI summary | Builds a live local overview. The chosen local retrieval model can run if enabled. Chat always requires review. |
 | Review AI summary… | Opens the same scoped answer. Choose **Review**, inspect each row and the complete request, then **Cancel** or **Send once**. |
 
 Local search works offline. A reviewed response can add an **AI interpretation** and a **Possible next step**. The labels are observations. They cannot establish page contents, intent or completion. If validation fails, Doodle shows local evidence and a reason. No suggestion is executed.
@@ -217,6 +239,10 @@ The panel shows status, the recall answer, a contextual mark or remove action, *
 
 ## Choose what to observe
 
+**Browser detail is disabled.** GNOME does not give Doodle a trusted indication that a browser window is ordinary. A permitted browser can show its app name and location even during private browsing. Choose **Ignore** to hide its presence. A stronger grant, All apps, a manual title match or a marker cannot unlock its titles, tabs or media metadata. Missing or ambiguous application metadata can leave a gap. Use a verified native editor or office application for title tests. Use caution with launchers that misrepresent their identity.
+
+**Earlier records.** The updated reader suppresses unsafe details. The original rows may still exist. **Pause · keep saved history** preserves the database. To remove records deliberately, open **Settings → History**, choose a date, load the day and review **Delete session**, **Delete app** (all dates) or **Delete day**. The app picker also offers saved permission IDs. A day can be deleted even when hidden records have no visible entry. Review the scope before confirming. Ordinary records in that scope are also removed and forensic erasure cannot be guaranteed. Reducing saved permissions also invokes the existing deletion policy.
+
 **One-click test.** In the panel face → **Observation & app access**, choose **Start fresh · all apps and titles this session**. This starts a new live session, clearing previous live observations. Open another verified app and use it for a moment. In **Settings → Observation**, the open-app list updates automatically as apps open and close during All apps observation. Check **Settings → Session → Last observed** to verify what was actually recorded in memory. An app appearing in the list only means GNOME identified it.
 
 **Pause · keep saved history** ends the temporary scope. Starting a normal session also returns to **Saved app scope**. The shortcut preserves Ignore and App only restrictions, terminal protection, private-title filtering and existing permissions for accessibility, folders, media, saving and AI. An app covered only by temporary access does not gain permission to save history. To use All apps across sessions, select it under **Saved app scope** and choose your login preference separately.
@@ -232,7 +258,7 @@ The list saves changes immediately. **Default** removes an override and follows 
 
 **At login** defaults to **Stay paused**. Choose **Start with app names** or **Start with titles** to begin once at the next Shell login using the saved scope. This does not start the current session. Lock, suspend, manual pause and service replacement leave observation off until you restart it or log in again. To disable future starts, choose **Stay paused**.
 
-**Add a tab title** in Approved only mode by leaving the app at **Default**, focusing the tab and choosing **Observation & app access → Add current tab title · restart with titles**. This starts a fresh title session, clearing earlier activity and keeping previous title choices (up to 16) and approved apps. Doodle checks the focused title of that window locally and accepts only an exact match. Identical titles in that window can match different tabs. A changed title stops matching. Private, filtered and shortened titles are ineligible. There is no background tab list. Pause or start fresh normally to clear these temporary choices.
+**Add a title from an eligible non-browser app** in Approved only mode by leaving the app at **Default**, focusing the tab and choosing **Observation & app access → Add current tab title · restart with titles**. This starts a fresh title session, clearing earlier activity and keeping previous title choices (up to 16) and approved apps. Doodle checks the focused title of that window locally and accepts only an exact match. Identical titles in that window can match different tabs. A changed title stops matching. Private, filtered and shortened titles are ineligible. There is no background tab list. Pause or start fresh normally to clear these temporary choices.
 
 **Suggestions** appear under **Settings → Session → Recent activity**. Offline rules look for evidence of related work using your marker or latest place. No model runs automatically. See [optional summaries](#optional-summaries) for local AI.
 
@@ -242,7 +268,7 @@ The list saves changes immediately. **Default** removes an override and follows 
 2. Choose **App only**, **Allow titles** or **Allow titles and selected labels**. The last choice includes title permission. Choose **Ignore** to revoke. Changing access ends the session, so approve each test app before starting. An approval lasts until the extension reloads. To keep it across logins, reopen the submenu and choose **Save permission for this app**. To clear approvals, use **Remove all saved and temporary permissions**.
 3. Choose **Start fresh · app names only**. Even with label permission, this mode reads neither titles nor accessibility labels. Open **Settings → Session** and compare the short Window codes for two windows with identical names. A workspace move should preserve the code.
 4. Start fresh with titles. Let each window settle for about a second. In the editor choose **More → Mark current place as work**, then **Settings → Session → Marked work**. Enter an optional goal and note, up to 120 characters each, and select **Save on marker**. Keep sensitive information out of both fields.
-5. Visit two reference pages and a different page. Open the panel. The answer leads with the marker and goal. In **Settings → Session**, check your next-step note. **Last observed** and **Before** show the latest two distinct observations. Check source, window, event reference, observed focus time and selection status.
+5. Visit two approved native documents and a different document. Open the panel. The answer leads with the marker and goal. In **Settings → Session**, check your next-step note. **Last observed** and **Before** show the latest two distinct observations. Check source, window, event reference, observed focus time and selection status.
 6. Under **Recent activity** choose an event. Inspect **Why related?** and use **Related**, **Separate task** or **Undo**. References are historical. A guess never establishes what you did. Removing a marker removes its attachments and corrections. **Pause and forget everything** stops observation and clears session data. Preferences and credentials have separate controls.
 
 For the exact fictional JWT story, run the following from the checkout. This uses the real Phase 3 rules with a fake clock and synthetic input. The original demo below still exercises version 1.
@@ -311,6 +337,7 @@ bash test.sh --bus
 bash test.sh --shell
 /usr/bin/python3 -B -m doodle_memory reboot-demo
 /usr/bin/python3 -B -m tools.benchmark_history
+/usr/bin/python3 -B -m tools.benchmark_phase57
 /usr/bin/python3 -B -m tools.benchmark_replay
 /usr/bin/python3 -B -m tools.benchmark_hybrid
 ```
@@ -342,8 +369,8 @@ Choose **Start fresh · app names only** or explicitly opt in to **Start fresh �
 
 | Row | Example with titles | Meaning |
 |---|---|---|
-| Now | Chrome “YouTube” | Latest stable, allowed observation |
-| Before | Chrome “Documentation” | Previous distinct observation |
+| Now | Browser app name only | Latest stable, allowed observation |
+| Before | Document viewer “Documentation” | Previous distinct observation |
 | Marked work | VS Code “Login.java” | The snapshot you chose |
 
 The answer leads with the marker. Removing it reveals Documentation and keeps both observations. With no earlier place, the menu suggests marking work. Open **Settings → Session** to inspect the retained label, local date, time and known display/workspace. Use Up and Down to navigate, Enter to activate and Escape to close.
@@ -481,6 +508,6 @@ To remove an identified installation, run `bash uninstall.sh` from this director
 
 Character preferences persist locally through GSettings and can survive removal. They include visibility, size, motion, walking interval, bubble and fullscreen choices, and position. They never store observation permission, titles, activity or answers. Optional proactive questions can display topic words or a prior goal on screen. Leave them off on shared displays. Other people looking at the display may see that text.
 
-New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Terminal-category entries are restricted to app names. Private browsing, filenames and secrets cannot always be detected or removed from titles or labels. Use app-only mode or pause before sensitive work.
+New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Terminal and browser entries are limited to identity and location. An approved non-browser title can still contain private information. Use app-only mode or pause before sensitive work.
 
 The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. Doodle never reads clipboard data, captures pixels, records keystrokes, reads document content or operates applications. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](docs/reports/phase-3.md).

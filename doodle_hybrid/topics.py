@@ -15,7 +15,7 @@ def content(label, app='', browser=False):
     if len(parts) > 1 and parts[-1].casefold() == app.casefold():
         parts.pop()
         end = list(DELIMITER.finditer(label))[-1].start()
-    decoration = SEARCH.fullmatch(parts[-1]) if browser and len(parts) > 1 else None
+    decoration = SEARCH.fullmatch(parts[-1]) if len(parts) > 1 else None
     search = bool(decoration and (not decoration[1] or
                   decoration[1].casefold() in app.casefold().split()))
     if search:
@@ -161,7 +161,7 @@ FRAME = set("""a an the of for in on to with and or about at from this that thes
 TENTATIVE = re.compile(r'\b(?:may|might|could|suggests?|seems?|appears?|indicates?|looks? like|possible|possibly|likely|perhaps)\b', re.I)
 UNSAFE = re.compile(r'\b(?:e\d+|read|watch\w*|submit\w*|finish\w*|complet\w*|purchas\w*|'
                     r'buy|bought|paid|sold|ran|run|execut\w*|edit\w*|wrote|sent|download\w*|'
-                    r'understood|learned|visited|opened|ignore|click|open|delete|install|send|'
+                    r'intend\w*|intention\w*|planned|decided|wanted|ordered|achieved|understood|learned|visited|opened|ignore|click|open|delete|install|send|'
                     r'password|command|script|https?|www|yesterday|today|tomorrow|minutes?|hours?)\b', re.I)
 
 

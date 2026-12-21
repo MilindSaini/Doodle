@@ -1,0 +1,9 @@
+[
+ ["org.mozilla.firefox.desktop","TextEditor","apps"],
+ ["com.example.launcher.desktop","Other","ignore"],
+ ["org.sandbox.chromium-nightly.desktop","Office","apps"],
+ ["surface.desktop","WebBrowser","apps"],
+ ["local.editor.desktop","Development","titles"],
+ ["local.term.desktop","TerminalEmulator","apps"],
+ ["local.keepassxc.desktop","Utility","ignore"]
+]

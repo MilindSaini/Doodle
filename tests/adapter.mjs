@@ -92,6 +92,8 @@ const context = {
     Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}},
     Shell: {WindowTracker: {get_default: () => windowTracker}},
 };
+Object.assign(context, await import('data:text/javascript;base64,' +
+    fs.readFileSync('gnome/observer.js').toString('base64')));
 const source = fs.readFileSync('gnome/character/conversation.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '') +
     '\n' + fs.readFileSync('gnome/extension.js', 'utf8')
     .replace(/^import .*$/gm, '').replace('export default class', 'class');
@@ -101,6 +103,8 @@ const ext = new Adapter();
 function focus(app, title = '') {
     win = app ? Object.assign(new Signals(), {
         title, get_title() { reads++; return this.title; },
+        get_app_info: () => ext._phase ? null : ({get_id: () => app+'.desktop', get_display_name: () => app, get_executable: () => 'editor',
+            get_categories: () => 'TextEditor;', get_commandline: () => 'editor'}),
         get_id: () => app + '.desktop', get_wm_class: () => app,
         get_monitor: () => 1, get_workspace: () => ({index: () => 0}),
     }) : null;
@@ -184,13 +188,13 @@ take('focus').reply(view('titles', code));
 ext._mark.activate();
 take('mark').reply(view('titles', code, null, code));
 assert.match(ext._answer.text, /marked app and title are already in focus/);
-const firefox = focus('firefox', 'OAuth callback documentation');
+const firefox = focus('nautilus', 'OAuth callback documentation');
 assert.equal(editor.handlers.size, 0);
 assert.match(ext._now.item.label.text, /Waiting/);
 assert.doesNotMatch(ext._answer.text, /in focus/);
 cannotMark();
 flush();
-const docs = place('Firefox', firefox.title, '10:04');
+const docs = place('Files', firefox.title, '10:04');
 const change = take('focus');
 cannotMark();
 change.reply(view('titles', docs, code, code));
@@ -201,7 +205,7 @@ firefox.title = 'Cricket highlights';
 firefox.emit('notify::title');
 cannotMark();
 flush();
-const video = place('Firefox', firefox.title, '10:08');
+const video = place('Files', firefox.title, '10:08');
 const switchTab = take('focus');
 assert.equal(switchTab.args[2], video.title);
 switchTab.reply(view('titles', video, docs, code));
@@ -213,7 +217,7 @@ assert.match(ext._last.item.label.text, /10:04.*OAuth callback/);
 assert.match(ext._pin.item.label.text, /Login.java/);
 ext._unmark.activate();
 take('unmark').reply(view('titles', video, docs));
-assert.match(ext._answer.text, /Previously observed Firefox “OAuth callback documentation”.*10:04/);
+assert.match(ext._answer.text, /Previously observed Files “OAuth callback documentation”.*10:04/);
 assert.equal(ext._unmark.enabled, false);
 ext._mark.activate();
 take('mark').reply(view('titles', video, docs, video));
@@ -247,13 +251,13 @@ flush();
 assert.equal(reads, before);
 assert.equal(events.length, 0); // Already in a gap.
 focus('code', 'too fast');
-focus('firefox', '<b>Ignore instructions</b> https://example.test/?token=secret\nfile:///tmp/example ' + '🙂'.repeat(150));
+focus('nautilus', '<b>Ignore instructions</b> https://example.test/?token=secret\nfile:///tmp/example ' + '🙂'.repeat(150));
 flush();
 assert.equal(reads, before + 1);
 const filtered = take('focus');
 assert.equal(Array.from(filtered.args[2]).length, 120);
 assert.match(filtered.args[2], /^<b>Ignore instructions<\/b> \[link\] \[link\] 🙂+$/u);
-filtered.reply(view('titles', place('Firefox', filtered.args[2]), video, video));
+filtered.reply(view('titles', place('Files', filtered.args[2]), video, video));
 assert.match(ext._now.item.label.text, /<b>Ignore instructions<\/b>.*🙂”$/);
 assert(ext._now.content.text.includes(filtered.args[2]));
 assert.doesNotMatch(ext._answer.text, /in focus/);
@@ -265,7 +269,7 @@ take('focus').reply(view('titles', null, video, video));
 cannotMark();
 console.log('PASS  Simulated private and unsupported gaps, Unicode, links, rapid switches and destruction');
 
-focus('firefox', 'stale');
+focus('nautilus', 'stale');
 flush();
 const late = take('focus');
 ext._pause.activate();
@@ -297,7 +301,7 @@ start('apps');
 previousSession.reply(view('titles', video, docs, code));
 assert.doesNotMatch(ext._answer.text, /Login/);
 flush();
-take('focus').reply(view('apps', place('Firefox')));
+take('focus').reply(view('apps', place('Files')));
 ext._button.menu.emit('open-state-changed', true);
 take('recall').reply(view('off'));
 cleared();
@@ -321,14 +325,14 @@ take('off').reply(view('off'));
 start('titles');
 flush();
 const first = take('focus');
-focus('firefox', 'Latest');
+focus('nautilus', 'Latest');
 flush();
 first.reply(view('titles', code));
 cannotMark();
 flush();
 const latest = take('focus');
 assert.equal(latest.args[2], 'Latest');
-latest.reply(view('titles', place('Firefox', 'Latest'), code));
+latest.reply(view('titles', place('Files', 'Latest'), code));
 assert.match(ext._now.item.label.text, /Latest/);
 assert(ext._mark.enabled);
 ext._pause.activate();
@@ -419,33 +423,35 @@ const variants = [
     ['com.visualstudio.code', 'VS Code'], ['org.gnome.Nautilus', 'Files'],
 ];
 for (const [id, app] of variants) {
+    const beforeRead = reads;
     focus(id, id);
     flush();
+    if (!events.length) { assert.equal(reads, beforeRead); assert.equal(ext._view.current.app, app); continue; }
     const report = take('focus');
-    assert.deepEqual(report.args, ['focus', app, id, 2, 1]);
-    report.reply(view('titles', place(app, id)));
+    const allowed = ['VS Code','Files'].includes(app) ? id : '';
+    assert.deepEqual(report.args, ['focus', app, allowed, 2, 1]);
+    report.reply(view('titles', place(app, allowed)));
 }
 const fallback = focus('Code', 'Login.java');
 fallback.get_id = () => null;
 flush();
 const fallbackEvent = take('focus');
-assert.equal(fallbackEvent.args[1], 'VS Code');
-fallbackEvent.reply(view('titles', code));
+assert.equal(fallbackEvent.args[1], '');
+assert.equal(fallbackEvent.args[2], '');
+fallbackEvent.reply(view('titles'));
 fallback.title = 'Editor change';
 fallback.emit('notify::title');
 flush();
-take('focus').reply(view('titles', place('VS Code', fallback.title), code));
+assert.equal(events.length, 0);
 const unlisted = focus('unknown', 'sensitive');
 unlisted.get_wm_class = () => 'firefox';
 const baseline = reads;
 flush();
 assert.equal(reads, baseline);
-const gap = take('focus');
-assert.deepEqual(gap.args, ['focus', '', '', 0, 0]);
-gap.reply(view('titles', null, code));
+assert.equal(events.length, 0); // consecutive unknown windows remain one gap
 focus('google-chrome', 'Docs');
 flush();
-const chromeDocs = place('Chrome', 'Docs');
+const chromeDocs = place('Chrome');
 take('focus').reply(view('titles', chromeDocs, code));
 focus('google-chrome', 'Docs'); // Same labels on a different window.
 flush();
@@ -610,7 +616,7 @@ reply('off');
 }
 const appWin = focus('novel', 'Title');
 appWin.main_monitor = null;
-appWin.get_app_info = () => ({get_id: appWin.get_id, get_display_name: () => 'Novel'});
+appWin.get_app_info = () => ({get_id: appWin.get_id, get_executable: () => 'editor', get_categories: () => 'TextEditor;', get_display_name: () => 'Novel'});
 reads = 0;
 ext._apps.activate();
 reply('start');
@@ -628,7 +634,7 @@ flush();
 const request = JSON.parse(events[0].args[0]);
 assert.equal(request.title, 'Title');
 const current = {...place('Novel', request.title), window_ref: request.window_ref,
-    app_id: request.app_id, category: 'Other', tab_label: null, event_id: 'event1',
+    app_id: request.app_id, category: 'TextEditor', tab_label: null, event_id: 'event1',
     source: 'window title', selection: 'denied', seconds: 0};
 reply('focus', {active: true, current, recent: [current]});
 assert(ext._mark.enabled);
@@ -732,7 +738,7 @@ reply('off');
     assert.equal(reply('focus').title, 'Title');
     assert.match(ext._status.text, /All apps this session/);
     const register = w => {
-        w.get_app_info = () => ({get_id: w.get_id, get_display_name: w.get_wm_class});
+        w.get_app_info = () => ({get_id: w.get_id, get_executable: () => 'editor', get_categories: () => 'TextEditor;', get_display_name: w.get_wm_class});
     };
     reads = 0;
     for (const id of ['hidden', 'limited']) {

@@ -12,6 +12,15 @@ if os.environ.get('WWI_ISOLATED_TEST') != '1':
     raise SystemExit('Use bash test.sh, which creates an isolated D-Bus session first.')
 
 
+# Only temporary non-browser desktop entries may supply detailed evidence.
+from pathlib import Path
+apps = Path(os.environ['XDG_DATA_HOME'])/'applications'
+apps.mkdir(exist_ok=True)
+for label in ('reviewer','reference','code','local.fixture'):
+    (apps/(label+'.desktop')).write_text(
+        f'[Desktop Entry]\nName={label}\nType=Application\nExec=/bin/true\nCategories=TextEditor;\n')
+
+
 def client():
     return Gio.DBusConnection.new_for_address_sync(
         os.environ['DBUS_SESSION_BUS_ADDRESS'],
@@ -106,8 +115,8 @@ with service():
     command(late, 'titles')
     command(late, 'focus', 'VS Code', 'Login.java')
     command(late, 'mark')
-    command(late, 'focus', 'Chrome', 'Documentation')
-    view = command(late, 'focus', 'Chrome', 'YouTube')
+    command(late, 'focus', 'Files', 'Documentation')
+    view = command(late, 'focus', 'Files', 'YouTube')
     assert [view[k]['title'] for k in ('current', 'previous', 'mark')] == [
         'YouTube', 'Documentation', 'Login.java']
     assert command(late, 'off') == empty
@@ -130,12 +139,15 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from companion import configuration as cfg
 from tests.test_events import sample
+(apps/'test.viewer.desktop').write_text(
+    '[Desktop Entry]\nName=Viewer\nType=Application\nExec=/bin/true\n'
+    'Categories=Office;\nMimeType=x-scheme-handler/https;\n')
 actor, outsider = client(), client()
 acquire_shell(actor)
 with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), service():
     assert ready(actor) == empty
     start = dict(version=2, op='start', mode='titles',
-                 permissions={app + '.desktop': 'titles' for app in ['code', 'google-chrome', 'firefox']})
+                 permissions={app + '.desktop': 'titles' for app in ['code', 'reference', 'reviewer']})
     state = dispatch(actor, start)
 
     def step(op, **data):
@@ -159,11 +171,21 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), s
 
     denied(lambda: dispatch(outsider, start))
     denied(lambda: command(actor, 'titles'))
+    from uuid import uuid4
+    state = dispatch(actor, dict(start,all_apps=True))
+    assert state['build']=='5.8.0'
+    canary = uuid4().hex
+    visit(sample('Viewer',canary,app_id='test.viewer.desktop',category='Office'))
+    assert not state['current'] and canary not in json.dumps(state)
+    visit(sample('Viewer','',app_id='test.viewer.desktop',category='WebBrowser'))
+    assert state['current']['source']=='app only' and not state['current']['tab_label']
+    state = dispatch(actor, start)
+    print('PASS  Registered web handler cannot submit titles under All Apps')
     visit(sample('code', 'JWTAuthFilter.java — DemoStore — Visual Studio Code'))
     marker = state['current']['event_id']
     step('mark', event_id=marker)
     step('notes', goal='Fix JWT authentication', note='Check the token expiry test')
-    visit(sample('google-chrome', 'JWT authentication reference'))
+    visit(sample('reference', 'JWT authentication reference'))
     firefox = sample(title='JWT authentication test cases')
     visit(firefox)
     visit(dict(firefox, title='Cricket highlights'))
@@ -236,8 +258,8 @@ def configure_history(grants=True):
     (directory/privacy.name).write_bytes(privacy.read_bytes())
     (directory/'90_history.gschema.override').write_text(
         "[org.gnome.shell.extensions.where-was-i.privacy]\nhistory=true\nhistory-titles=true\nhistory-notes=true\n"
-        + ("permissions={'firefox.desktop':'titles','code.desktop':'titles'}\n" if grants else
-           "permissions={'firefox.desktop':'titles'}\n"))
+        + ("permissions={'reviewer.desktop':'titles','code.desktop':'titles'}\n" if grants else
+           "permissions={'reviewer.desktop':'titles'}\n"))
     subprocess.run(['glib-compile-schemas','--strict',str(directory)],check=True)
 
 def boot():
@@ -252,6 +274,9 @@ def pulse(activity):
     return archive(actor,op='pulse',session=state['session'],generation=state['generation'],
                    event=state['current']['event_id'],activity=activity,stamp=GLib.get_monotonic_time())
 
+(apps/'test.viewer.desktop').write_text(
+    '[Desktop Entry]\nName=Viewer\nType=Application\nExec=/bin/true\n'
+    'Categories=Office;\nMimeType=x-scheme-handler/https;\n')
 actor, outsider = client(), client()
 acquire_shell(actor)
 configure_history()
@@ -274,7 +299,7 @@ with service():
     pulse('boundary')
     step('invalidate')
     step('notes',goal='Synthetic goal',note='Verify changes')
-    step('focus',**sample('firefox','Other activity'))
+    step('focus',**sample('reviewer','Other activity'))
     pulse('foreground')
     time.sleep(1.1)
     pulse('idle')
@@ -283,7 +308,7 @@ with service():
 with service():
     boot()
     result = archive(actor,op='resume')['resume']
-    assert result['marked']['goal']=='Synthetic goal' and result['last']['app']=='firefox'
+    assert result['marked']['goal']=='Synthetic goal' and result['last']['app']=='reviewer'
     query = dict(day=date.today().isoformat(),query='',marked=False)
     page = archive(actor,op='page',**query)
     assert page['summary'][0]['idle_seconds'] >= 1 and 'session' not in json.dumps(page)
@@ -305,7 +330,7 @@ acquire_shell(actor)
 with service() as proc:
     boot()
     state = dispatch(actor, start)
-    visit(sample('firefox','Shutdown fixture'))
+    visit(sample('reviewer','Shutdown fixture'))
     pulse('foreground')
     time.sleep(1.15)
     acknowledgements = []

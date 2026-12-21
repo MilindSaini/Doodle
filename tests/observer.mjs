@@ -6,20 +6,20 @@ const tracker = {get_window_app: w => w.app};
 const windowFor = (id, entryId = id) => ({
     app: {get_id: () => id, get_app_info: () => ({
         get_id: () => entryId, get_display_name: () => 'Éditeur',
-        get_categories: () => 'Utility;TextEditor;', get_generic_name: () => 'Texte',
+        get_executable: () => 'fixture', get_categories: () => 'Utility;TextEditor;', get_generic_name: () => 'Texte',
     })},
     get_title() { throw Error('unexpected read'); },
 });
 for (const id of ['firefox_firefox.desktop', 'org.mozilla.firefox.desktop', 'New.desktop']) {
     assert.deepEqual(api.identify(windowFor(id), tracker),
-        {id, name: 'Éditeur', category: 'TextEditor', generic: 'Texte'});
+        {id, name: 'Éditeur', category: id === 'New.desktop' ? 'TextEditor' : 'WebBrowser', generic: 'Texte'});
 }
 for (const w of [null, windowFor('window:1'), windowFor('foo.desktop', 'bar.desktop'),
     windowFor('/foo.desktop'), {app: {get_id: () => 'foo.desktop'}}])
     assert.equal(api.identify(w, tracker), null);
 console.log('PASS  Focused desktop entry verification and localized category hints');
 const policy = new api.Permissions();
-const id = 'firefox.desktop', w = windowFor(id);
+const id = 'viewer.desktop', w = windowFor(id);
 w.get_monitor = () => 0;
 w.get_workspace = () => null;
 let reads = 0;
@@ -50,7 +50,7 @@ assert.equal(take().pid, undefined);
 policy.set(id, 'ignore');
 assert.deepEqual(policy.snapshot(), {[id]: 'ignore'});
 assert.equal(new api.Permissions(policy.snapshot(), true).effective({id}, 'titles'), 'ignore');
-assert.equal(new api.Permissions({}, true).effective({id}, 'apps'), 'apps');
+assert.equal(new api.Permissions({}, true).effective({id, category: 'TextEditor'}, 'apps'), 'apps');
 console.log('PASS  Default deny, exact permissions, app-only spies and private gaps');
 let serial = 0;
 const windows = new api.Windows(() => 'uuid-' + ++serial);
@@ -86,3 +86,54 @@ for (let i = 0; i < 128; i++)
 assert(!many.set('extra.desktop', 'apps'));
 assert.equal(new api.Permissions(many.snapshot()).entries.size, 128);
 console.log('PASS  Terminal title guard, bounded grants and saved preference reload');
+
+for (const [id, category, ceiling] of JSON.parse(fs.readFileSync('tests/privacy-cases.json'))) {
+    for (const grants of [new api.Permissions({}, true), new api.Permissions({[id]: 'labels'})]) {
+        const surface = windowFor(id);
+        const entry = surface.app.get_app_info();
+        surface.app.get_app_info = () => ({...entry, get_categories: () => category,
+            get_executable: () => 'fixture', get_commandline: () => 'fixture %F'});
+        surface.get_workspace = () => null;
+        surface.get_monitor = () => 1;
+        surface.get_pid = () => 444;
+        if (ceiling === 'titles')
+            surface.get_title = () => '許可';
+        for (const privateState of [false, true]) {
+            surface.is_private = () => privateState;
+            const event = api.sample(surface, tracker, grants, 'titles');
+            if (privateState || ceiling === 'ignore')
+                assert.equal(event, null);
+            else if (ceiling === 'titles')
+                assert.equal(event.title, '許可');
+            else
+                assert.equal(event.title, '');
+        }
+    }
+}
+
+for (const hints of [{get_commandline: () => 'wrapper --app=https://example.invalid'},
+    {get_executable: () => null}, {get_categories: () => ''},
+    {get_supported_types: () => ['x-scheme-handler/https']}]) {
+    const custom = windowFor('custom.desktop');
+    const info = custom.app.get_app_info();
+    custom.app.get_app_info = () => ({...info, ...hints});
+    custom.get_monitor = () => 0;
+    custom.get_workspace = () => null;
+    assert(!api.sample(custom, tracker, new api.Permissions({}, true), 'titles')?.title);
+    assert(!api.unregistered(custom, tracker));
+}
+const secret = 'レポート ' + (await import('node:crypto')).randomUUID();
+let deniedReads = 0;
+for (const privateFlag of [true, false, undefined]) {
+    const browser = windowFor('org.mozilla.firefox.desktop');
+    browser.is_private = () => privateFlag;
+    browser.get_title = () => { deniedReads++; return secret; };
+    browser.get_pid = () => 321;
+    browser.get_monitor = () => privateFlag ? 0 : 1;
+    browser.get_workspace = () => null;
+    const event = api.sample(browser, tracker, new api.Permissions({}, true), 'titles');
+    assert(!JSON.stringify(event).includes(secret));
+    assert(privateFlag ? event === null : event.title === '');
+}
+assert.equal(deniedReads, 0);
+console.log('PASS  Browser identity, unknown metadata, custom launchers and localized canary');

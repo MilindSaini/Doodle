@@ -8,14 +8,14 @@ BROAD = 'What was I learning earlier?'
 
 
 class Answers(harness.HybridHarness, unittest.TestCase):
-    def points(self, titles=None, app='Google Chrome'):
+    def points(self, titles=None, app='Google Reader'):
         self.day = datetime.now().replace(hour=15, minute=0, second=0, microsecond=0) - timedelta(days=1)
         t = self.s.timeline
         t.clock = lambda: 0
         for minute, title in zip((37,44,46,49), titles or (
                 'python tutorial - Google Search', 'Python Tutorial', 'Cinema listings')):
             t.wall = lambda: self.day.replace(minute=minute).astimezone().isoformat()
-            self.visit(title=title+' - '+app, app=app, category='WebBrowser')
+            self.visit(title=title+' - '+app, app=app, category='TextEditor')
 
     def test_learning(self):
         self.points()
@@ -30,7 +30,7 @@ class Answers(harness.HybridHarness, unittest.TestCase):
 
     def test_latest(self):
         self.points()
-        result = self.ask(question='Which tab did I see last?')
+        result = self.ask(question='Which window did I see last?')
         self.assertIn('Cinema listings', str(result['facts']))
         self.assertIn('window', str(result['answer']).lower())
         self.assertFalse(self.jobs)
@@ -41,6 +41,7 @@ class Answers(harness.HybridHarness, unittest.TestCase):
         self.options.update({'hybrid-minilm':True,'hybrid-sharing':True})
         result = self.ask(question='How long did I spend on Python?')
         self.assertIn('No measured', str(result))
+        self.visit(title='', app='Google Chrome', category='WebBrowser')
         result = self.ask(question='Which browser was active?')
         self.assertIn('Google Chrome', result['answer']['fact'])
         self.assertNotIn('Cinema', str(result))
@@ -120,7 +121,7 @@ class Answers(harness.HybridHarness, unittest.TestCase):
         w = self.a.writer
         key = w.begin()
         for i,(start,length,title,activity) in enumerate(spans):
-            event = dict(app_id='code.desktop',app='Reader',event_id=str(i),title=title,
+            event = dict(category='TextEditor',app_id='code.desktop',app='Reader',event_id=str(i),title=title,
                          at=(day+timedelta(seconds=start)).astimezone().isoformat(),
                          seconds=length,activity=activity)
             self.assertTrue(w.submit(key,event,permission='title',save_titles=True))

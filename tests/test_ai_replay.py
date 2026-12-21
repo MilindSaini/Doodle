@@ -59,7 +59,7 @@ class Replay(HybridHarness, unittest.TestCase):
                 g = FIXTURE['generated'][key]
                 for i in range(g['count']):
                     stamp = instant(g['first_start']) + timedelta(seconds=i*g['step_seconds'])
-                    event = dict(event_id='generated'+str(i), at=stamp.isoformat(), seconds=g['duration_seconds'],
+                    event = dict(category='TextEditor',event_id='generated'+str(i), at=stamp.isoformat(), seconds=g['duration_seconds'],
                                  app_id=g['app']+'.desktop', app=g['app'], title=g['label_prefix']+str(i))
                     self.assertTrue(w.submit(session,event,permission='title',save_titles=True))
                     if i % 40 == 0:
@@ -69,7 +69,7 @@ class Replay(HybridHarness, unittest.TestCase):
             if rename:
                 app = 'unseen'+app
             seconds = int((instant(end)-instant(start)).total_seconds()) if end else 0
-            event = dict(event_id='visit'+key, at=instant(start).isoformat(), seconds=seconds,
+            event = dict(category='TextEditor',event_id='visit'+key, at=instant(start).isoformat(), seconds=seconds,
                          app_id=app+'.desktop', app=app, title=label, blocked=fields=='none',
                          activity={'idle':'idle','background_media':'media'}.get(kind,'foreground'))
             if kind == 'selected_tab':
@@ -346,13 +346,13 @@ class Replay(HybridHarness, unittest.TestCase):
         self.hosted()
         original = self.ask(question='rainwater',**self.dates)
         self.request('forget',scope={'everything':True},confirm=True)
-        self.grants.update({'unseenreader.desktop':'labels','unseenbrowser.desktop':'labels'})
+        self.grants.update({'unseenreader.desktop':'labels','unseenlibrary.desktop':'labels'})
         self.enable()
         self.populate(18,True)
         renamed = self.ask(question='rainwater',**self.dates)
         self.assertEqual(original['facts'],renamed['facts'])
         self.assertEqual(original['preview'],renamed['preview'])
-        self.assertIn('unseenbrowser',str(self.ask(question='Which app was active?',**self.dates)['facts']))
+        self.assertIn('unseenlibrary',str(self.ask(question='Which app was active?',**self.dates)['facts']))
 
     def test_calendar_and_languages(self):
         self.populate(1)
@@ -386,7 +386,7 @@ class Replay(HybridHarness, unittest.TestCase):
         session = writer.begin()
         for i in range(130):
             start = datetime.fromtimestamp(self.now-20000+i*60).astimezone()
-            event = dict(event_id=str(i),at=start.isoformat(),seconds=3,app_id='sheets.desktop',
+            event = dict(category='TextEditor',event_id=str(i),at=start.isoformat(),seconds=3,app_id='sheets.desktop',
                          app='sheets',title='Rainwater withheld '+str(i))
             self.assertTrue(writer.submit(session,event,permission='title',save_titles=True))
             if not i%40:
@@ -405,7 +405,7 @@ class Replay(HybridHarness, unittest.TestCase):
         # A visit saved in Kolkata crosses midnight when viewed in New York.
         writer = self.a.writer
         session = writer.begin()
-        event = dict(event_id='one',at=self.day+'T10:29:30+05:30',seconds=70,
+        event = dict(category='TextEditor',event_id='one',at=self.day+'T10:29:30+05:30',seconds=70,
                      app_id='reader.desktop',app='reader',title='Midnight crossing')
         self.assertTrue(writer.submit(session,event,permission='title',save_titles=True))
         writer.request('flush').result(3)
@@ -449,7 +449,7 @@ class Replay(HybridHarness, unittest.TestCase):
         self.populate(3)
         previous = (date.fromtimestamp(self.now)-timedelta(days=1)).isoformat()
         writer = self.a.writer
-        event = dict(event_id='early',at=previous+'T23:59:00+05:30',seconds=45,
+        event = dict(category='TextEditor',event_id='early',at=previous+'T23:59:00+05:30',seconds=45,
                      app_id='reader.desktop',app='reader',title='Literature review early')
         self.assertTrue(writer.submit(writer.begin(),event,permission='title',save_titles=True))
         writer.request('flush').result(3)

@@ -94,7 +94,8 @@ class Archive:
                 self.writer = None
                 self.failed = False
             if not self.writer and (self.enabled or self.pending() or (default_root()/'history.sqlite3').exists()):
-                self.writer = Writer()
+                registry = getattr(self.service, 'registry', None)
+                self.writer = Writer(registry=registry) if registry else Writer()
                 listen(self.writer.done, self.ended)
             if self.writer:
                 self.cleaning = True
@@ -247,7 +248,8 @@ class Archive:
             self.gap()
             return
         level = min(LEVELS.index(saved), LEVELS.index(actual))
-        terminal = row['category'] == 'TerminalEmulator'
+        from .adapters import ceiling
+        terminal = ceiling(app, row['category'], row['app']) != 'titles'
         if terminal or t.mode == 'apps':
             level = min(level, 1)
         if not level:

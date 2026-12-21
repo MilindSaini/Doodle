@@ -94,14 +94,17 @@ class MediaTests(unittest.TestCase):
         source = Sources(None, Mock())
         player = Playback(source, PREFIX + name, {}, True)
         player.get = Mock()
-        player.authorize(GLib.Variant('s', name))
+        with patch('companion.adapters.registered',return_value='titles'):
+            player.authorize(GLib.Variant('s', name))
         player.get.assert_not_called()
         player.policy = {name+'.desktop':'apps'}
-        player.authorize(GLib.Variant('s', name))
+        with patch('companion.adapters.registered',return_value='titles'):
+            player.authorize(GLib.Variant('s', name))
         player.status(GLib.Variant('s','Playing'))
         self.assertEqual(player.get.call_count, 1)
         player.policy[name+'.desktop']='titles'
-        player.authorize(GLib.Variant('s', name))
+        with patch('companion.adapters.registered',return_value='titles'):
+            player.authorize(GLib.Variant('s', name))
         player.status(GLib.Variant('s','Playing'))
         self.assertEqual(player.get.call_args.args[1], 'Metadata')
         player.title(GLib.Variant('a{sv}',{'xesam:title': GLib.Variant('s', '音楽'),

@@ -32,7 +32,7 @@ class Subjects(unittest.TestCase):
         sid = w.begin()
         for i,(offset,seconds,label,activity) in enumerate(rows):
             start = datetime.fromisoformat(self.c.day+'T09:00')+timedelta(seconds=offset)
-            self.assertTrue(w.submit(sid,dict(at=start.astimezone().isoformat(),title=label,
+            self.assertTrue(w.submit(sid,dict(category='TextEditor',at=start.astimezone().isoformat(),title=label,
                 app='Unseen'+str(i),app_id=f'unseen{i}.desktop',event_id=str(i),
                 seconds=seconds,activity=activity), permission='title',save_titles=True))
         w.request('flush').result(3)

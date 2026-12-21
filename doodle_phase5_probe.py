@@ -15,11 +15,11 @@ from unittest.mock import patch
 
 # Offsets, seconds and app names form a controlled reconstruction, not the user's log.
 VISITS = [
-    (0, 51, 'browser', 'Best mirrorless cameras for beginners'),
-    (120, 75, 'browser', 'Photography exposure tutorial'),
+    (0, 51, 'library', 'Best mirrorless cameras for beginners'),
+    (120, 75, 'library', 'Photography exposure tutorial'),
     (240, 131, 'viewer', 'Camera lens comparison'),
     (371, 119, 'sheets', 'Photography equipment budget.rtf'),
-    (490, 60, 'browser', 'Cricket highlights'),
+    (490, 60, 'library', 'Cricket highlights'),
 ]
 LABELS = [row[3] for row in VISITS]
 QUESTION = 'What was I researching about photography?'
@@ -37,7 +37,7 @@ def populate(case, large):
         visits += [(600+i*60, 55, 'reader', f'Community garden plan {i%3}') for i in range(15)]
         visits += [(1800+i*45, 3, 'reader', f'Unsorted sample {i}') for i in range(400)]
     for index, (offset, duration, app, title) in enumerate(visits):
-        event = dict(event_id='visit'+str(index), app=app, app_id=app+'.desktop',
+        event = dict(category='TextEditor',event_id='visit'+str(index), app=app, app_id=app+'.desktop',
                      title=title, activity='foreground', seconds=duration,
                      at=(start+timedelta(seconds=offset)).isoformat())
         case.assertTrue(writer.submit(sid,event,permission='title',save_titles=True))

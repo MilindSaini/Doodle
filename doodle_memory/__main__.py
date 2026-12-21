@@ -19,7 +19,7 @@ def demo():
                 ('Brave','JWT authentication reference',180),
                 ('Terminal','This title must never be stored',60)]):
             e=dict(event_id=f'e{i}',app_id=app.lower().replace(' ','')+'.desktop',
-                   app=app,title=title,at=(base+timedelta(minutes=i*10)).isoformat(),
+                   app=app,category=('Development','WebBrowser','TerminalEmulator')[i],title=title,at=(base+timedelta(minutes=i*10)).isoformat(),
                    seconds=seconds,marked=i==0,goal='Fix JWT authentication',
                    next_step='Check the token expiry test',workspace=2,monitor=1)
             if not writer.submit(token,e,permission='app' if i==2 else 'title',
@@ -54,7 +54,8 @@ def main():
     if not (a.root/'history.sqlite3').exists():
         if a.command!='purge': print('No database at this location.')
         return
-    with History(a.root) as db:
+    from companion.adapters import registered
+    with History(a.root, registry=registered) as db:
         if a.command=='purge': return  # Opening performs cleanup.
         if a.command=='resume': result=db.resume()
         elif a.command=='summary': result=db.summary(a.day)

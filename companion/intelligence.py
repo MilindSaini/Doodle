@@ -95,11 +95,22 @@ class Day:
             item[1] += self.count[key]
             if self.seconds[key] > item[3]:
                 item[2],item[3] = r,self.seconds[key]
-        ranked = sorted(groups.values(),key=lambda x:(x[0]+min(x[1],10)*2+30*bool(x[2].group),x[2].at),reverse=True)
+        ranked = sorted(groups.values(),key=lambda x:(x[0],bool(x[2].group),x[1],x[2].at),reverse=True)
         top = ranked[:4]
         cards = [dict(label=r.content or r.label, seconds=int(seconds),visits=n,confirmed=bool(r.group))
                  for seconds,n,r,_ in top]
-        return dict(seconds=int(self.total),groups=cards,other=int(self.total)-sum(c['seconds'] for c in cards),
+        total = round(self.total)
+        # Apportion fractions after rounding the union once. The displayed
+        # remainder must never become negative or invent a new activity.
+        other = max(0,self.total-sum(g[0] for g in top))
+        buckets = [g[0] for g in top] + [other]
+        seconds = list(map(int,buckets))
+        fractions = sorted(range(len(buckets)),key=lambda i:buckets[i]-seconds[i],reverse=True)
+        for i in fractions[:total-sum(seconds)]:
+            seconds[i] += 1
+        for i,card in enumerate(cards):
+            card['seconds'] = seconds[i]
+        return dict(seconds=total,groups=cards,other=seconds[-1],
                     distinct=len(self.distinct),partial=self.partial), [r for _,_,r,_ in top]
 
 
@@ -109,15 +120,16 @@ class Subject:
     reasons: dict = field(default_factory=dict)
     seeds: set = field(default_factory=set)
     possible: set = field(default_factory=set)
+    manual: set = field(default_factory=set)
     excluded: set = field(default_factory=set)
     ambiguous: bool = False
 
     @property
     def accepted(self):
-        return self.reasons.keys() - self.possible - self.excluded
+        return self.reasons.keys() - self.possible - self.excluded - self.manual
 
 
-def resolve(rows, signals, exact=False):
+def resolve(rows, signals, exact=False, decision=None):
     """One hop from literal or confirmed seeds. Never chain through a guess."""
     seeds = [r for r in rows if r.direct or r.goal_match]
     result = Subject(seeds={r.ref for r in seeds if r.direct})
@@ -129,6 +141,19 @@ def resolve(rows, signals, exact=False):
     result.ambiguous = bool(seeds and not exact and not compatible(
         [replace(r,segment='') for r in seeds]))
     if exact or result.ambiguous:
+        return result
+    if decision is not None:
+        members=seeds.copy()
+        for key,reason in [('accepted','supported group'),('possible','possible semantic match')]:
+            for i in decision[key]:
+                r=rows[i]
+                if r.ref in result.reasons or not r.model or not compatible(members+[r]):
+                    continue
+                result.reasons[r.ref]=reason
+                if key=='possible':
+                    result.possible.add(r.ref)
+                else:
+                    members.append(r)
         return result
     if not seeds and signals:
         # Competing strong candidates cannot resolve a correction by a small
@@ -200,13 +225,37 @@ def measure(rows, blocked, subject, saved):
                 seconds = end-start-removed
             total += seconds
             included[r.ref] = seconds
-        return int(total),overlap,idle,included
+        return round(total),round(overlap),round(idle),included
     ids = subject.accepted
     total,overlap,idle,amounts = union(ids)
     literal = union(ids & subject.seeds)[0]
     members = [dict(label=r.label,at=r.at,recorded=r.seconds,seconds=amounts.get(r.ref,0),included=r.ref in ids,
+                    additional=union(ids | {r.ref})[0]-total if r.ref not in ids else 0,
                     reason=subject.reasons[r.ref],possible=r.ref in subject.possible) for r in rows]
-    return members,dict(seconds=total,literal=literal,overlap=overlap,blocked=idle,
+    return members,dict(seconds=total,possible=union(ids | subject.possible)[0]-total,literal=literal,overlap=overlap,blocked=idle,
                         excluded=union(ids | subject.excluded)[0]-total if subject.excluded else 0,
                         first=min((r.at for r in rows if r.ref in ids),default=None),
                         first_literal=min((r.at for r in rows if r.ref in ids & subject.seeds),default=None))
+
+
+def leading(rows):
+    """Rank independent repeated anchors. Never connect a chain through an intermediate label."""
+    from doodle_hybrid.engine import matching_terms, terms
+    from doodle_hybrid.topics import phrases
+    groups = {}
+    for r in sorted(rows,key=lambda item:item.at):
+        keys = set()
+        if r.group:
+            keys.add(('goal',r.group))
+        if r.model:
+            keys.update(('phrase',key) for key in phrases(r) if ' ' in key)
+            keys.update(('term',key) for key in matching_terms(terms(r.content or r.label)) if len(key)>=5)
+        for kind,key in sorted(keys):
+            groups.setdefault((r.segment,kind,key),[]).append(r)
+    supported = []
+    for (_,kind,_),group in groups.items():
+        if len(group) < (3 if kind=='term' else 2) or not compatible(group):
+            continue
+        returns = sum(a.at+a.seconds < b.at for a,b in zip(group,group[1:]))
+        supported.append(((kind=='goal',sum(r.seconds for r in group),returns,len(group),group[-1].at),group))
+    return max(supported,key=lambda item:item[0])[1] if supported else []

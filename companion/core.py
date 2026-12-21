@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 import re
 from typing import Callable
+from .adapters import WEB
 
 # Only the GNOME adapter knows how to translate desktop IDs into these names.
 APPS = frozenset({"VS Code", "Chrome", "Chromium", "Firefox", "Files"})
@@ -55,6 +56,8 @@ class Recall:
                 self.previous = self.current
             self.current = None
             return
+        if WEB.search(app):
+            title = ''
         old = self.current
         location = (max(0, monitor), max(0, workspace))
         if old and (old.app, old.title) == (app, title):

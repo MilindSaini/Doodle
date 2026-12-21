@@ -205,7 +205,19 @@ class PackagingTests(unittest.TestCase):
                         modules = [node.module] if node.module else [a.name for a in node.names]
                         for dependency in modules:
                             self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
-        self.assertEqual(len(files), 56)
+        self.assertEqual(len(files), 58)
+
+    def test_upgrade_version_fifteen(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        for name in set(manifest) - set(manage.V15):
+            layout.files[name].unlink()
+            del manifest[name]
+        self.assertEqual(len(manifest), 56)
+        layout.manifest.write_text(json.dumps(manifest))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
 
     def test_upgrade_version_fourteen(self):
         layout = self.layout

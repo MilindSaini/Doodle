@@ -1,5 +1,7 @@
 """Seven-day local history. Pass only completed, policy-approved Phase 3 spans."""
 from __future__ import annotations
+from companion.adapters import ceiling
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -74,7 +76,10 @@ def prepare(event, *, session, permission, save_titles=False, save_notes=False,
     if type(seconds) is not int or not 0 < seconds <= 86400:
         return ()
     category = _string(event.get('category'),40)
-    terminal = terminal or event.get('adapter') == 'terminal' or 'terminal' in (category or '').casefold()
+    cap = ceiling(app_id, category, app)
+    if cap == 'ignore':
+        return ()
+    terminal = cap != 'titles' or terminal or event.get('adapter') == 'terminal' or 'terminal' in (category or '').casefold()
     title = tab = project = filename = goal = note = None
     if save_titles is True and permission in ('title','label') and not terminal:
         title = _string(event.get('title'),180)
@@ -139,9 +144,14 @@ _TOTALS = """
 """
 
 
+_VISIBLE = '''permitted(app_id,app,category,
+    source!='app_only' OR title IS NOT NULL OR tab_label IS NOT NULL OR project IS NOT NULL
+    OR filename IS NOT NULL OR next_step IS NOT NULL OR goal IS NOT NULL)'''
+
+
 class History:
     """Single-threaded SQLite repository. Use inside the backend worker only."""
-    def __init__(self, root=None, *, clock=time.time):
+    def __init__(self, root=None, *, clock=time.time, registry=None):
         self.clock = clock
         self.pending_links = {}
         root = Path(root) if root is not None else default_root()
@@ -158,6 +168,18 @@ class History:
             os.close(fd)
         db = self.db = sqlite3.connect(self.path, timeout=1.5, cached_statements=24)
         db.row_factory=sqlite3.Row
+        # Query predicate, never a migration. Apply before matching or LIMIT.
+        @lru_cache(maxsize=128)
+        def permitted(app_id, app, category, detailed):
+            cap = ceiling(app_id, category, app)
+            if cap == 'ignore' or (detailed and cap != 'titles'):
+                return False
+            if registry:
+                local = registry(app_id, app)
+                return local == 'titles' or (not detailed and local == 'apps')
+            return True
+        self.clear_policy_cache = permitted.cache_clear
+        db.create_function('permitted', 4, permitted)
         try:
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('PRAGMA trusted_schema=OFF')
@@ -212,6 +234,7 @@ class History:
     def _cut(self): return int(self.clock())-RETENTION
 
     def purge(self):
+        self.clear_policy_cache()
         cut = self._cut()
         expiry = self.next_expiry()
         if expiry is None or expiry > self.clock():
@@ -271,7 +294,7 @@ class History:
     def summary(self, day=None):
         self.purge()
         args=[self._cut()]
-        where='start_s>? AND end_s<=?'
+        where=_VISIBLE+' AND start_s>? AND end_s<=?'
         args.append(int(self.clock()))
         if day is not None:
             where+=' AND day=?'
@@ -284,7 +307,7 @@ class History:
         """Totals are derived at read time so they expire with the evidence."""
         self.purge()
         sql = ("SELECT app_id, app, " + _TOTALS +
-               " FROM spans WHERE day=? AND start_s>? AND end_s<=? GROUP BY app_id,app "
+               " FROM spans WHERE "+_VISIBLE+" AND day=? AND start_s>? AND end_s<=? GROUP BY app_id,app "
                "ORDER BY focus_seconds DESC,app LIMIT 100")
         return [dict(row) for row in self.db.execute(sql, (_day(day), self._cut(), int(self.clock())))]
 
@@ -295,7 +318,7 @@ class History:
         columns = ("id, app_id, app, day, local_time, start_s, end_s, end_s-start_s AS seconds, "
                    "source, title, tab_label, filename, project, workspace, monitor, "
                    "marked, goal, next_step, activity")
-        base = ("SELECT " + columns + " FROM spans WHERE start_s>? AND end_s<=? "
+        base = ("SELECT " + columns + " FROM spans WHERE "+_VISIBLE+" AND start_s>? AND end_s<=? "
                 "AND activity='foreground' ")
         result = {}
         for key, clause in (("last", ""), ("marked", "AND marked=1 ")):
@@ -308,7 +331,7 @@ class History:
         self.purge()
         if type(limit) is not int or not 1<=limit<=100:
             raise ValueError('Limit must be 1 to 100')
-        where=['start_s>?', 'end_s<=?']
+        where=[_VISIBLE,'start_s>?', 'end_s<=?']
         values=[self._cut(), int(self.clock())]
         if day is not None:
             where.append('day=?')
@@ -403,7 +426,7 @@ class History:
         # days). An old day string may reflect a different timezone.
         begin = int(datetime.fromisoformat(_day(first)).timestamp())
         end = int((datetime.fromisoformat(_day(last))+timedelta(days=1)).timestamp())
-        where = ["s.start_s>=?", "s.start_s<?", "s.start_s>?", "s.end_s<=?"]
+        where = [_VISIBLE, "s.start_s>=?", "s.start_s<?", "s.start_s>?", "s.end_s<=?"]
         args = [begin-86400 if duration else begin, end, self._cut(), int(self.clock())]
         if duration:
             where.append('s.end_s>?')
@@ -413,12 +436,12 @@ class History:
         if marked:
             where.append('s.marked=1')
         if goal:
-            where.append("(s.activity!='foreground' OR m.goal=?)")
+            where.append("(s.activity!='foreground' OR m.membership_id=?)")
             args.append(goal)
         order = 'ASC' if duration else 'DESC'
         sql = """SELECT s.id,s.start_s,s.end_s,s.app_id,s.app,s.activity,s.category,s.title,
-                  s.tab_label,s.source,s.marked,s.next_step,s.session AS segment,m.goal AS membership
-                  FROM spans s LEFT JOIN memberships m ON m.span=s.id WHERE """ + ' AND '.join(where)
+                  s.tab_label,s.source,s.marked,s.next_step,s.session AS segment,m.membership_id AS membership
+                  FROM spans s LEFT JOIN (SELECT span,goal AS membership_id FROM memberships) m ON m.span=s.id WHERE """ + ' AND '.join(where)
         cursor = self.db.execute(sql + f' ORDER BY s.start_s {order},s.id {order}', args)
         def pages():
             while page := cursor.fetchmany(64):
@@ -436,10 +459,10 @@ class History:
     def load_goals(self):
         self.purge()
         goals = {r['id']:dict(r) for r in self.db.execute('SELECT * FROM goals LIMIT 32')}
-        links = dict(self.db.execute('SELECT span,goal FROM memberships LIMIT 512'))
+        links = dict(self.db.execute('SELECT span,m.link FROM (SELECT span,goal AS link FROM memberships) m JOIN spans s ON m.span=s.id WHERE '+_VISIBLE+' LIMIT 512'))
         places = {}
-        for row in self.db.execute('''SELECT m.goal AS gid, s.app, s.day, s.start_s FROM memberships m
-                JOIN spans s ON s.id=m.span ORDER BY s.start_s DESC'''):
+        for row in self.db.execute('''SELECT m.link AS gid, s.app, s.day, s.start_s FROM (SELECT span,goal AS link FROM memberships) m
+                JOIN spans s ON s.id=m.span WHERE '''+_VISIBLE+''' ORDER BY s.start_s DESC'''):
             places.setdefault(row['gid'], (row['app'] + ' · ' + row['day'], row['start_s'] + RETENTION))
         return goals, links, places
 

@@ -22,7 +22,7 @@ class Adapters(unittest.TestCase):
 
     def test_generic(self):
         from companion.adapters import capability
-        for name in ['Postman', 'DBeaver', 'chromium-addon'] + [f'New{i}' for i in range(100)]:
+        for name in ['Postman', 'DBeaver'] + [f'New{i}' for i in range(100)]:
             result = capability(name + '.desktop', 'Development', 'Notes.java - Test', True)
             self.assertEqual(result, dict(adapter='generic', project=None, filename=None,
                                           selection='pending'))

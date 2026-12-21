@@ -25,7 +25,8 @@ class Writer:
     A failed database operation stops ingestion. Reopen after resolving the failure.
     """
 
-    def __init__(self, root=None, *, clock=time.time, batch_seconds=5, zone=None):
+    def __init__(self, root=None, *, clock=time.time, batch_seconds=5, zone=None, registry=None):
+        self.registry = registry
         self._root, self._clock, self._zone = root, clock, zone
         self._interval = max(.05, min(batch_seconds, 15))
         self._jobs = Queue(maxsize=128)
@@ -49,6 +50,12 @@ class Writer:
                terminal=False):
         if not token or token != self._session or self.done.done() or self._closed:
             return False
+        if self.registry:
+            cap = self.registry(event.get('app_id'), event.get('app'))
+            if cap == 'ignore':
+                return False
+            if cap == 'apps':
+                permission = 'app'
         rows = prepare(event, session=token, permission=permission, save_titles=save_titles,
                        save_notes=save_notes, terminal=terminal, zone=self._zone)
         if not rows:
@@ -100,7 +107,7 @@ class Writer:
         current = None
         batch = []
         try:
-            with History(self._root, clock=self._clock) as db:
+            with History(self._root, clock=self._clock, registry=self.registry) as db:
                 expiry = db.next_expiry()
                 _finish(self.ready, True)
                 deadline = None

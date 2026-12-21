@@ -11,7 +11,7 @@ const Adapter = new Function('Extension', 'Gio', 'GLib',
 const loop = new GLib.MainLoop(null, false);
 const adapter = new Adapter();
 const steps = [['titles'], ['focus', 'VS Code', 'Login.java', 1, 2], ['mark'],
-    ['focus', 'Chrome', 'Documentation', 2, 1], ['focus', 'Chrome', 'YouTube', 2, 1],
+    ['focus', 'Files', 'Documentation', 2, 1], ['focus', 'Files', 'YouTube', 2, 1],
     ['recall'], ['off']];
 let passed = false;
 adapter._live = true;
@@ -41,8 +41,8 @@ adapter._clearView = () => {
         adapter._phase = {pulse() {}, suggest() {}, matches: [], valid: () => true, permissions: {all: true, snapshot: () =>
             ({'code.desktop': 'titles'})}};
         const window = (id, title) => ({app_id: id + '.desktop', app: id, title,
-            monitor: 1, workspace: 1, category: 'Other', window_ref: GLib.uuid_string_random()});
-        const browser = window('firefox', 'Documentation');
+            monitor: 1, workspace: 1, category: 'TextEditor', window_ref: GLib.uuid_string_random()});
+        const browser = window('reviewer', 'Documentation');
         steps.push(['invalidate'], ['focus', window('code', 'Login.java')], ['mark'],
             ['invalidate'], ['focus', browser], ['invalidate'], ['focus', {...browser, title: 'YouTube'}],
             ['recall'], ['off']);

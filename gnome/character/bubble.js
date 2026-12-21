@@ -81,7 +81,8 @@ export class Bubble {
         else {
             this.controls.push(button);
             // Handle navigation before St consumes the focused button's key event.
-            button.connect('key-press-event', (_actor, event) => this._key(event));
+            button.connect('key-press-event', (_actor, event) =>
+                this.buttons?.get(key) === button ? this._key(event) : Clutter.EVENT_STOP);
             button.connect('clicked', () => {
                 if (this.buttons?.get(key) !== button)
                     return;
@@ -103,7 +104,12 @@ export class Bubble {
             return Clutter.EVENT_PROPAGATE;
         const key = event.get_key_symbol();
         const focus = global.stage.get_key_focus();
-        if (key === Clutter.KEY_Escape)
+        // Explicit activation only for opening Review. St owns Send once.
+        // Never activate an actor replaced by an asynchronous reply.
+        if (focus && focus === this.buttons.get('review-question') &&
+            [Clutter.KEY_space, Clutter.KEY_Return, Clutter.KEY_KP_Enter].includes(key))
+            this.action('review-question');
+        else if (key === Clutter.KEY_Escape)
             this.action('back');
         else if ([Clutter.KEY_space, Clutter.KEY_Return, Clutter.KEY_KP_Enter].includes(key) &&
             focus === this.buttons.get('answer'))
@@ -118,6 +124,8 @@ export class Bubble {
             const next = key === Clutter.KEY_Home ? 0 : key === Clutter.KEY_End ? list.length - 1 :
                 (index + list.length + (reverse ? -1 : 1)) % list.length;
             const target = list[next];
+            if (!target)
+                return Clutter.EVENT_PROPAGATE;
             target.grab_key_focus();
             if (this.rows.includes(target)) {
                 const adj = this._adjustment();
@@ -231,7 +239,8 @@ export class Bubble {
             return GLib.SOURCE_REMOVE;
         });
         if (focused)
-            (this.rows[0] || this.buttons.get('answer') || this.controls[0]).grab_key_focus();
+            (card.preview ? (this.buttons.get('answer-question') || this.controls[0]) :
+                (this.rows[0] || this.buttons.get('answer') || this.controls[0])).grab_key_focus();
         if (animate) {
             this.actor.opacity = old ? 180 : 0;
             this.actor.set_scale(.96, .96);

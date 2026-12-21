@@ -61,6 +61,8 @@ def run():
                     if error.errno not in (errno.ENOTCONN, errno.ECONNABORTED):
                         raise
                 time.sleep(.05)
+            if (root/'resources').exists():
+                print((root/'resources').read_text().strip())
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
@@ -97,6 +99,18 @@ def desktop():
             time.sleep(0.1)
         else:
             raise SystemExit('Timed out waiting for the Doodle extension')
+        # Only the two disposable child processes. Includes compositor and software rendering.
+        snapshots = []
+        for name, child in [('GNOME Shell',compositor),('Service',worker)]:
+            proc = Path('/proc', str(child.pid))
+            if (proc/'status').is_file():
+                status = (proc/'status').read_text().splitlines()
+                rss, peak = (int(next(line.split()[1] for line in status if line.startswith(key)))
+                             for key in ('VmRSS:', 'VmHWM:'))
+                cpu = sum(map(int,(proc/'stat').read_text().rsplit(')',1)[1].split()[11:13]))
+                snapshots.append(f'{name} RSS {rss/1024:.2f} MiB, peak {peak/1024:.2f} MiB, '
+                                 f'{cpu/os.sysconf("SC_CLK_TCK"):.2f} s CPU since launch')
+        (root/'resources').write_text('\n'.join(snapshots))
         env = dict(os.environ, GSETTINGS_BACKEND='memory',
                    DBUS_SESSION_BUS_ADDRESS='unix:path=/dev/null')
         subprocess.run([sys.executable, '-B', '-m', 'tests.settings_smoke'],

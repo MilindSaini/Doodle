@@ -59,7 +59,8 @@ V12 = (*V11, 'companion/hybrid.py', 'companion/hybrid_worker.py',
 
 
 V14 = (*V12, 'companion/answers.py', 'doodle_hybrid/topics.py')
-RUNTIME = (*V14, 'companion/intelligence.py')
+V15 = (*V14, 'companion/intelligence.py')
+RUNTIME = (*V15, 'companion/bge_worker.py', 'doodle_hybrid/discovery.py')
 
 
 def source_path(name):
@@ -153,7 +154,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]

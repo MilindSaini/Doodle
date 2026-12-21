@@ -13,7 +13,21 @@ def canonical_question(question):
     q = ' '.join(question.casefold().strip(' ?!.।').split())
     if re.search(r'\bkal\b|कल', q):
         return question
+    if QUOTED.search(q):
+        return question
+    words = terms(q)
+    if 'aaj' in words and {'kya','kiya'} <= words:
+        return 'summarize today'
+    if {'zyada','time'} <= words:
+        return 'most time'
+    if 'संबंधित' in words:
+        return 'which activities are related'
+    if {'isse','pehle'} <= words:
+        return 'before that'
+    if re.fullmatch(r'(?:मैंने )?कितना समय(?: बिताया)?',q):
+        return 'how long on it'
     for pattern, template in (
+            (r'how much time (?:maine |mene )?(.+?) (?:mein|pe|par) spend kiya', 'how long on {}'),
             (r'(?:maine |mene )?(.+?) (?:ko )?(?:pehli|pahli) baar kab dekha(?: tha)?', 'when did i first see {}'),
             (r'(?:maine |mene )?(.+?) (?:par|pe) kitna (?:samay|time|waqt)(?: bitaya| laga| spend kiya)?', 'how long on {}'),
             (r'(?:मैंने )?(.+?) (?:को )?पहली बार कब देखा(?: था)?', 'when did i first see {}'),
@@ -26,8 +40,10 @@ def canonical_question(question):
 
 
 QUOTED = re.compile(r"""["“‘']([^"”’']+)["”’']""")
-RELATIONS = {'which activities might be related','what connects these activities',
-             'what goes together','which activities are related','what activities are related'}
+def relation(q):
+    words = terms(q)
+    return bool(words & {'related','relate','connection','connections','connects','connect','together'}
+                and words & {'these','those','them','activities','what','which'})
 
 
 @dataclass(frozen=True)
@@ -43,36 +59,102 @@ class Query:
     last: str | None
     goal: str | None
     words: frozenset
+    language: str = 'unspecified'
+    pair: tuple = ()
+    exclusions: tuple = ()
+    phrase: str = ''
 
     @property
     def broad(self):
-        return not self.topic and bool(self.words & BROAD)
+        return not self.topic and (self.intent == 'relationship' or bool(self.words & BROAD))
 
     @property
     def identity(self):
         # Compare named follow-ups without retaining question text.
-        return sha256(repr((sorted(self.topic),self.literal,self.periods)).encode()).digest()
+        return sha256(repr((sorted(self.topic),self.literal,self.periods,self.exclusions,self.language)).encode()).digest()
 
 
 def plan(question, action, data):
-    text = canonical_question(question) if action in ('search','compare') else question
-    intent = route(text) if action == 'search' else action
-    if action == 'compare' and route(text) == 'summary':
+    english = data.get('englishVersion') == 1
+    text = question if english or action not in ('search','compare') else canonical_question(question)
+    exclusions = ()
+    if english:
+        # Mask quoted ranges without changing offsets in the original text.
+        plain = QUOTED.sub(lambda m: '_' * len(m[0]), text)
+        negative = re.search(r'\s+(?:excluding|except|without|not)\s+', plain, re.I)
+        if negative:
+            term = text[negative.end():].strip(' ?!.“”"').casefold()
+            exclusions = (term,) if term else ()
+            text = text[:negative.start()]
+
+    intent = route(text,english) if action == 'search' else action
+    if action == 'compare' and route(text,english) == 'summary':
         intent = 'summary'
     quoted = QUOTED.search(text)
     words = terms(QUOTED.sub('',text))
-    return Query(question,text,intent,frozenset(keywords(text)),quoted[1].casefold() if quoted else '',
+    language = 'en' if english else ('hi' if re.search('[अ-ॿ]',question) else 'hi-Latn'
+                if terms(question) & {'maine','mene','kitna','aaj','kal','pehli','kiya'} else 'unspecified')
+    pair = data.get('pair',[])
+    if type(pair) is not list or (pair and (intent!='relationship' or len(pair)!=2)):
+        raise ValueError
+    topic = keywords(text)
+    if intent == 'interruptions':
+        topic -= {'interrupted','interrupt','interruptions','unrelated','research','task'}
+    if intent == 'compare_days':
+        words -= {'today','yesterday'}
+        topic = set()
+    if not quoted and intent in ('after','apps','recent_member','main','overview','largest'):
+        topic = set()
+    phrase=''
+    if english:
+        if intent=='relationship' and 'two' in words and not pair:
+            intent='choose_pair'
+        if intent=='summary' and topic=={'day'}:
+            topic=set()
+            if not data.get('first'):
+                words.add('today')
+        if intent=='continue':
+            topic-={'should','continue','resume'}
+        if intent=='search' and not topic and not words & BROAD and not quoted:
+            intent='rephrase'
+        phrase=' '.join(w for w in text.strip(' ?!').split() if terms(w)&topic)
+    return Query(question,text,intent,frozenset(topic),quoted[1].casefold() if quoted else '',
                  bool(words & {'it','them','that','this','those'}),
                  tuple(sorted(words & {'morning','evening','afternoon'})),
-                 data.get('first'),data.get('last'),data.get('goal'),frozenset(words))
+                 data.get('first'),data.get('last'),data.get('goal'),frozenset(words),language,tuple(pair),exclusions,phrase)
 
 
-def route(question):
+def route(question, english=False):
     q = ' '.join(question.casefold().strip(' ?!.').split())
     q = QUOTED.sub('subject',q)
-    if q in RELATIONS:
+    words = terms(q)
+    if 'compare' in words and ({'today','yesterday'} <= words or 'days' in words):
+        return 'compare_days'
+    if words & {'interrupted','interruptions','unrelated','interrupt'}:
+        return 'interruptions'
+    if relation(q):
+        if 'last' in words and 'related' in words:
+            return 'recent_member'
         return 'relationship'
-    if re.search(r'\b(kal|shaam|yesterday evening|last night)\b|कल|शाम', q):
+    if {'last','related'} <= words:
+        return 'recent_member'
+    if 'after' in words and words & {'that','it','this','them'}:
+        return 'after'
+    if words & {'applications','apps'} and words & {'use','used'}:
+        return 'apps'
+    if words & {'finish','finished','complete','completed','purchase','buy','submit','send'} and 'did' in words:
+        return 'unobservable'
+    if words & {'inside','contents','written'} and words & {'what','which'}:
+        return 'contents'
+    if words & {'most','longest'} and words & {'time','spend','spent','longest'}:
+        return 'largest'
+    if words & {'main','primary','dominant'} and words & {'activity','task','focus','work'}:
+        return 'main'
+    if 'latest' in words or ('last' in words and 'where' in words):
+        return 'last'
+    if 'where' in words and words & {'leave','left'}:
+        return 'when'
+    if not english and re.search(r'\b(kal|shaam|yesterday evening|last night)\b|कल|शाम', q):
         return 'clarify'
     if re.match(r'how (long|much time)\b|daily total|total time|time spent|foreground time', q):
         return 'duration'
@@ -91,6 +173,8 @@ def route(question):
         return 'last'
     if re.search(r'\b(summarize|summarise|summary|overview)\b', q):
         return 'summary'
+    if words & {'today','yesterday','morning','evening','afternoon'} and 'about' not in words and not keywords(q):
+        return 'overview'
     return 'search'
 
 
@@ -106,9 +190,21 @@ def keywords(q):
     quoted = QUOTED.search(q)
     if quoted:
         return terms(quoted[1])
-    if ' '.join(q.casefold().strip(' ?!.').split()) in RELATIONS:
+    if relation(q):
         return set()
-    return terms(q) - FILLER - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
+    words = terms(q)
+    if 'research' in words and (words - FILLER - {'research','where','leave','suggest','next','step'}
+                                or 'summarize' in words):
+        words -= {'research'}
+    if 'leave' in words or 'left' in words:
+        words -= {'where','leave','left'}
+    if 'explain' in words:
+        words -= {'explain','simple','english','plain','language'}
+    if 'summarize' in words and 'suggest' in words:
+        words -= {'next','step'}
+    if 'trying' in words:
+        words -= {'trying','been','have','achieve'}
+    return words - FILLER - {'latest','where','are','be','preparing','planning','practicing','subject'} - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
                                 'overview','related','windows','comparing','two','please','during',
                                 'connects','these','those','between','connection','might','suggest'}
 
@@ -174,6 +270,10 @@ class Shortlist:
                 self.matches.sort(key=lambda x:x[0], reverse=True)
                 del self.matches[64:]
 
+    def retained_refs(self):
+        return ({r.ref for r in self.pool} | {r.ref for r in self.near} |
+                {r.ref for r in self.buckets.values()} | {r.ref for _,r in self.matches})
+
     def finish(self):
         if self.count <= MAX_ROWS:
             return list(self.pool)
@@ -196,6 +296,8 @@ def select(stream, action, plan, today, saved, stats):
     if plan.literal:
         anchor = plan.literal
     previous = None
+    predecessor = None
+    candidates = []
     partial = partial_last = None
     best = 0
     first = None
@@ -241,6 +343,13 @@ def select(stream, action, plan, today, saved, stats):
             else:
                 active = max(active,raw['end_s'])
             continue
+        if action == 'after':
+            if r.ref == stats.get('anchor'):
+                if previous and previous.segment == r.segment and (not saved or raw['end_s'] >= previous.at):
+                    return [previous], None
+                break
+            previous = r
+            continue
         if action == 'previous':
             if previous:
                 newer, identity = previous
@@ -249,11 +358,17 @@ def select(stream, action, plan, today, saved, stats):
                 if identity and identity == raw.get('identity') and r.label == newer.label:
                     continue
                 gap = saved and raw['end_s'] < newer.at
-                return [r], 'There was a gap before the next observation.' if gap else None
+                found = ([r], 'There was a gap before the next observation.' if gap else None)
+                if plan.language!='en' or pronoun or not anchor:
+                    return found
+                predecessor=found
+                previous=None
             pronoun = not plan.literal and anchor in ('it', 'that', 'this')
             if (pronoun and r.ref == stats.get('anchor')) or (
                     not pronoun and (not anchor or anchor in (
                     r.content.casefold(),r.label.casefold(),raw['app'].casefold()))):
+                if predecessor:
+                    return [], 'Repeated target. Choose a narrower time range.'
                 previous = (r,raw.get('identity'))
             continue
         if action == 'last' and 'tab' in q and r.kind != 'tab' and (
@@ -277,6 +392,8 @@ def select(stream, action, plan, today, saved, stats):
                 partial = r
             continue
         if action == 'continue':
+            if len(candidates) < MAX_ROWS:
+                candidates.append(replace(r,seconds=raw['end_s']-r.at if saved else raw['seconds']))
             last = last or r
             if not r.marked:
                 continue
@@ -287,8 +404,10 @@ def select(stream, action, plan, today, saved, stats):
                 continue
         if action in ('last','mark','object','app'):
             return [r], None
+    if action == 'previous' and predecessor:
+        return predecessor
     if action == 'duration':
-        return int(seconds + max(0,active-max(cursor,blocked))), oldest
+        return round(seconds + max(0,active-max(cursor,blocked))), oldest
     if action == 'when':
         if last is None and partial:
             return [partial_last if 'last' in q else partial], 'partial'
@@ -296,7 +415,11 @@ def select(stream, action, plan, today, saved, stats):
             return ([first if 'first' in q else last] if last else []), None
         return ([first,last] if first != last else [last] if last else []), None
     if action == 'continue':
-        return ([last] if last else []), ''
+        from .intelligence import leading
+        current = next((r for r in candidates if r.group and r.group == stats.get('active_goal')),None)
+        supported = leading(candidates)
+        target = current or (supported[-1] if supported else None)
+        return ([target] if target else []), ''
     return [], None
 
 
@@ -321,22 +444,28 @@ def compose(rows, action, question, decision=None, note='', corpus=(), **details
     def reply(fact, interpretation='', suggestion='', explanation=''):
         return Answer(fact, interpretation, suggestion, tuple(range(len(rows))),
                       explanation=explanation, **details)
+    if not rows and action == 'continue':
+        return reply('Which activity would you like to resume? Mark it or name a goal.')
+    if not rows and action == 'after':
+        return reply('Which observation did you mean? I found no continuous next visit.')
     if not rows and action == 'previous':
-        return reply('Which exact title did you mean? I found no earlier permitted visit for that anchor.')
+        return reply(note or 'Which exact title did you mean? I found no earlier permitted visit for that anchor.')
     if not rows:
         return reply('I couldn’t find a permitted observation for that question.')
     last = rows[-1]
     title = last.content or last.label
     item = f'{last.kind} “{title}”'
     if action == 'continue':
-        return reply(f'You marked {item}.' if last.marked else f'I last saw {item}.',
+        return reply(f'You marked {item}.' if last.marked else f'Possible return point · {item}.',
                      suggestion=f'Your next step · {note}' if note else 'Want to return to it?')
-    if action in ('last','mark','previous','app','object'):
+    if action in ('last','mark','previous','after','app','object'):
         return reply(f'I saw the {item} at {stamp(last)}.',
-                     explanation={'previous':note or 'Previous permitted focus within the same observed sequence.',
+                     explanation={'after':'Next permitted focus in this sequence.', 'previous':note or 'Previous permitted focus within the same observed sequence.',
                                   'mark':'You marked this observation.',
                                   'object':'Your selected observation.'}.get(action,'Latest matching observation in this scope.'))
     if action == 'when':
+        if terms(question) & {'leave','left'}:
+            return reply(f'Last matching observation · {stamp(last)} · {last.label}')
         if note == 'partial':
             return reply(f'Only a partial match · {stamp(last)} · {last.label}',
                          explanation='Some search terms were missing. This does not establish when you first saw the full topic.')

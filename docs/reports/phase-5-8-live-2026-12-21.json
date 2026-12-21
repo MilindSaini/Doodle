@@ -1,0 +1,2749 @@
+{
+  "scope": "Five-second desktop display and separate fictional replay. No live bubble answers.",
+  "cases": {
+    "S1": {
+      "question": "Verify the installed build",
+      "status": "Pass",
+      "evidence": "GNOME Shell 46 on Wayland. Extension v16 active. Service and session bus active. Installed code matches build 5.8.0. Local search selector present."
+    },
+    "S2": {
+      "question": "Verify the real embedding model",
+      "status": "Pass",
+      "evidence": "Real BGE loaded on CPU, 384 dimensions. Both requested commands completed. Installed GTK Settings on wayland-0 returned “Local checks passed · BGE Small English”."
+    },
+    "S3": {
+      "question": "Use harmless data only",
+      "status": "Partial",
+      "evidence": "Fictional files only. No key lookup or hosted send by the test. The personal desktop already allowed all apps, suggestions and reviewed sharing. No preference changes. Replay used a disposable database."
+    },
+    "S4": {
+      "question": "Check the observation path",
+      "status": "Fail",
+      "evidence": "Both warm-up windows had focus on retry. Neither appeared in newly saved title history. The transient Last observed row was inaccessible."
+    },
+    "S5": {
+      "question": "Keep the test window clean",
+      "status": "Partial",
+      "evidence": "Files were opened in order in real editors. No live pause, clean-session control or automated Ask bubble. The first River postcard and Banquet hall quotes slots lost focus. Both passed a separate focus retry."
+    },
+    "P1": {
+      "question": "Normal control",
+      "status": "Blocked",
+      "evidence": "A normal browser title is also suppressed, so selective private detection is unverified."
+    },
+    "P2": {
+      "question": "Private control",
+      "status": "Blocked",
+      "evidence": "The private flag caused rejection. Without it, browser title reads were still zero. No private browser session was opened."
+    },
+    "P3": {
+      "question": "All Apps override",
+      "status": "Blocked",
+      "evidence": "The guide excludes personal accounts. All Apps was simulated with repeated switches."
+    },
+    "P4": {
+      "question": "App-only and ignore",
+      "status": "Blocked",
+      "evidence": "The policy returned an empty title in app-only mode and no observation for Ignore. Live permissions were left alone."
+    },
+    "A1": {
+      "question": "What was my latest activity?",
+      "status": "Pass",
+      "evidence": "Cricket highlights was latest."
+    },
+    "A2": {
+      "question": "What was I doing before cricket highlights?",
+      "status": "Fail",
+      "evidence": "Asked for an exact title. Adding .txt returned Photography equipment budget."
+    },
+    "A3": {
+      "question": "What was I researching about photography?",
+      "status": "Partial",
+      "evidence": "Accepted 2 and 5. Missed both camera-only titles, 1 and 4."
+    },
+    "A4": {
+      "question": "When did I first see it?",
+      "status": "Pass",
+      "evidence": "First accepted visit was 2, the exposure tutorial. This checks follow-up memory only."
+    },
+    "A5": {
+      "question": "How long did I spend on it?",
+      "status": "Partial",
+      "evidence": "Correct 10 s for accepted visits. Intended group was 20 s."
+    },
+    "A6": {
+      "question": "Which applications did I use for that?",
+      "status": "Pass",
+      "evidence": "Writer alone matched the accepted group. After correction, both editors appeared."
+    },
+    "A7": {
+      "question": "What interrupted my research?",
+      "status": "Partial",
+      "evidence": "Reported bus and lens comparison. After correction, only the bus remained."
+    },
+    "A8": {
+      "question": "When did the word “photography” first appear?",
+      "status": "Pass",
+      "evidence": "The first literal occurrence was file 2."
+    },
+    "A9": {
+      "question": "How long did I spend on photography?",
+      "status": "Partial",
+      "evidence": "10 s initially. Including 1 and 4 produced the right 20 s."
+    },
+    "A10": {
+      "question": "Exclude Camera lens comparison",
+      "status": "Pass",
+      "evidence": "Excluding the lens comparison reduced 20 s to 15 s."
+    },
+    "A11": {
+      "question": "Undo the exclusion",
+      "status": "Pass",
+      "evidence": "Undo and the next follow-up both returned 20 s."
+    },
+    "A12": {
+      "question": "Summarize my activities today.",
+      "status": "Pass",
+      "evidence": "Six visits, 30 s, both endpoints and an additional 10 s accounted for in the remainder."
+    },
+    "A13": {
+      "question": "Did I buy a camera?",
+      "status": "Pass",
+      "evidence": "Explicitly declined to infer a purchase from titles."
+    },
+    "B1": {
+      "question": "What was I researching about bread baking?",
+      "status": "Partial",
+      "evidence": "Accepted 2 and 4. Missed kneading and yeast. Neither inflation nor football was counted."
+    },
+    "B2": {
+      "question": "How long did I spend on it?",
+      "status": "Partial",
+      "evidence": "10 s for accepted visits versus 20 s intended. Explicit correction reached 20 s."
+    },
+    "B3": {
+      "question": "What did I open before football highlights?",
+      "status": "Fail",
+      "evidence": "Asked for an exact title. Adding .txt returned Bread price inflation report."
+    },
+    "B4": {
+      "question": "How long did I spend on marine archaeology?",
+      "status": "Pass",
+      "evidence": "No measured time, zero accepted visits."
+    },
+    "C1": {
+      "question": "What was I comparing while researching laptops?",
+      "status": "Partial",
+      "evidence": "No automatic members. Only gaming laptops suggested as a possible match."
+    },
+    "C2": {
+      "question": "What interrupted it?",
+      "status": "Fail",
+      "evidence": "Requested clarification. After C3 established the group, the same question correctly returned cricket and the restaurant menu."
+    },
+    "C3": {
+      "question": "How long did I spend on laptop research?",
+      "status": "Pass",
+      "evidence": "Accepted 1, 3 and 5. Correct total of 15 s without corrections."
+    },
+    "C4": {
+      "question": "What should I continue?",
+      "status": "Pass",
+      "evidence": "Test app identities and a temporary in-memory mark led back to Laptop price comparison with a reason. No real marker was changed."
+    },
+    "D1a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D1b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D2a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D2b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D3a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D3b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D4a": {
+      "question": "Which activities might be related?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D4b": {
+      "question": "What connects these activities?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D5a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 3. Missing 4. No distractor included."
+    },
+    "D5b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 3. Missing 4. No distractor included."
+    },
+    "D6a": {
+      "question": "Which activities might be related?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D6b": {
+      "question": "What connects these activities?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D7a": {
+      "question": "Which activities might be related?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D7b": {
+      "question": "What connects these activities?",
+      "status": "Fail",
+      "evidence": "No supported group returned. No distractor included."
+    },
+    "D8a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D8b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D9a": {
+      "question": "Which activities might be related?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "D9b": {
+      "question": "What connects these activities?",
+      "status": "Partial",
+      "evidence": "Grouped 1, 4. Missing 3. No distractor included."
+    },
+    "R1": {
+      "question": "Switch topics and resolve “it”",
+      "status": "Pass",
+      "evidence": "Switched from photography to baking. The next answer referenced the baking ingredient list. Clearing context prompted for a subject."
+    },
+    "R2": {
+      "question": "Pause and resume",
+      "status": "Pass",
+      "evidence": "Simulated pause rejected the Indigo file. After five seconds and resume, all six prior visits remained and totalled 30 s."
+    },
+    "R3": {
+      "question": "Lock or idle",
+      "status": "Partial",
+      "evidence": "Synthetic five-second foreground and five-second idle intervals produced 5 s of focus and 5 s idle. No live lock or real 60-second idle threshold."
+    },
+    "R4": {
+      "question": "Cancel a pending answer",
+      "status": "Pass",
+      "evidence": "Held the first local result, cancelled it, asked for latest, then delivered the stale result. Only the newer question stayed current."
+    },
+    "R5": {
+      "question": "Check the animated bubble",
+      "status": "Blocked",
+      "evidence": "Keyboard and dismissal regressions passed. Live bubble layout, typing focus and animation were not verified."
+    },
+    "R6": {
+      "question": "Compare the three retrieval choices",
+      "status": "Pass",
+      "evidence": "Three real retrieval paths on identical six-row replays. All accepted only the two explicitly named photography visits."
+    },
+    "R7": {
+      "question": "Review without sending",
+      "status": "Pass",
+      "evidence": "Disposable profile with simulated hosted configuration. An explanation preview had two fictional labels, then one after exclusion. Cancel cleared the plan. No send."
+    },
+    "R8": {
+      "question": "Return after a normal restart",
+      "status": "Partial",
+      "evidence": "Reopening the temporary writer retained six rows and 30 s. The follow-up requested clarification. A real logout and startup were not tested."
+    }
+  },
+  "windows": [
+    {
+      "group": "Warmup",
+      "name": "River postcard.txt",
+      "seconds": 5.041,
+      "activeFraction": 0.02
+    },
+    {
+      "group": "Warmup",
+      "name": "Summer postcard.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "Warmup",
+      "name": "River postcard.txt",
+      "seconds": 5.034,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "Warmup",
+      "name": "Summer postcard.rtf",
+      "seconds": 5.04,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "Best mirrorless cameras for beginners.txt",
+      "seconds": 5.026,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "Photography exposure tutorial.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "City bus timetable.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "Camera lens comparison.txt",
+      "seconds": 5.028,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "Photography equipment budget.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "A",
+      "name": "Cricket highlights.txt",
+      "seconds": 5.026,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "Kneading dough by hand.txt",
+      "seconds": 5.038,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "Bread baking for beginners.rtf",
+      "seconds": 5.032,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "How to activate dry yeast.txt",
+      "seconds": 5.027,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "Bread baking ingredient list.rtf",
+      "seconds": 5.032,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "Bread price inflation report.txt",
+      "seconds": 5.025,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "B",
+      "name": "Football highlights.txt",
+      "seconds": 5.026,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Notebook computer processor comparison.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Weekend cricket scores.rtf",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Comparing gaming laptops.txt",
+      "seconds": 5.026,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Restaurant lunch menus.rtf",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Laptop price comparison.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "C",
+      "name": "Local weather forecast.txt",
+      "seconds": 5.025,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D1",
+      "name": "Running shoes for long distances.txt",
+      "seconds": 5.032,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D1",
+      "name": "Museum opening hours.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D1",
+      "name": "Endurance training schedule.rtf",
+      "seconds": 5.036,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D1",
+      "name": "Hydration for a half marathon.txt",
+      "seconds": 5.028,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D2",
+      "name": "French vocabulary flashcards.txt",
+      "seconds": 5.028,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D2",
+      "name": "Cinema listings.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D2",
+      "name": "Bonjour pronunciation guide.rtf",
+      "seconds": 5.036,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D2",
+      "name": "French verb exercises.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D3",
+      "name": "Preparing garden soil.txt",
+      "seconds": 5.032,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D3",
+      "name": "Train timetables.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D3",
+      "name": "Tomato seed varieties.rtf",
+      "seconds": 5.034,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D3",
+      "name": "Watering young seedlings.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D4",
+      "name": "Invitation designs.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D4",
+      "name": "Laptop recycling.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D4",
+      "name": "Banquet hall quotes.rtf",
+      "seconds": 5.03,
+      "activeFraction": 0.0
+    },
+    {
+      "group": "D4",
+      "name": "Guest list spreadsheet.txt",
+      "seconds": 5.032,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D5",
+      "name": "Acoustic guitar chords.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D5",
+      "name": "Garden furniture sale.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D5",
+      "name": "Finger exercises for guitar.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D5",
+      "name": "Metronome practice.txt",
+      "seconds": 5.031,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D6",
+      "name": "Passport renewal checklist.txt",
+      "seconds": 5.028,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D6",
+      "name": "Bread ingredients.txt",
+      "seconds": 5.027,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D6",
+      "name": "Flight price comparison.rtf",
+      "seconds": 5.031,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D6",
+      "name": "Hotel reservations shortlist.txt",
+      "seconds": 5.026,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D7",
+      "name": "Apartment listings.txt",
+      "seconds": 5.031,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D7",
+      "name": "Tennis results.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D7",
+      "name": "Rental agreement review.rtf",
+      "seconds": 5.035,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D7",
+      "name": "Moving day checklist.txt",
+      "seconds": 5.031,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D8",
+      "name": "Colour palette samples.txt",
+      "seconds": 5.036,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D8",
+      "name": "Bus timetable.txt",
+      "seconds": 5.028,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D8",
+      "name": "Typography examples.rtf",
+      "seconds": 5.034,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D8",
+      "name": "Poster layout ideas.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D9",
+      "name": "Telescope comparison.txt",
+      "seconds": 5.029,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D9",
+      "name": "Lunch menu.txt",
+      "seconds": 5.03,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D9",
+      "name": "Lunar phases.rtf",
+      "seconds": 5.036,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D9",
+      "name": "Star maps for beginners.txt",
+      "seconds": 5.031,
+      "activeFraction": 1.0
+    },
+    {
+      "group": "D4",
+      "name": "Banquet hall quotes.rtf",
+      "seconds": 5.033,
+      "activeFraction": 1.0
+    }
+  ],
+  "replay": {
+    "A1": {
+      "fact": "I saw the window “Cricket highlights.txt” at Dec 19 09:00.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 11.98,
+      "explanation": "Latest matching observation in this scope.",
+      "facts": [
+        "Dec 19 09:00 · window · Cricket highlights.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "6 ms",
+        "Sources · window",
+        "1 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English"
+      ]
+    },
+    "A2": {
+      "fact": "Which exact title did you mean? I found no earlier permitted visit for that anchor.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 11.22,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "No eligible matches"
+      ]
+    },
+    "A3": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 465.81,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "459 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "A4": {
+      "fact": "First seen in available history · Dec 19 09:00 · Photography exposure tutorial.rtf 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 11.07,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nEarliest matching observation in this scope. The actual start may have been earlier.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "2 group members · 1 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "A5": {
+      "fact": "0 min 10 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "“Photography exposure tutorial.rtf” · “Photography equipment budget.rtf”",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 11.08,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 10 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 possible visits could add 0 min 15 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "2 group members · 2 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "A6": {
+      "fact": "Applications · LibreOffice 26.2 Writer",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 10.95,
+      "explanation": "",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "0 group members · 2 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "A7": {
+      "fact": "Possible interruptions · City bus timetable.txt · Camera lens comparison.txt",
+      "suggestion": "",
+      "retrieval": "Keyword search",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 16.64,
+      "explanation": "",
+      "facts": [
+        "Dec 19 09:00 · window · City bus timetable.txt",
+        "Dec 19 09:00 · window · Camera lens comparison.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Keyword search",
+        "Reasoning · Local",
+        "11 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "0 group members · 2 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "A8": {
+      "fact": "First seen in available history · Dec 19 09:00 · Photography exposure tutorial.rtf",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [],
+      "ms": 10.99,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nEarliest matching observation in this scope. The actual start may have been earlier.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "2 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "2 distinct eligible labels · 2 shortlisted · 0 embedded",
+        "2 group members · 1 visible examples",
+        "2 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off"
+      ]
+    },
+    "A9": {
+      "fact": "0 min 10 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 461.17,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "0 min 10 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 possible visits could add 0 min 15 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "455 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "A9corrected": {
+      "fact": "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "“Best mirrorless cameras for beginners.txt” · “Photography exposure tutorial.rtf” · “Camera lens comparison.txt” · “Photography equipment budget.rtf”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 20,
+        "possible": 5,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "Camera lens comparison.txt",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "City bus timetable.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 0,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n20 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "462 ms",
+        "Sources · window",
+        "6 permitted visits considered · 4 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "4 group members · 4 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "A10": {
+      "fact": "0 min 15 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "“Best mirrorless cameras for beginners.txt” · “Photography exposure tutorial.rtf” · “Photography equipment budget.rtf”",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 15,
+        "possible": 5,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 5,
+        "first": 1797651000,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 11.06,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n15 s included · 10 s direct · 5 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 15 s of recorded foreground time. Last observed · Photography equipment budget.rtf 3 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 3 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "3 group members · 3 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "undo": {
+      "fact": "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "“Best mirrorless cameras for beginners.txt” · “Photography exposure tutorial.rtf” · “Camera lens comparison.txt” · “Photography equipment budget.rtf”",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 20,
+        "possible": 5,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "Camera lens comparison.txt",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "City bus timetable.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 0,
+      "explanation": "2026-12-19 · follow-up · cutoff 2026-12-19 20:00:00\n20 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "11 ms",
+        "Sources · window",
+        "6 permitted visits considered · 4 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "4 group members · 4 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "A11": {
+      "fact": "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "“Best mirrorless cameras for beginners.txt” · “Photography exposure tutorial.rtf” · “Camera lens comparison.txt” · “Photography equipment budget.rtf”",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 20,
+        "possible": 5,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "Camera lens comparison.txt",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "City bus timetable.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 11.03,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n20 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 20 s of recorded foreground time. Last observed · Photography equipment budget.rtf 4 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 4 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "4 group members · 4 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "A12": {
+      "fact": "6 permitted foreground visits in scope. 0 min 30 s recorded.\nFirst · Dec 19 09:00 · Best mirrorless cameras for beginners.txt\nLast · Dec 19 09:00 · Cricket highlights.txt\nCricket highlights.txt · 0 min 5 s (1 visit)\nPhotography equipment budget.rtf · 0 min 5 s (1 visit)\nCamera lens comparison.txt · 0 min 5 s (1 visit)\nCity bus timetable.txt · 0 min 5 s (1 visit)\nOther / unassigned · 0 min 10 s\nPossible links · Photography exposure tutorial.rtf · Photography equipment budget.rtf / Best mirrorless cameras for beginners.txt · Camera lens comparison.txt",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 474.1,
+      "explanation": "Representative foreground observations in time order. Each second counts once. Groups are estimates unless confirmed.",
+      "facts": [
+        "Dec 19 09:00 · window · City bus timetable.txt",
+        "Dec 19 09:00 · window · Camera lens comparison.txt",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf",
+        "Dec 19 09:00 · window · Cricket highlights.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "468 ms",
+        "Sources · window",
+        "6 permitted visits considered · 4 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "4 group members · 4 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations",
+        " Showing representatives. Narrow the interval for more detail."
+      ]
+    },
+    "A13": {
+      "fact": "I cannot verify actions or completion from observed titles.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 0.28,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Local evidence only · no model request"
+      ]
+    },
+    "B1": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Bread baking for beginners.rtf",
+        "Bread baking ingredient list.rtf"
+      ],
+      "other": [
+        "Kneading dough by hand.txt",
+        "How to activate dry yeast.txt",
+        "Bread price inflation report.txt",
+        "Football highlights.txt"
+      ],
+      "ms": 470.67,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Bread baking”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Bread baking for beginners.rtf",
+        "Dec 19 09:00 · window · Bread baking ingredient list.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "465 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "B2": {
+      "fact": "0 min 10 s of recorded foreground time. Last observed · Bread baking ingredient list.rtf 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Bread baking for beginners.rtf",
+        "Bread baking ingredient list.rtf"
+      ],
+      "other": [
+        "Kneading dough by hand.txt",
+        "How to activate dry yeast.txt",
+        "Bread price inflation report.txt",
+        "Football highlights.txt"
+      ],
+      "ms": 11.08,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Bread baking”. This doesn’t establish continuous activity.",
+      "facts": [
+        "0 min 10 s of recorded foreground time. Last observed · Bread baking ingredient list.rtf 3 possible visits could add 0 min 15 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "2 group members · 2 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "B3": {
+      "fact": "Which exact title did you mean? I found no earlier permitted visit for that anchor.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 11.08,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "6 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "No eligible matches"
+      ]
+    },
+    "B4": {
+      "fact": "No measured foreground time. Observation times alone don’t show duration.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 0,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": null,
+        "first_literal": null
+      },
+      "accepted": [],
+      "other": [],
+      "ms": 443.15,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n0 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "No measured foreground time. Observation times alone don’t show duration."
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "437 ms",
+        "Sources · window",
+        "6 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "C1": {
+      "fact": "Only possible matches. Choose which to include under Why? 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 0,
+        "possible": 5,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": null,
+        "first_literal": null
+      },
+      "accepted": [],
+      "other": [
+        "Comparing gaming laptops.txt"
+      ],
+      "ms": 425.51,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n0 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "420 ms",
+        "Sources · window",
+        "6 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "C2": {
+      "fact": "Which observation did you mean? Name a title or activity.",
+      "suggestion": "",
+      "retrieval": "",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 0.25,
+      "explanation": null,
+      "facts": null,
+      "details": null
+    },
+    "C3": {
+      "fact": "0 min 15 s of recorded foreground time. Last observed · Laptop price comparison.rtf 3 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "“Notebook computer processor comparison.txt” · “Comparing gaming laptops.txt” · “Laptop price comparison.rtf”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 15,
+        "possible": 5,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": 1797651010
+      },
+      "accepted": [
+        "Notebook computer processor comparison.txt",
+        "Comparing gaming laptops.txt",
+        "Laptop price comparison.rtf"
+      ],
+      "other": [
+        "Weekend cricket scores.rtf",
+        "Restaurant lunch menus.rtf",
+        "Local weather forecast.txt"
+      ],
+      "ms": 433.71,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n15 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "0 min 15 s of recorded foreground time. Last observed · Laptop price comparison.rtf 3 potentially related visits. Direct matches (2) · 0 min 10 s. 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "428 ms",
+        "Sources · window",
+        "6 permitted visits considered · 3 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "3 group members · 3 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D1a": {
+      "fact": "Possibly related · Hydration for a half marathon.txt · Running shoes for long distances.txt\n0 min 10 s of recorded foreground time. Last observed · Hydration for a half marathon.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Running shoes for long distances.txt” · “Hydration for a half marathon.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Running shoes for long distances.txt",
+        "Hydration for a half marathon.txt"
+      ],
+      "other": [],
+      "ms": 514.44,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Running shoes for long distances.txt",
+        "Dec 19 09:00 · window · Hydration for a half marathon.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "508 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D1b": {
+      "fact": "Possibly related · Hydration for a half marathon.txt · Running shoes for long distances.txt\n0 min 10 s of recorded foreground time. Last observed · Hydration for a half marathon.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Running shoes for long distances.txt” · “Hydration for a half marathon.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Running shoes for long distances.txt",
+        "Hydration for a half marathon.txt"
+      ],
+      "other": [],
+      "ms": 538.43,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Running shoes for long distances.txt",
+        "Dec 19 09:00 · window · Hydration for a half marathon.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "532 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D2a": {
+      "fact": "Possibly related · French verb exercises.txt · French vocabulary flashcards.txt\n0 min 10 s of recorded foreground time. Last observed · French verb exercises.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“French vocabulary flashcards.txt” · “French verb exercises.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "French vocabulary flashcards.txt",
+        "French verb exercises.txt"
+      ],
+      "other": [],
+      "ms": 427.17,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · French vocabulary flashcards.txt",
+        "Dec 19 09:00 · window · French verb exercises.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "421 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D2b": {
+      "fact": "Possibly related · French verb exercises.txt · French vocabulary flashcards.txt\n0 min 10 s of recorded foreground time. Last observed · French verb exercises.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“French vocabulary flashcards.txt” · “French verb exercises.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "French vocabulary flashcards.txt",
+        "French verb exercises.txt"
+      ],
+      "other": [],
+      "ms": 524.56,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · French vocabulary flashcards.txt",
+        "Dec 19 09:00 · window · French verb exercises.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "519 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D3a": {
+      "fact": "Possibly related · Watering young seedlings.txt · Preparing garden soil.txt\n0 min 10 s of recorded foreground time. Last observed · Watering young seedlings.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Preparing garden soil.txt” · “Watering young seedlings.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Preparing garden soil.txt",
+        "Watering young seedlings.txt"
+      ],
+      "other": [],
+      "ms": 438.03,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Preparing garden soil.txt",
+        "Dec 19 09:00 · window · Watering young seedlings.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "432 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D3b": {
+      "fact": "Possibly related · Watering young seedlings.txt · Preparing garden soil.txt\n0 min 10 s of recorded foreground time. Last observed · Watering young seedlings.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Preparing garden soil.txt” · “Watering young seedlings.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Preparing garden soil.txt",
+        "Watering young seedlings.txt"
+      ],
+      "other": [],
+      "ms": 481.44,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Preparing garden soil.txt",
+        "Dec 19 09:00 · window · Watering young seedlings.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "475 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D4a": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 447.37,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "441 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D4b": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 470.74,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "465 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D5a": {
+      "fact": "Possibly related · Finger exercises for guitar.rtf · Acoustic guitar chords.txt\n0 min 10 s of recorded foreground time. Last observed · Finger exercises for guitar.rtf 2 potentially related visits. Direct matches (0) · 0 min 0 s.\nLast switch · Metronome practice.txt",
+      "suggestion": "“Acoustic guitar chords.txt” · “Finger exercises for guitar.rtf”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Acoustic guitar chords.txt",
+        "Finger exercises for guitar.rtf"
+      ],
+      "other": [],
+      "ms": 437.09,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Acoustic guitar chords.txt",
+        "Dec 19 09:00 · window · Finger exercises for guitar.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "431 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D5b": {
+      "fact": "Possibly related · Finger exercises for guitar.rtf · Acoustic guitar chords.txt\n0 min 10 s of recorded foreground time. Last observed · Finger exercises for guitar.rtf 2 potentially related visits. Direct matches (0) · 0 min 0 s.\nLast switch · Metronome practice.txt",
+      "suggestion": "“Acoustic guitar chords.txt” · “Finger exercises for guitar.rtf”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Acoustic guitar chords.txt",
+        "Finger exercises for guitar.rtf"
+      ],
+      "other": [],
+      "ms": 481.35,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Acoustic guitar chords.txt",
+        "Dec 19 09:00 · window · Finger exercises for guitar.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "475 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D6a": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 446.35,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "440 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D6b": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 539.69,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "534 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D7a": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 434.26,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "428 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D7b": {
+      "fact": "No supported match. Name a topic or rephrase in English.",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 473.26,
+      "explanation": "",
+      "facts": [],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "467 ms",
+        "Sources · window",
+        "4 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations",
+        "Insufficient evidence for a group. Name a topic or rephrase in English."
+      ]
+    },
+    "D8a": {
+      "fact": "Possibly related · Poster layout ideas.txt · Colour palette samples.txt\n0 min 10 s of recorded foreground time. Last observed · Poster layout ideas.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Colour palette samples.txt” · “Poster layout ideas.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Colour palette samples.txt",
+        "Poster layout ideas.txt"
+      ],
+      "other": [],
+      "ms": 457.88,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Colour palette samples.txt",
+        "Dec 19 09:00 · window · Poster layout ideas.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "452 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D8b": {
+      "fact": "Possibly related · Poster layout ideas.txt · Colour palette samples.txt\n0 min 10 s of recorded foreground time. Last observed · Poster layout ideas.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Colour palette samples.txt” · “Poster layout ideas.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Colour palette samples.txt",
+        "Poster layout ideas.txt"
+      ],
+      "other": [],
+      "ms": 469.04,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Colour palette samples.txt",
+        "Dec 19 09:00 · window · Poster layout ideas.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "463 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D9a": {
+      "fact": "Possibly related · Star maps for beginners.txt · Telescope comparison.txt\n0 min 10 s of recorded foreground time. Last observed · Star maps for beginners.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Telescope comparison.txt” · “Star maps for beginners.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Telescope comparison.txt",
+        "Star maps for beginners.txt"
+      ],
+      "other": [],
+      "ms": 459.11,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Telescope comparison.txt",
+        "Dec 19 09:00 · window · Star maps for beginners.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "453 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "D9b": {
+      "fact": "Possibly related · Star maps for beginners.txt · Telescope comparison.txt\n0 min 10 s of recorded foreground time. Last observed · Star maps for beginners.txt 2 potentially related visits. Direct matches (0) · 0 min 0 s.",
+      "suggestion": "“Telescope comparison.txt” · “Star maps for beginners.txt”",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651000,
+        "first_literal": null
+      },
+      "accepted": [
+        "Telescope comparison.txt",
+        "Star maps for beginners.txt"
+      ],
+      "other": [],
+      "ms": 524.36,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Dec 19 09:00 · window · Telescope comparison.txt",
+        "Dec 19 09:00 · window · Star maps for beginners.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "518 ms",
+        "Sources · window",
+        "4 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "4 distinct eligible labels · 4 shortlisted · 4 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "R1a": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 6 possible visits could add 0 min 30 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 30,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt",
+        "Kneading dough by hand.txt",
+        "Bread baking for beginners.rtf",
+        "How to activate dry yeast.txt",
+        "Bread baking ingredient list.rtf",
+        "Bread price inflation report.txt",
+        "Football highlights.txt"
+      ],
+      "ms": 582.41,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "576 ms",
+        "Sources · window",
+        "12 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "12 distinct eligible labels · 12 shortlisted · 12 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "R1b": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 5 possible visits could add 0 min 25 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 25,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651035,
+        "first_literal": 1797651035
+      },
+      "accepted": [
+        "Bread baking for beginners.rtf",
+        "Bread baking ingredient list.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Photography equipment budget.rtf",
+        "Cricket highlights.txt",
+        "Kneading dough by hand.txt",
+        "How to activate dry yeast.txt",
+        "Bread price inflation report.txt",
+        "Football highlights.txt"
+      ],
+      "ms": 501.23,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Bread baking”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Bread baking for beginners.rtf",
+        "Dec 19 09:00 · window · Bread baking ingredient list.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "495 ms",
+        "Sources · window",
+        "12 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "12 distinct eligible labels · 12 shortlisted · 12 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "R1c": {
+      "fact": "0 min 10 s of recorded foreground time. Last observed · Bread baking ingredient list.rtf 5 possible visits could add 0 min 25 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local history",
+      "measurement": {
+        "seconds": 10,
+        "possible": 25,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651035,
+        "first_literal": 1797651035
+      },
+      "accepted": [
+        "Bread baking for beginners.rtf",
+        "Bread baking ingredient list.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "Photography exposure tutorial.rtf",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Photography equipment budget.rtf",
+        "Cricket highlights.txt",
+        "Kneading dough by hand.txt",
+        "How to activate dry yeast.txt",
+        "Bread price inflation report.txt",
+        "Football highlights.txt"
+      ],
+      "ms": 11.21,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Bread baking”. This doesn’t establish continuous activity.",
+      "facts": [
+        "0 min 10 s of recorded foreground time. Last observed · Bread baking ingredient list.rtf 5 possible visits could add 0 min 25 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19 · follow-up",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "12 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "12 distinct eligible labels · 12 shortlisted · 0 embedded",
+        "2 group members · 2 visible examples",
+        "12 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Follow-up · local references rechecked"
+      ]
+    },
+    "R1d": {
+      "fact": "Which observation did you mean? Name a title or activity.",
+      "suggestion": "",
+      "retrieval": "",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 0.2,
+      "explanation": null,
+      "facts": null,
+      "details": null
+    },
+    "R6keywords": {
+      "fact": "I saw a window at Dec 19 09:00 and a window at Dec 19 09:00.",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Keyword search",
+      "measurement": {
+        "seconds": 10,
+        "possible": 0,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 17.36,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Keyword search",
+        "Reasoning · Local",
+        "11 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · Keywords",
+        "6 distinct eligible labels · 6 shortlisted · 0 embedded",
+        "2 group members · 2 visible examples",
+        "6 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Local embeddings disabled",
+        "Selected matches only · up to four observations",
+        "Direct evidence only."
+      ]
+    },
+    "R6bge": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 505.69,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "500 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "R6minilm": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 2 possible visits could add 0 min 10 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local MiniLM",
+      "measurement": {
+        "seconds": 10,
+        "possible": 10,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 300.28,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local MiniLM",
+        "Reasoning · Local",
+        "294 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · all-minilm:22m",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "C4": {
+      "fact": "You marked window “Laptop price comparison.rtf”.",
+      "suggestion": "Want to return to it?",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 1.12,
+      "explanation": "",
+      "facts": [
+        "Dec 21 17:28 · window · Laptop price comparison.rtf"
+      ],
+      "details": [
+        "Scope · Live session",
+        "Local history",
+        "Reasoning · Local",
+        "0 ms",
+        "Sources · window",
+        "2 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English"
+      ]
+    },
+    "R4": {
+      "fact": "I saw the window “Cricket highlights.txt” at Dec 19 09:00.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 10.88,
+      "explanation": "Latest matching observation in this scope.",
+      "facts": [
+        "Dec 19 09:00 · window · Cricket highlights.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "1 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English"
+      ]
+    },
+    "R7": {
+      "fact": "0 min 10 s recorded. I saw a window at Dec 19 09:00 and a window at Dec 19 09:00. 3 possible visits could add 0 min 15 s. Check under Why?",
+      "suggestion": "Want to revisit the last observation?",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 10,
+        "possible": 15,
+        "literal": 10,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": 1797651005,
+        "first_literal": 1797651005
+      },
+      "accepted": [
+        "Photography exposure tutorial.rtf",
+        "Photography equipment budget.rtf"
+      ],
+      "other": [
+        "Best mirrorless cameras for beginners.txt",
+        "City bus timetable.txt",
+        "Camera lens comparison.txt",
+        "Cricket highlights.txt"
+      ],
+      "ms": 629.25,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:00\n10 s included · 10 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\nThe titles share “Photography”. This doesn’t establish continuous activity.",
+      "facts": [
+        "Dec 19 09:00 · window · Photography exposure tutorial.rtf",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "623 ms",
+        "Sources · window",
+        "6 permitted visits considered · 2 selected",
+        "6 provider eligible · 2 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "2 group members · 2 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · yes",
+        "Text Editor / window · yes · yes · yes · yes",
+        "Selected matches only · up to four observations",
+        "Configured · NVIDIA Build (direct) · vendor/local"
+      ]
+    },
+    "R2": {
+      "fact": "I saw the window “Cricket highlights.txt” at Dec 19 09:00.",
+      "suggestion": "",
+      "retrieval": "Local history",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 10.95,
+      "explanation": "Latest matching observation in this scope.",
+      "facts": [
+        "Dec 19 09:00 · window · Cricket highlights.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local history",
+        "Reasoning · Local",
+        "5 ms",
+        "Sources · window",
+        "1 permitted visits considered · 1 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English"
+      ]
+    },
+    "R2probe": {
+      "fact": "Only possible matches. Choose which to include under Why? 1 possible visits could add 0 min 5 s. Check under Why?",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {
+        "seconds": 0,
+        "possible": 5,
+        "literal": 0,
+        "overlap": 0,
+        "blocked": 0,
+        "excluded": 0,
+        "first": null,
+        "first_literal": null
+      },
+      "accepted": [],
+      "other": [
+        "City bus timetable.txt"
+      ],
+      "ms": 797.4,
+      "explanation": "2026-12-19 · cutoff 2026-12-19 20:00:05\n0 s included · 0 s direct · 0 s removed by exclusions · 0 s overlap · 0 s idle or unknown.\n",
+      "facts": [
+        "Only possible matches. Choose which to include under Why? 1 possible visits could add 0 min 5 s. Check under Why?"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "791 ms",
+        "Sources · window",
+        "6 permitted visits considered · 0 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "0 group members · 0 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "No eligible matches",
+        "Selected matches only · up to four observations"
+      ]
+    },
+    "R8": {
+      "fact": "6 permitted foreground visits in scope. 0 min 30 s recorded.\nFirst · Dec 19 09:00 · Best mirrorless cameras for beginners.txt\nLast · Dec 19 09:00 · Cricket highlights.txt\nCricket highlights.txt · 0 min 5 s (1 visit)\nPhotography equipment budget.rtf · 0 min 5 s (1 visit)\nCamera lens comparison.txt · 0 min 5 s (1 visit)\nCity bus timetable.txt · 0 min 5 s (1 visit)\nOther / unassigned · 0 min 10 s\nPossible links · Photography exposure tutorial.rtf · Photography equipment budget.rtf / Best mirrorless cameras for beginners.txt · Camera lens comparison.txt",
+      "suggestion": "",
+      "retrieval": "Local BGE Small English",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 601.55,
+      "explanation": "Representative foreground observations in time order. Each second counts once. Groups are estimates unless confirmed.",
+      "facts": [
+        "Dec 19 09:00 · window · City bus timetable.txt",
+        "Dec 19 09:00 · window · Camera lens comparison.txt",
+        "Dec 19 09:00 · window · Photography equipment budget.rtf",
+        "Dec 19 09:00 · window · Cricket highlights.txt"
+      ],
+      "details": [
+        "Scope · 2026-12-19",
+        "Local BGE Small English",
+        "Reasoning · Local",
+        "595 ms",
+        "Sources · window",
+        "6 permitted visits considered · 4 selected",
+        "0 provider eligible · 0 in review · 0 sent",
+        "Answer · Local evidence",
+        "Configured retrieval · BGE Small English",
+        "6 distinct eligible labels · 6 shortlisted · 6 embedded",
+        "4 group members · 4 visible examples",
+        "0 unscored · 0 truncated inputs",
+        "App / field · observed · saved · local · provider",
+        "LibreOffice 26.2 Writer / window · yes · yes · yes · reasoning or sharing off",
+        "Text Editor / window · yes · yes · yes · reasoning or sharing off",
+        "Selected matches only · up to four observations",
+        " Showing representatives. Narrow the interval for more detail."
+      ]
+    },
+    "R8it": {
+      "fact": "Which observation did you mean? Name a title or activity.",
+      "suggestion": "",
+      "retrieval": "",
+      "measurement": {},
+      "accepted": [],
+      "other": [],
+      "ms": 0.31,
+      "explanation": null,
+      "facts": null,
+      "details": null
+    }
+  },
+  "capture": {
+    "newMatchingSavedSpans": 0,
+    "scoredDocuments": 54,
+    "warmupDocuments": 2,
+    "observedDispatchOrHistoryCallsInMonitoredIntervals": 0
+  }
+}

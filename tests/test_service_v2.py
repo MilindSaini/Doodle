@@ -16,7 +16,7 @@ class Dispatch(unittest.TestCase):
         self.s.bus = Mock()
         self.s.appeared(None, None, ':1.1')
         self.s.access = Mock()
-        self.start = dict(version=2, op='start', mode='titles', permissions={'firefox.desktop': 'labels'})
+        self.start = dict(version=2, op='start', mode='titles', permissions={'reviewer.desktop': 'labels'})
         self.s.dispatch(self.start)
 
     def step(self, op, **data):

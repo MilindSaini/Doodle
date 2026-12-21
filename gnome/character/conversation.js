@@ -222,9 +222,10 @@ export class Conversation {
             card.intro = null;
             if (this.questionView === 'answer') {
                 card.intro = q.scope;
-                const brief = this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
-                card.body = [a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
-                    '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : 'Local evidence\n' + a.fact,
+                const brief = !q.measurement && !q.overview && this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
+                card.body = [brief ? null : 'Local evidence · ' + a.fact,
+                    a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
+                    '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : null,
                     a.suggestion && 'Possible next step\n' + a.suggestion,
                     a.fallback].filter(Boolean).join('\n');
                 card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
@@ -234,12 +235,14 @@ export class Conversation {
                     card.footer.push(['review-question', 'Review']);
                 else
                     card.footer.push(['cancel', 'Close']);
+                if (q.duration && a.fact)
+                    card.body = ['Local evidence · ' + a.fact, a.interpretation, a.fallback].filter(Boolean).join('\n');
                 if (q.ticket)
                     card.meta = 'Local answer · Review before sending to ' + q.provider + '.';
             } else {
                 card.heading = this.questionView === 'why' ? 'Why?' : 'Details';
                 card.body = this.questionView === 'why' ?
-                    [a.explanation, ...q.facts].filter(Boolean).join('\n') || a.fact :
+                    [a.explanation, ...q.facts, a.retrieval, a.reasoning, a.fallback, ...(q.details ?? []).filter(x => x.includes('embedded'))].filter(Boolean).join('\n') || a.fact :
                     q.details.join('\n');
                 card.footer = [['answer-question', 'Back'], ['cancel', 'Close']];
                 if (this.questionView === 'details' && !q.demo && !q.ticket &&
@@ -254,9 +257,12 @@ export class Conversation {
                     card.rows = q.members.map((m, i) => ['adjust-' + i,
                         (m.included ? 'Exclude ' : 'Include ') + m.label + '\n' +
                         new Date(m.at * 1000).toLocaleString() + ' · ' + m.reason +
-                        ' · ' + m.seconds + ' s included of ' + m.recorded + ' s recorded',
+                        ' · ' + Math.round(m.seconds) + ' s included of ' + Math.round(m.recorded ?? m.seconds) + ' s recorded' +
+                        (m.additional ? ' · adds ' + m.additional + ' s' : ''),
                         m.included ? 'list-remove-symbolic' : 'list-add-symbolic', null, false, q.revision]);
                 }
+                if (this.questionView === 'why' && q.canUndo && card.rows)
+                    card.rows.unshift(['undo-adjust', 'Undo last change', 'edit-undo-symbolic', null, false, q.revision]);
                 if (this.questionView === 'why')
                     card.footer.splice(1, 0, ['details-question', 'Details']);
             }
@@ -270,7 +276,9 @@ export class Conversation {
             card.intro += '\n' + q.provider + ' · ' + q.model + '\n' + q.endpoint + '\n' + q.question +
                 (q.provider === 'ollama' ? '\nLocal Ollama only.' :
                     '\nHosted · checks catalogue and sends once. Charges and logging possible. Cannot retract.');
-            card.rows = (q.review ?? q.facts).map((line, i) => ['exclude-' + i, 'Exclude ' + line, 'list-remove-symbolic']);
+            card.rows = (q.review ?? q.facts).map((line, i) => ['exclude-' + i, 'Exclude ' + line, 'list-remove-symbolic', null, false, q.ticket]);
+            if (q.expires)
+                card.intro += '\nExpires ' + new Date(q.expires * 1000).toLocaleTimeString();
             card.preview = q.preview;
             card.footer.push(['send-question', 'Send once', null, null, false, q.ticket]);
         } else {
@@ -332,6 +340,8 @@ export class Conversation {
         if (key === 'ask' || key === 'edit-question')
             return owner._phase.askDoodle();
         if (this.question) {
+            if (key === 'cancel' && this.question.sending)
+                return owner._phase.question({action:'abort'});
             const ticket = this.question.ticket;
             if (key === 'rate-up' || key === 'rate-down') {
                 const settings = owner._phase?.settings;
@@ -352,9 +362,11 @@ export class Conversation {
                 return owner._phase.question({action: 'interpret'});
             if (key === 'send-question' && ticket && target === ticket)
                 return owner._phase.question({action: 'confirm', ticket});
+            if (key === 'undo-adjust' && target && target === this.question.revision)
+                return owner._phase.question({action: key, revision: target});
             if (key.startsWith('adjust-') && target && target === this.question.revision)
                 return owner._phase.question({action: 'adjust', revision: target, index: Number(key.slice(7))});
-            if (key.startsWith('exclude-') && ticket)
+            if (key.startsWith('exclude-') && ticket && target === ticket)
                 return owner._phase.question({action: 'exclude', ticket, index: Number(key.slice(8))});
             return this.clear(true);
         }

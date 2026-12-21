@@ -26,6 +26,7 @@
     <key name="suggest-activities" type="b"><default>false</default></key>
     <key name="mute-suggestions" type="b"><default>false</default></key>
     <key name="hybrid-minilm" type="b"><default>false</default></key>
+    <key name="hybrid-backend" type="s"><choices><choice value="legacy"/><choice value="keywords"/><choice value="bge"/><choice value="minilm"/></choices><default>'legacy'</default></key>
     <key name="hybrid-reasoning" type="s">
       <choices><choice value="off"/><choice value="ollama"/><choice value="nvidia"/><choice value="openrouter"/></choices>
       <default>'off'</default>

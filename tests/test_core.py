@@ -23,8 +23,8 @@ class RecallTests(unittest.TestCase):
         self.c.step('titles')
         self.c.step('focus', 'VS Code', 'part.py', 1, 2)
         self.c.step('mark')
-        self.c.step('focus', 'Firefox', 'Documentation', 2, 1)
-        view = self.c.step('focus', 'Firefox', 'Cricket', 2, 1)
+        self.c.step('focus', 'Files', 'Documentation', 2, 1)
+        view = self.c.step('focus', 'Files', 'Cricket', 2, 1)
         self.assertEqual(view['previous']['title'], 'Documentation')
         self.assertEqual(view['mark']['title'], 'part.py')
         self.assertEqual(view, self.c.step('recall'))
@@ -34,12 +34,12 @@ class RecallTests(unittest.TestCase):
         self.c.step('titles')
         self.c.step('focus', 'VS Code', 'Login.java', 1, 2)
         self.c.step('mark')
-        self.c.step('focus', 'Chrome', 'Documentation', 2, 1)
-        view = self.c.step('focus', 'Chrome', 'YouTube', 2, 1)
+        self.c.step('focus', 'Files', 'Documentation', 2, 1)
+        view = self.c.step('focus', 'Files', 'YouTube', 2, 1)
         self.assertEqual([view[key]['title'] for key in ('current', 'previous', 'mark')],
                          ['YouTube', 'Documentation', 'Login.java'])
         self.assertEqual(self.c.step('unmark'), {**view, 'mark': None})
-        self.assertEqual(self.c.step('focus', 'Chrome', 'YouTube', 2, 1), {**view, 'mark': None})
+        self.assertEqual(self.c.step('focus', 'Files', 'YouTube', 2, 1), {**view, 'mark': None})
 
     def test_window_move_updates_location(self):
         self.c.step('apps')
@@ -63,14 +63,14 @@ class RecallTests(unittest.TestCase):
 
     def test_normalize_titles(self):
         self.c.step('titles')
-        view = self.c.step('focus', 'Firefox', 'Report  https://example.org/?token=ABC\n ' + 'z'*150)
+        view = self.c.step('focus', 'Files', 'Report  https://example.org/?token=ABC\n ' + 'z'*150)
         self.assertNotIn('ABC', str(view))
         self.assertEqual(len(view['current']['title']), 120)
 
     def test_purge(self):
         for mode in ('off', 'apps', 'titles'):
             self.c.step('titles')
-            self.c.step('focus', 'Firefox', 'A')
+            self.c.step('focus', 'Files', 'A')
             self.c.step('mark')
             self.c.step('focus', 'Chrome', 'B')
             result = self.c.step(mode)
@@ -85,10 +85,10 @@ class RecallTests(unittest.TestCase):
         recall = Recall(lambda: next(times))
         recall.step('titles')
         recall.step('focus', 'VS Code', 'Login.java', 1, 2)
-        recall.step('focus', 'Firefox', 'Docs', 1, 1)
+        recall.step('focus', 'Files', 'Docs', 1, 1)
         pinned = recall.step('mark')
-        self.assertEqual(recall.step('focus', 'Firefox', 'Docs', 1, 1), pinned)
-        moved = recall.step('focus', 'Firefox', 'Docs', 2, 3)
+        self.assertEqual(recall.step('focus', 'Files', 'Docs', 1, 1), pinned)
+        moved = recall.step('focus', 'Files', 'Docs', 2, 3)
         self.assertEqual(moved['previous'], pinned['previous'])
         self.assertEqual(moved['mark'], pinned['mark'])
         self.assertEqual(moved['mark']['at'], '10:04')
@@ -98,21 +98,21 @@ class RecallTests(unittest.TestCase):
 
     def test_private_gap_and_same_title_return(self):
         self.c.step('titles')
-        self.c.step('focus', 'Firefox', 'Docs')
+        self.c.step('focus', 'Files', 'Docs')
         mark = self.c.step('mark')['mark']
         for title in ('secret Private\t Window', 'x' * 150 + ' Private Browsing'):
-            view = self.c.step('focus', 'Firefox', title, 1, 1)
+            view = self.c.step('focus', 'Files', title, 1, 1)
             self.assertIsNone(view['current'])
             self.assertEqual(view['previous'], mark)
             self.assertEqual(self.c.step('mark')['mark'], mark)
-        resumed = self.c.step('focus', 'Firefox', 'Docs')
+        resumed = self.c.step('focus', 'Files', 'Docs')
         self.assertIsNone(resumed['previous'])
         self.assertEqual(resumed['mark'], mark)
 
     def test_plain_text_and_unknown_location(self):
         self.c.step('titles')
         title = '<b>Do nothing</b>\nनमस्ते file:///example HTTPS://example.test/secret'
-        current = self.c.step('focus', 'Firefox', title, -1, -1)['current']
+        current = self.c.step('focus', 'Files', title, -1, -1)['current']
         self.assertEqual(current['title'], '<b>Do nothing</b> नमस्ते [link] [link]')
         self.assertEqual((current['monitor'], current['workspace']), (0, 0))
 

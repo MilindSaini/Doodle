@@ -173,7 +173,7 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
             if (!pet.bubble.buttons.get('adjust-0')?.accessible_name.includes('Include Synthetic document'))
                 throw Error('Missing undo for local exclusion');
-            pet.bubble.buttons.get('adjust-0').emit('clicked', 1);
+            pet.bubble.buttons.get('undo-adjust').emit('clicked', 1);
             await waitFor('local undo', () => pet.bubble.card?.body?.includes('Synthetic document'));
             pet.bubble.buttons.get('details-question').emit('clicked', 1);
             if (!pet.bubble.card.body.includes('Keyword search'))
@@ -195,7 +195,20 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('more').emit('clicked', 1);
             pet.bubble.buttons.get('ai').emit('clicked', 1);
             await waitFor('real summary', () => pet.bubble.buttons?.has('review-question'));
-            pet.bubble.buttons.get('review-question').emit('clicked', 1);
+            const review = pet.bubble.buttons.get('review-question');
+            const ticket = this._phase.questionResult.ticket;
+            review.grab_key_focus();
+            await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
+            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.0')
+                throw Error('Unexpected review or build');
+            const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
+            const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+            for (const key of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED])
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Return, key);
+            await waitFor('keyboard review', () => pet.bubble.buttons?.has('send-question'));
+            if (this._phase.questionResult?.ticket !== ticket ||
+                global.stage.get_key_focus() === pet.bubble.buttons.get('send-question'))
+                throw Error('Review must preserve its ticket and require a separate send');
             if (!pet.bubble.card.preview.includes('Rainwater design handbook'))
                 throw Error('Summary did not review real observations');
             pet.bubble.buttons.get('send-question').emit('clicked', 1);

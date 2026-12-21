@@ -148,6 +148,7 @@ class Settings(Adw.PreferencesWindow):
 
     def closed_window(self, *_):
         self.closed = True
+        self.show_hybrid_review()
         self.key.set_text('')
         return False
 
@@ -350,11 +351,13 @@ class Settings(Adw.PreferencesWindow):
         section = group(self.main_page, 'Activity questions',
             'Applies to Ask Doodle and AI summary. Choices apply immediately. Save each chat model '
             'above first. Search never downloads a model. Keep the switches off for offline keywords.')
-        self.minilm = Adw.SwitchRow(title='Use local MiniLM for retrieval',
-            subtitle='On search, send your question and up to 12 permitted titles or selected labels to '
-                     'trusted Ollama on 127.0.0.1:11434 before chat review. Requires cloud disabled and '
-                     'all-minilm:22m installed locally. Otherwise use keywords.')
-        section.add(self.minilm)
+        from .bge_worker import backend
+        self.backends = ('keywords','bge','minilm')
+        self.retrieval = combo('Local search', ['Keywords','BGE Small English (local)','MiniLM (Ollama)'])
+        self.retrieval.set_selected(self.backends.index(backend(self.permissions)))
+        self.retrieval.set_subtitle('BGE uses optional local files. MiniLM uses local-only Ollama. '
+                                    'Both process permitted labels before any chat review.')
+        section.add(self.retrieval)
         self.reasoning = combo('Reasoning', ['Off', 'Local Ollama', 'NVIDIA direct', 'OpenRouter'])
         section.add(self.reasoning)
         self.sharing = Adw.SwitchRow(title='Allow reviewed hosted questions',
@@ -368,7 +371,10 @@ class Settings(Adw.PreferencesWindow):
         section.add(self.summary_sharing)
         p = self.permissions
         p.bind('hybrid-summaries', self.summary_sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
-        p.bind('hybrid-minilm', self.minilm, 'active', Gio.SettingsBindFlags.DEFAULT)
+        def select_backend(row, *_):
+            p.set_string('hybrid-backend', self.backends[row.get_selected()])
+            self.hybrid_status()
+        self.retrieval.connect('notify::selected', select_backend)
         p.bind('hybrid-sharing', self.sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
         choices = ('off', 'ollama', 'nvidia', 'openrouter')
         self.reasoning.set_selected(choices.index(p.get_string('hybrid-reasoning')))
@@ -378,7 +384,7 @@ class Settings(Adw.PreferencesWindow):
         self.hybrid_info = Adw.ActionRow(title='Readiness', use_markup=False)
         section.add(self.hybrid_info)
         self.reasoning.connect('notify::selected', changed)
-        for switch in (self.minilm, self.sharing):
+        for switch in (self.sharing,):
             switch.connect('notify::active', lambda *_: self.hybrid_status())
         self.hybrid_status()
         actions(section, [('Check local readiness', self.check_local)])
@@ -400,15 +406,18 @@ class Settings(Adw.PreferencesWindow):
             def reset_preferences():
                 for key in ('brief-answers','count-feedback','useful-count','unhelpful-count'):
                     p.reset(key)
+            self.reset_answer_preferences = reset_preferences
             actions(section, [('Reset answer style and ratings', reset_preferences)])
         if self.connected:
             actions(section, [('Test connection · fictional review', lambda: self.send('hybrid', dict(action='demo')))])
 
     def check_local(self):
-        from .hybrid_worker import verify_local
+        from .hybrid_worker import verify_local, check_embeddings
         from doodle_hybrid.engine import EMBED_MODEL
         checks = []
-        if self.minilm.get_active():
+        if self.retrieval.get_selected() == 1:
+            checks.append(('BGE Small English','bge'))
+        elif self.retrieval.get_selected() == 2:
             checks.append((EMBED_MODEL, 'embedding'))
         if self.reasoning.get_selected() == 1:
             model = self.config['profiles'].get('ollama', {}).get('model')
@@ -420,13 +429,22 @@ class Settings(Adw.PreferencesWindow):
 
         def verify():
             for model, capability in checks:
-                verify_local(model, capability)
+                if capability == 'bge':
+                    from .bge_worker import check, Unavailable
+                    try:
+                        check()
+                    except Unavailable as error:
+                        raise RequestError(str(error)) from None
+                elif capability == 'embedding':
+                    check_embeddings()
+                else:
+                    verify_local(model, capability)
             return 'Local checks passed · ' + ', '.join(model for model, _ in checks)
         self.run_job(verify, self.message)
 
     def hybrid_status(self):
         provider = ('off', 'ollama', 'nvidia', 'openrouter')[self.reasoning.get_selected()]
-        text = ['MiniLM checked at search' if self.minilm.get_active() else 'Keywords ready']
+        text = [['Keywords ready','BGE Small English selected','all-minilm:22m selected'][self.retrieval.get_selected()]]
         if provider == 'off':
             text.append('Reasoning off')
         else:
@@ -438,7 +456,7 @@ class Settings(Adw.PreferencesWindow):
 
     def question_controls(self, page):
         section = group(page, 'Ask Doodle',
-            'Results and any exact chat request appear in the character bubble. Use AI Models to configure '
+            'Review here or in the character bubble. Sending always requires a separate click. Use AI Models to configure '
             'optional retrieval and reasoning. Editing cancels the previous review.')
         self.question = Adw.EntryRow(title='Question or search terms')
         self.question.set_enable_undo(False)
@@ -450,6 +468,21 @@ class Settings(Adw.PreferencesWindow):
         section.add(self.scope_goal)
         self.question_status = Adw.ActionRow(title='Ready for local search', use_markup=False)
         section.add(self.question_status)
+        self.why = Adw.ExpanderRow(title='Why?', visible=False)
+        self.evidence = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        self.why.add_row(self.evidence)
+        section.add(self.why)
+        self.why_revision = None
+        self.build_status = Adw.ActionRow(title='Loaded versions', use_markup=False)
+        section.add(self.build_status)
+        self.chat_review = Adw.ExpanderRow(title='Review exact request', visible=False, use_markup=False)
+        self.chat_preview = Gtk.Label(wrap=True, wrap_mode=2, selectable=True, xalign=0, max_width_chars=60)
+        self.chat_actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.chat_review.add_row(self.chat_preview)
+        self.chat_review.add_row(self.chat_actions)
+        self.chat_ticket = None
+        self.chat_expiry = 0
+        section.add(self.chat_review)
         actions(section, [('AI summary for this scope', lambda: self.ask('summary')),
                           ('Clear conversation', self.clear_conversation)])
         for pairs in [[('Search or review', 'search'), ('Compare selected activity', 'compare')],
@@ -461,19 +494,119 @@ class Settings(Adw.PreferencesWindow):
             row.connect(signal, lambda *_: self.cancel_question())
         self.asking = False
 
+    def show_evidence(self, packet):
+        if not hasattr(self, 'why'):
+            return
+        packet = packet or {}
+        revision = packet.get('revision')
+        if revision and revision == self.why_revision:
+            return
+        self.why_revision = revision
+        while child := self.evidence.get_first_child():
+            self.evidence.remove(child)
+        self.why.set_visible(bool(packet))
+        if not packet:
+            return
+        self.evidence.append(Gtk.Label(label='\n'.join(packet.get('details') or []),
+                                       wrap=True, xalign=0, wrap_mode=2))
+        def add(label, action, **extra):
+            widget = Gtk.Button()
+            widget.set_child(Gtk.Label(label=label, wrap=True, wrap_mode=2, xalign=0))
+            def clicked(_):
+                if revision and self.why_revision == revision and time.time()<packet['expires']:
+                    self.show_evidence(None)
+                    self.show_hybrid_review()
+                    self.send('hybrid',dict(action=action, revision=revision, **extra))
+            widget.connect('clicked',clicked)
+            self.evidence.append(widget)
+        if packet.get('undo'):
+            add('Undo last change','undo-adjust')
+        for i,m in enumerate(packet.get('members') or []):
+            change = (f"Exclude · {round(m['seconds'])} s included" if m['included']
+                      else f"Include · adds {m['additional']} s")
+            add(f"{change} · {m['label']} · {m['reason']}",'adjust',index=i)
+
+    def show_hybrid_review(self, packet=None):
+        # Shell and GTK share the service ticket. No provider code runs in this view.
+        if not hasattr(self, 'chat_review'):
+            return
+        packet = packet or {}
+        ticket = packet.get('ticket')
+        expiry = packet.get('expires', 0)
+        if ticket and ticket == self.chat_ticket and expiry > time.time():
+            return
+        if self.chat_expiry:
+            GLib.source_remove(self.chat_expiry)
+            self.chat_expiry = 0
+        self.chat_ticket = None
+        self.chat_review.set_expanded(False)
+        self.chat_review.set_visible(False)
+        self.chat_review.set_subtitle('')
+        self.chat_preview.set_text('')
+        while child := self.chat_actions.get_first_child():
+            self.chat_actions.remove(child)
+        if not ticket or time.time() >= expiry:
+            return
+        self.chat_ticket = ticket
+        self.chat_preview.set_text(packet['preview'])
+        self.chat_review.set_subtitle(' · '.join([packet['provider'], packet['model'], packet['endpoint'],
+            'Expires ' + time.strftime('%H:%M:%S', time.localtime(expiry)), 'Charges may apply']))
+
+        def expire():
+            self.chat_expiry = 0
+            self.show_hybrid_review()
+            return False
+
+        def button(label, action, **args):
+            def clicked(_):
+                if ticket != self.chat_ticket or not self.chat_review.get_expanded():
+                    return
+                if time.time() >= expiry:
+                    self.show_hybrid_review()
+                    return
+                if action != 'focus-review':
+                    self.show_hybrid_review()
+                self.send('hybrid', dict(action=action, ticket=ticket, **args))
+            widget = Gtk.Button(label=label)
+            widget.connect('clicked', clicked)
+            self.chat_actions.append(widget)
+            return widget
+
+        for index, item in enumerate(packet.get('review', [])):
+            self.chat_actions.append(Gtk.Label(label=item, wrap=True, wrap_mode=2, xalign=0))
+            button(f'Exclude item {index+1} and review again', 'exclude', index=index)
+        if packet.get('bubble'):
+            button('Focus Review in Doodle', 'focus-review')
+        button('Cancel review', 'cancel')
+        self.chat_send = button('Send once', 'confirm')
+        self.chat_review.set_visible(True)
+        self.chat_expiry = GLib.timeout_add(max(1, min(90000, int((expiry-time.time())*1000))), expire)
+
+    def compare_pair(self):
+        pair = [key for key, row in self.clue_rows.items() if row.get_active()]
+        if len(pair) != 2 or not set(pair).issubset(self.recent_ids):
+            self.message('Select exactly two live recent visits under Choose observations.')
+            return
+        self.show_hybrid_review()
+        self.asking = True
+        self.send('hybrid', dict(action='search', question='Are these activities related?', pair=pair))
+
     def clear_conversation(self):
+        self.show_hybrid_review()
         self.asking = False
         self.question.set_text('')
         self.send('hybrid', dict(action='clear-thread'))
 
     def cancel_question(self):
+        self.show_hybrid_review()
         if self.asking:
             self.asking = False
             self.send('hybrid', dict(action='cancel'))
 
     def ask(self, action):
         if action == 'cancel':
-            self.cancel_question()
+            self.show_hybrid_review()
+            self.send('hybrid',dict(action='abort'))
             return
         data = dict(action=action, question=self.question.get_text().strip())
         if action == 'summary':
@@ -497,6 +630,7 @@ class Settings(Adw.PreferencesWindow):
                 self.question_status.set_title('Refresh Activities and select a goal first.')
                 return
             data['goal'] = self.goal_ids[index]
+        self.show_hybrid_review()
         self.asking = True
         self.send('hybrid', data)
 
@@ -521,6 +655,7 @@ class Settings(Adw.PreferencesWindow):
             self.activity_section.add(widget)
         self.clues = Adw.ExpanderRow(title='Choose observations', use_markup=False)
         self.activity_section.add(self.clues)
+        actions(self.activity_section, [('Compare two selected live visits', self.compare_pair)])
         self.clue_rows = {}
         self.goal_ids = []
         self.revision = None
@@ -604,7 +739,7 @@ class Settings(Adw.PreferencesWindow):
         self.live_page = page
         self.question_controls(page)
         self.activity_controls(page)
-        self.activity_picker.connect('notify::selected', lambda *_: self.cancel_question())
+        self.activity_picker.connect('notify::selected', lambda *_: self.scope_goal.get_active() and self.cancel_question())
         self.session = self.anchor = self.ticket = None
         self.recent_ids = []
         places = group(page, 'Where was I?')
@@ -761,6 +896,17 @@ class Settings(Adw.PreferencesWindow):
             self.update_session(message['view'])
             if 'activities' in message:
                 self.display_activities(message['activities'])
+            shell = message.get('shellBuild') or 'unknown'
+            service = (message.get('view') or {}).get('build') or 'unverified'
+            versions = f'Settings 5.8.0 · Shell {shell} · service {service}'
+            if shell != '5.8.0' or (message.get('view') and service != '5.8.0'):
+                versions += ' · Version mismatch. Check source comparison and sign out after updating.'
+            self.build_status.set_subtitle(versions)
+            self.show_evidence(message.get('hybridWhy'))
+            self.show_hybrid_review(message.get('hybridReview'))
+            answer = message.get('hybridAnswer') or {}
+            self.question_status.set_subtitle('\n'.join(answer[k] for k in (
+                'fact', 'interpretation', 'suggestion', 'retrieval', 'reasoning', 'fallback') if answer.get(k)))
             if 'hybridStatus' in message:
                 self.question_status.set_title(message['hybridStatus'])
                 self.asking = message['hybridStatus'] != 'Ready for local search'
@@ -826,7 +972,8 @@ class Settings(Adw.PreferencesWindow):
         self.observation_page = page
         self.add(page)
         scope = group(page, 'Observation scope',
-            'All apps includes new verified apps automatically. Approved only skips apps without a grant. '
+            'Browser privacy cannot be verified. Browsers show at most app names. Unknown apps leave gaps, even with title access. '
+            'Choose Ignore to hide app presence. All apps includes new verified apps. '
             'Reducing access removes affected saved history. Changes pause recall. Start fresh from the panel.')
         self.temporary_scope = Adw.ActionRow(title='All apps this session',
             subtitle='Permitted titles are included. Exclusions still apply. Pause to return to your saved scope.',
@@ -1011,7 +1158,7 @@ class Settings(Adw.PreferencesWindow):
         days.add(self.more)
         delete = group(page, 'Delete saved activity',
                        'Deletion pauses observation and clears live recall. Erase all now or leave history off to let it expire.')
-        self.app_choice = combo('App from this day · all dates', [])
+        self.app_choice = combo('App on this day or in saved access · deletes all dates', [])
         self.app_choice.set_use_markup(False)
         delete.add(self.app_choice)
         actions(delete, [('Delete app', lambda: self.ask_erase('app_id')),
@@ -1070,8 +1217,11 @@ class Settings(Adw.PreferencesWindow):
                 return
             value = self.app_ids[self.app_choice.get_selected()]
         label = {'everything':'all saved activity', 'session':'the current capture session'}.get(key, str(value))
+        if key == 'app_id':
+            label += ' across all saved dates'
         dialog = Adw.MessageDialog(transient_for=self, heading='Delete ' + label + '?',
-                                   body='This cannot be undone. Live recall will also be cleared.')
+                                   body='This removes ordinary and hidden records in the selected scope and clears live recall. '
+                                        'It cannot be undone. Forensic erasure is not guaranteed.')
         dialog.add_response('cancel', 'Cancel')
         dialog.add_response('erase', 'Delete')
         dialog.set_response_appearance('erase', Adw.ResponseAppearance.DESTRUCTIVE)
@@ -1151,6 +1301,9 @@ class Settings(Adw.PreferencesWindow):
             details.extend(app['app'] + ' · ' + duration(app) for app in result['apps'])
             self.totals.set_subtitle(chr(10).join(details))
             self.app_ids = [app['app_id'] for app in result['apps']]
+            # Older sensitive rows remain hidden even in the deletion picker.
+            # Offer existing preferences without enumerating blocked records.
+            self.app_ids.extend(sorted(self.permissions.get_value('permissions').unpack().keys() - set(self.app_ids)))
             self.app_choice.set_model(Gtk.StringList.new(self.app_ids))
             self.app_choice.set_visible(bool(self.app_ids))
             self.cursor = result.get('before')

@@ -1,10 +1,9 @@
 """Strict versioned input, independent of Shell, GI and storage."""
 import re
 from uuid import uuid4
-from .adapters import capability, filtered
+from .adapters import capability, filtered, ceiling, DETAIL
 
-CATEGORIES = ('WebBrowser', 'TextEditor', 'TerminalEmulator', 'Development',
-              'Office', 'Utility', 'Other')
+CATEGORIES = (*DETAIL, 'WebBrowser', 'TerminalEmulator', 'Utility', 'Other')
 ID = re.compile(r'[\w+.-]{1,180}\.desktop', re.ASCII)
 TOKEN = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
 BASE = {'version', 'op', 'session', 'seq', 'generation'}
@@ -40,7 +39,7 @@ def begin(request):
         require(not all_apps and mode == 'titles' and type(match) is dict
                 and match.keys() == {'app_id', 'window_ref', 'title'})
         app, ref, title = match['app_id'], match['window_ref'], match['title']
-        require(ID.fullmatch(app) and app not in policy
+        require(ID.fullmatch(app) and ceiling(app, DETAIL[0]) == 'titles' and app not in policy
                 and TOKEN.fullmatch(ref) and title and title == filtered(title) and '[link]' not in title)
         policy[app, ref, title] = 'titles'
     return mode, policy
@@ -67,7 +66,12 @@ def normalize(data, policy, mode, now):
     require(type(name) is str and 0 < len(name) <= 100 and name == filtered(name))
     require(category in CATEGORIES and TOKEN.fullmatch(data['window_ref']))
     require(all(integer(data[key], 4096) for key in ('monitor', 'workspace')))
-    titles = mode == 'titles' and level != 'apps' and category != 'TerminalEmulator'
+    cap = ceiling(app_id, category, name)
+    if (category == 'Other' and mode == 'apps' and name == 'Unregistered window'
+            and app_id.startswith('window-') and TOKEN.fullmatch(app_id[7:-8])):
+        cap = 'apps'
+    require(cap != 'ignore')
+    titles = mode == 'titles' and level != 'apps' and cap == 'titles'
     labels = titles and level == 'labels'
     title = data['title']
     require(type(title) is str and (titles or not title) and title == filtered(title))

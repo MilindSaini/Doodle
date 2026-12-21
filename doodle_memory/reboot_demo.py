@@ -9,7 +9,7 @@ def demo():
     zone = timezone(timedelta(hours=5, minutes=30))
     epoch = datetime(2026, 12, 16, 20, 0, tzinfo=zone).timestamp()
     ticks = [0]
-    sample = dict(app_id="code.desktop", app="VS Code", project="DemoStore",
+    sample = dict(app_id="code.desktop", app="VS Code", category="Development", project="DemoStore",
                   title="JWTAuthFilter.java — DemoStore", filename="JWTAuthFilter.java",
                   workspace=2, monitor=1, marked=True, goal="Check JWT expiry",
                   next_step="Run the expiry test")

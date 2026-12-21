@@ -3,7 +3,7 @@ from collections import deque
 import re
 import time
 
-from .adapters import filtered
+from .adapters import filtered, ceiling
 from .core import local_time
 from .context import related
 from .events import begin, envelope, normalize, require, token
@@ -48,7 +48,13 @@ class Timeline:
         self.timing = True
 
     def focus(self, data):
-        row, self.lookup = normalize(data, self.policy, self.mode, self.wall())
+        try:
+            row, self.lookup = normalize(data, self.policy, self.mode, self.wall())
+        except (KeyError, TypeError, ValueError):
+            self.close()
+            self.segment += 1
+            self.gap = True
+            raise
         last = self.spans[-1] if self.spans else None
         row.update(segment=self.segment, end_at=None, generation=self.generation, object_kind='window')
         if last and last['segment'] == self.segment and all(row[k] == last[k] for k in ('window_ref', 'app_id', 'title')):
@@ -70,6 +76,7 @@ class Timeline:
     def enrich(self, key, result):
         row = self.current
         if (not key or key != self.key() or self.mode != 'titles' or
+                ceiling(row['app_id'], row['category'], row['app']) != 'titles' or
                 self.policy.get(row['app_id']) != 'labels' or not self.lookup):
             return False
         label, ref = result.get('label'), result.get('ref')

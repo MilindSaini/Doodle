@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window = Settings(None, source)
     window.present()
     settle()
-    assert not window.minilm.get_active() and not window.sharing.get_active()
+    assert not window.retrieval.get_selected() and not window.sharing.get_active()
     assert not window.summary_sharing.get_active()
     window.summary_sharing.set_active(True)
     assert privacy.get_boolean('hybrid-summaries') and not privacy.get_boolean('hybrid-sharing')
@@ -116,19 +116,57 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         case.setUp()
         case.points()
         case.a.settings = prefs
-        assert not ui.minilm.get_active()
+        assert not ui.retrieval.get_selected()
         assert case.ask(question='tutorial')['answer']['retrieval'] == 'Keyword search'
-        ui.minilm.set_active(True)
+        ui.retrieval.set_selected(1)
+        assert prefs.get_string('hybrid-backend')=='bge'
+        result=case.ask(question='tutorial',englishVersion=1)
+        assert 'BGE missing' in result['answer']['fallback'], result['status']
+        assert result['answer']['retrieval']=='Keyword search'
+        ui.retrieval.set_selected(2)
         case.batch([[1,0],[0,1],[1,0]])
         assert case.ask(question='tutorial')['answer']['retrieval'] == 'Local MiniLM'
         case.http.side_effect = ConnectionRefusedError()
         assert 'unavailable' in case.ask(question='tutorial')['answer']['fallback']
-        ui.minilm.set_active(False)
+        ui.retrieval.set_selected(0)
         ui.reasoning.set_selected(2)
         case.http.reset_mock()
         plan = case.ask('demo')
         assert not ui.sharing.get_active() and plan['provider'] == 'nvidia'
         assert 'Cinema' not in plan['preview'] and case.http.call_count == 0
+        window57 = Settings(None, source, connected=True)
+        window57.show_evidence(dict(revision='new',details=result['details'],expires=time.time()+10,
+                              members=[dict(included=False,label='A < B',additional=23,reason='possible')]))
+        control=window57.evidence.get_last_child()
+        assert 'adds 23 s' in control.get_child().get_text()
+        with patch.object(window57,'send') as send:
+            control.emit('clicked')
+            control.emit('clicked')
+            send.assert_called_once_with('hybrid',dict(action='adjust',index=0,revision='new'))
+        with patch.object(window57,'send') as command:
+            window57.show_hybrid_review(plan)
+            assert window57.chat_preview.get_text() == plan['preview']
+            assert not window57.chat_review.get_expanded()
+            window57.chat_review.set_expanded(True)
+            command.assert_not_called()
+            previous = window57.chat_send
+            window57.show_hybrid_review(dict(plan,ticket='new-token'))
+            previous.emit('clicked')
+            command.assert_not_called()
+            window57.chat_review.set_expanded(True)
+            window57.chat_send.emit('clicked')
+            window57.chat_send.emit('clicked')
+            command.assert_called_once_with('hybrid',dict(action='confirm',ticket='new-token'))
+            window57.show_hybrid_review(dict(plan,expires=1))
+            assert not window57.chat_review.get_visible()
+        prefs.set_uint("unhelpful-count", 2)
+        prefs.set_boolean("brief-answers", True)
+        consent = prefs.get_boolean("hybrid-sharing")
+        ui.reset_answer_preferences()
+        assert prefs.get_uint("unhelpful-count") == 0
+        assert prefs.get_user_value("brief-answers") is None
+        assert prefs.get_boolean("hybrid-sharing") == consent
+        window57.destroy()
         result = case.approve(plan,dict(relation='unclear',evidence=[],topic_source=None,next_step='none'))
         assert result['answer']['reasoning'] == 'Local' and not result['ai']
         assert 'NVIDIA' in str(result['details']) and case.http.call_count == 2

@@ -171,6 +171,10 @@ class Playback:
         app = value.unpack().removesuffix('.desktop') + '.desktop'
         if self.policy.get(app) not in ('apps', 'titles', 'labels'):
             return
+        from .adapters import registered, WEB
+        # Do not subscribe to browser property signals or request their metadata.
+        if WEB.search(self.name) or registered(app) != 'titles':
+            return
         self.details = self.titles and self.policy[app] in ('titles', 'labels')
         self.subscription = self.bus.signal_subscribe(self.owner, PROPERTIES, 'PropertiesChanged',
             PATH, PLAYER, Gio.DBusSignalFlags.NONE, self.changed)
@@ -199,7 +203,7 @@ class Playback:
             self.get(PLAYER, 'Metadata', self.title)
 
     def title(self, metadata):
-        if metadata.get_type_string() != 'a{sv}' or metadata.get_size() > 65536:
+        if not self.details or metadata.get_type_string() != 'a{sv}' or metadata.get_size() > 65536:
             return
         title = metadata.lookup_value('xesam:title', GLib.VariantType.new('s'))
         event = self.source.events.get(self.name)

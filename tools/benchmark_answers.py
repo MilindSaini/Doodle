@@ -5,10 +5,10 @@ import json
 from tests.test_answers import Answers, BROAD
 
 CASES = [
-    (BROAD, 'Python Tutorial', 'Cinema listings', 'Google Chrome'),
+    (BROAD, 'Python Tutorial', 'Cinema listings', 'Google Reader'),
     ('What was I researching?', 'Solar spectra', 'Gallery', 'Navigator'),
     ('Show my recent activities', 'Mosaic patterns', 'Schedule', 'Viewer'),
-    ('Which tab did I see last?', 'Lunar map', 'Meridian', 'Globe'),
+    ('What was my latest activity?', 'Lunar map', 'Meridian', 'Globe'),
     ('Which window was last?', 'Baking guide', 'Orion', 'Viewer'),
     ('When did I see silver?', 'Silver mirror', 'Avenue', 'Prism'),
     ('Atlas', 'Atlas paper', 'Flights', 'Viewer'),

@@ -14,7 +14,7 @@ from doodle_memory.store import APP_ID
 
 UTC = timezone.utc
 T = int(datetime(2026, 12, 17, 12, tzinfo=UTC).timestamp())
-EDITOR = dict(app_id="code.desktop", app="VS Code", title="Demo.java", marked=True,
+EDITOR = dict(category="Development", app_id="code.desktop", app="VS Code", title="Demo.java", marked=True,
               filename="Demo.java", project="Example", goal="Fix login", next_step="Test")
 POLICY = dict(permission="title", save_titles=True, save_notes=True)
 
@@ -191,7 +191,7 @@ now = [100000]
 w = Writer(sys.argv[1], clock=lambda: now[0])
 w.ready.result(3)
 t = FocusTracker(w, w.begin(), monotonic=lambda: now[0])
-t.start('x', {'app_id': 'code.desktop', 'app': 'Code'},
+t.start('x', {'app_id': 'code.desktop', 'app': 'Code', 'category': 'Development'},
         permission='app', activity='foreground')
 now[0] += 30
 t.checkpoint('x','foreground').result(3)
@@ -226,7 +226,7 @@ time.sleep(10)
         PRAGMA user_version=1;
         """)
         db.execute(f"PRAGMA application_id={APP_ID}")
-        db.execute("INSERT INTO spans(id,start_s,end_s,app,marked) VALUES('1',?,?,?,1)",
+        db.execute("INSERT INTO spans(id,start_s,end_s,app,marked,app_id,category) VALUES('1',?,?,?,1,'code.desktop','Development')",
                    (T-60, T-20, "Code"))
         db.commit()
         db.close()

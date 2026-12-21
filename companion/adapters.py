@@ -38,6 +38,8 @@ def hints(app_id, title):
 def capability(app_id, category, title, allowed):
     """Return derived evidence and the maximum lookup capability."""
     kind, filename, project = hints(app_id, title)
+    if ceiling(app_id, category) != 'titles':
+        return dict(adapter=kind, filename=None, project=None, selection='denied')
     if not allowed:
         status = 'denied'
     elif category == 'TerminalEmulator':
@@ -47,3 +49,48 @@ def capability(app_id, category, title, allowed):
     else:
         status = 'pending'
     return dict(adapter=kind, filename=filename, project=project, selection=status)
+
+# Positive desktop roles only. A matching name never establishes eligibility.
+DETAIL = ('TextEditor', 'Development', 'Office', 'AudioVideo', 'Graphics',
+          'Science', 'Education', 'FileManager')
+WEB = re.compile(r'browser|chrom(?:e|ium)|firefox|webkit|webapp|epiphany|brave|vivaldi|'
+                 r'librewolf|waterfox|microsoft.edge|--app[= -]|x-scheme-handler/https?|https?://', re.I)
+DENIED = re.compile(r'--app(?:-id)?[= -]|(?:^|\s)(?:crx_|chrome-[a-p]{32}-)|'
+                    r'password|keyring|keepass|bitwarden|credential|incognito|inprivate|'
+                    r'private (window|browsing|tab)', re.I)
+
+
+def ceiling(app_id, category, name='', metadata=''):
+    fields = f'{app_id} {name} {metadata}'
+    if DENIED.search(fields):
+        return 'ignore'
+    if category in ('WebBrowser','TerminalEmulator','Terminal') or WEB.search(fields):
+        return 'apps'
+    return 'titles' if category in DETAIL else 'ignore'
+
+
+def registered(app_id, name=None):
+    """Re-resolve the desktop file on the service side, never trust a window flag."""
+    from gi.repository import Gio, GLib
+    if type(app_id) is not str or not re.fullmatch(r'[\w+.-]{1,180}\.desktop', app_id, re.ASCII):
+        return 'ignore'
+    try:
+        entry = Gio.DesktopAppInfo.new(app_id)
+        if not entry or entry.get_id() != app_id:
+            return 'ignore'
+        actual = ' '.join((entry.get_display_name() or entry.get_name()).split())
+        if not actual or (name is not None and actual != name) or filtered(actual) != actual:
+            return 'ignore'
+        tags = (entry.get_categories() or '').split(';')
+        kind = next((tag for tag in DETAIL if tag in tags), None)
+        if not entry.get_executable():
+            return 'ignore'
+        if 'TerminalEmulator' in tags:
+            kind = 'TerminalEmulator'
+        metadata = ' '.join([entry.get_generic_name() or '', entry.get_executable() or '',
+                             entry.get_startup_wm_class() or '', entry.get_string('X-Flatpak') or '',
+                             entry.get_string('X-SnapInstanceName') or '',
+                             entry.get_commandline() or '', *(entry.get_supported_types() or ()), *tags])
+        return ceiling(app_id, kind, actual, metadata)
+    except (AttributeError, TypeError, ValueError, OSError, GLib.Error):
+        return 'ignore'

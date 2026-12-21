@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {Permissions, Windows, identify, filterTitle, levels, sample} from './observer.js';
+import {Permissions, Windows, ceiling, identify, unregistered, filterTitle, levels, sample} from './observer.js';
 
 const focused = () => global.display.get_focus_window();
 const tracker = () => Shell.WindowTracker.get_default();
@@ -52,7 +52,7 @@ class Panel {
         const choices = ['Ignore', 'App only', 'Allow titles', 'Allow titles and selected labels'];
         this.anonymous = manage.addAction('Allow this unregistered window · identity only', () => {
             const win = focused();
-            if (!win || win !== this.requestWindow || identify(win, tracker()) || !extension._canStart())
+            if (!win || win !== this.requestWindow || !unregistered(win, tracker()) || !extension._canStart())
                 return;
             extension._setMode('apps', false, [{win, anonymous: true,
                 app_id: 'window-' + GLib.uuid_string_random() + '.desktop'}]);
@@ -116,7 +116,7 @@ class Panel {
             const app = identify(focused(), tracker());
             this.requestId = app?.id;
             this.requestWindow = focused();
-            this.anonymous.visible = Boolean(!app && this.requestWindow && !this.owns(this.requestWindow));
+            this.anonymous.visible = Boolean(!app && unregistered(this.requestWindow, tracker()) && !this.owns(this.requestWindow));
             this.addTitle.visible = this.canMatch(app);
             this.matchHelp.visible = this.addTitle.visible;
             this.addTitle.setSensitive(this.addTitle.visible && extension._canStart());
@@ -124,18 +124,19 @@ class Panel {
                 choices[levels.indexOf(this.permissions.effective(app, 'titles'))],
                 this.saved()[app.id] ? 'Saved level · ' + this.saved()[app.id] : 'Unsaved']
                 .join('\n') : 'No verified desktop entry';
-            for (const item of [...this.actions, this.remember])
-                item.setSensitive(Boolean(app));
+            for (const [index, item] of this.actions.entries())
+                item.setSensitive(Boolean(app) && (index < 2 || ceiling(app) === 'titles'));
+            this.remember.setSensitive(Boolean(app));
         });
 
         this.activityRequest = 0;
         this.activityItem = extension._more.menu.addAction('Current activity', () => this.showActivities('activity'));
         extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
         extension._more.menu.addAction('Ask Doodle…', () => this.askDoodle());
-        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm'])
+        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend'])
             this.settingIds.push(this.settings.connect('changed::' + key, () => {
                 if (this.questionOpen)
-                    extension._character?.conversation?.clear(true);
+                    this.closeQuestion();
             }));
         extension._more.menu.addAction('Check in', () => this.showActivities('checkin'));
         this.settingIds.push(this.settings.connect('changed::mute-suggestions', () => {
@@ -152,12 +153,16 @@ class Panel {
     }
 
     canMatch(app) {
-        return Boolean(app && app.category !== 'TerminalEmulator' && !this.permissions.all &&
+        return Boolean(app && ceiling(app) === 'titles' && !this.permissions.all &&
             !this.permissions.entries.has(app.id) && this.matches.filter(m => m.win).length < 16);
     }
 
     matchPolicy() {
-        return this.matches.filter(m => !m.anonymous).map(m => {
+        return this.matches.filter(m => {
+            const app = !m.anonymous && m.win && identify(m.win, tracker());
+            return app && app.id === m.app_id && ceiling(app) === 'titles' &&
+                !this.permissions.all && !this.permissions.entries.has(app.id);
+        }).map(m => {
             m.window_ref = this.windows.ref(m.win);
             return {app_id: m.app_id, title: m.title, window_ref: m.window_ref};
         });
@@ -225,7 +230,17 @@ class Panel {
         this.open();
     }
 
+    closeQuestion() {
+        if (this.settingsOnly)
+            this.stopQuestion();
+        else
+            this.owner._character?.conversation?.clear(true);
+    }
+
     stopQuestion() {
+        this.sending = false;
+        this.settingsOnly = false;
+        this.questionResult = null;
         this.questionSerial = (this.questionSerial ?? 0) + 1;
         if (this.questionTimer)
             GLib.Source.remove(this.questionTimer);
@@ -241,8 +256,13 @@ class Panel {
         }
     }
 
-    question(data) {
+    question(data, fromSettings = false) {
         const o = this.owner, pet = o._character, chat = pet?.conversation;
+        if (data.action === 'focus-review') {
+            if (this.questionOpen && data.ticket && chat?.question?.ticket === data.ticket)
+                pet.bubble.buttons?.get('review-question')?.grab_key_focus();
+            return;
+        }
         if (data.action === 'clear-thread') {
             chat?.clear(true);
             this.stopQuestion();
@@ -252,57 +272,75 @@ class Panel {
             });
             return;
         }
-        if (data.action === 'cancel') {
-            if (this.questionOpen)
-                chat?.clear(true);
+        if (data.action === 'abort' && this.sending && this.questionOpen) {
+            this.sending = false;
+            this.history({op: 'hybrid', action: 'abort', session: o._view?.session ?? null,
+                generation: o._generation}, () => {});
             return;
         }
-        if (!o._canStart() || !chat || !pet.active || !pet.settings.get_boolean('bubbles') || pet.fullscreen) {
+        if (data.action === 'cancel' || data.action === 'abort') {
+            if (this.questionOpen)
+                this.closeQuestion();
+            return;
+        }
+        const hidden = !chat || !pet.active || !pet.settings.get_boolean('bubbles');
+        if (!o._canStart() || (hidden && !(fromSettings && this.child)) || pet?.fullscreen) {
             this.hybridStatus = 'Enable Doodle and speech bubbles outside fullscreen first.';
             this.publish(o._view);
             return;
         }
-        const adjusting = data.action === 'adjust';
+        const adjusting = ['adjust', 'undo-adjust'].includes(data.action);
         const continuation = adjusting || ['confirm', 'exclude'].includes(data.action);
         if (continuation) {
             const field = adjusting ? 'revision' : 'ticket';
-            if (!this.questionOpen || !data[field] || chat.question?.[field] !== data[field])
+            if (!this.questionOpen || !data[field] || this.questionResult?.[field] !== data[field])
                 return;
         } else {
-            chat.clear(true);
+            if (this.settingsOnly)
+                this.stopQuestion();
+            chat?.clear(true);
+            this.settingsOnly = hidden;
             this.questionOpen = true;
             this.questionBus = o._bus;
             this.questionSignal = o._bus.signal_subscribe(o._owner, 'local.wherewasi.Companion2',
                 'Ready', '/local/wherewasi/Companion', null, Gio.DBusSignalFlags.NONE,
                 (_bus, _name, _path, _iface, _signal, args) => {
                     if (this.questionOpen && JSON.parse(args.deepUnpack()[0])[2] === 'hybrid')
-                        chat.clear(true);
+                        this.closeQuestion();
                 });
         }
         const serial = ++this.questionSerial;
         const generation = o._generation;
+        this.questionResult = null;
+        this.sending = data.action === 'confirm';
         this.hybridStatus = 'Working…';
         this.publish(o._view);
-        chat.showQuestion({pending: true, status: data.action === 'confirm' ?
+        if (!this.settingsOnly)
+            chat.showQuestion({pending: true, sending: this.sending, status: data.action === 'confirm' ?
             'Waiting for the provider…' : 'Checking permitted observations…'});
+        if (!continuation)
+            data = {...data, englishVersion: 1};
         this.history({...data, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {
             if (serial !== this.questionSerial || !this.questionOpen)
                 return;
-            if (!o._canStart() || generation !== o._generation || !pet.active || pet.fullscreen ||
+            if (!o._canStart() || generation !== o._generation || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
                 (state.expires && state.expires * 1000 <= Date.now()))
-                return chat.clear(true);
+                return this.closeQuestion();
             if (this.questionTimer)
                 GLib.Source.remove(this.questionTimer);
             this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
                 Math.max(1, Math.min(90000, Math.floor((state.expires || Date.now()/1000+15)*1000-Date.now()))), () => {
                     this.questionTimer = 0;
-                    chat.clear(true);
+                    this.closeQuestion();
                     return GLib.SOURCE_REMOVE;
                 });
-            this.hybridStatus = state.ticket ? 'Choose Review in Doodle to inspect the request.' :
-                state.answer ? 'Answer ready · See Why? or Details in Doodle.' : state.status;
+            this.sending = false;
+            this.questionResult = state;
+            this.hybridStatus = state.ticket ? 'Review the exact request below or in Doodle.' :
+                state.answer ? 'Answer ready' : state.status;
             this.publish(o._view);
-            chat.showQuestion(state);
+            if (!this.settingsOnly)
+                chat.showQuestion(state);
         });
     }
 
@@ -579,7 +617,7 @@ class Panel {
                     return;
                 this.child = this.next = null;
                 if (this.questionOpen)
-                    this.owner._character?.conversation?.clear(true);
+                    this.closeQuestion();
                 this.appPage = false;
                 this.writingView = false;
                 try {
@@ -596,9 +634,9 @@ class Panel {
 
     command({op, data, session, anchor}) {
         if (op === 'hybrid') {
-            if (['cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
+            if (['adjust', 'undo-adjust', 'abort', 'focus-review', 'confirm', 'exclude', 'cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
                 && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))
-                this.question(data);
+                this.question(data, true);
             return;
         }
         if (op === 'app-page') {
@@ -659,7 +697,15 @@ class Panel {
         const child = this.child;
         if (!child)
             return;
+        const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
+            shellBuild: '5.8.0',
+            hybridAnswer: result?.answer ?? null,
+            hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
+                undo: result.canUndo, details: result.details, expires: result.expires} : null,
+            hybridReview: result?.ticket ? {ticket: result.ticket, preview: result.preview,
+                provider: result.provider, model: result.model, endpoint: result.endpoint,
+                review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,
             clearQuestion: this.clearQuestion || this.next?.clearQuestion,
             focusQuestion: this.focusQuestion || this.next?.focusQuestion,
             sessionAll: Boolean(view && this.permissions?.sessionAll),
@@ -717,22 +763,30 @@ class Panel {
             this.owner._call(op, data);
     }
 
+    watchesTitle(win, app) {
+        if (ceiling(app) !== 'titles')
+            return false;
+        return this.matches.some(m => m.win === win && m.app_id === app.id && !m.anonymous) ||
+            ['titles', 'labels'].includes(this.permissions.effective(app, 'titles'));
+    }
+
     sample(win) {
         const mode = this.owner._mode;
         const grants = this.matches.filter(m => m.win === win);
         if (grants.length) {
             const app = identify(win, tracker());
             if (grants[0].anonymous)
-                return app || win.minimized || mode !== 'apps' ? null : {
+                return app || !unregistered(win, tracker()) || win.minimized || mode !== 'apps' ? null : {
                     app_id: grants[0].app_id, app: 'Unregistered window', title: '', category: 'Other',
                     monitor: Math.max(0, win.get_monitor() + 1),
                     workspace: Math.max(0, (win.get_workspace()?.index() ?? -1) + 1),
                     window_ref: grants[0].window_ref ??= this.windows.ref(win)};
-            if (!app || app.category === 'TerminalEmulator' || mode !== 'titles' ||
+            if (ceiling(app) !== 'titles' || mode !== 'titles' ||
                 !grants.some(m => m.app_id === app.id))
                 return null;
-            const event = sample(win, tracker(), new Permissions({[app.id]: 'titles'}), mode);
-            const match = event && grants.find(m => m.title === event.title && m.title === win.get_title());
+            const permissions = new Permissions({[app.id]: 'titles'});
+            const event = sample(win, tracker(), permissions, mode, true);
+            const match = event?.title && grants.find(m => m.title === event.title);
             return match ? {...event, window_ref: match.window_ref} : null;
         }
         if (this.matches.some(m => m.anonymous))
@@ -750,13 +804,13 @@ class Panel {
             return true;
         if (this.matches.some(m => m.anonymous && m.app_id === place.app_id && m.window_ref === place.window_ref))
             return mode === 'apps' && !place.title && !place.tab_label && !place.filename && !place.project;
-        const matched = mode === 'titles' && this.matches.some(m => m.app_id === place.app_id &&
+        const matched = ceiling({id: place.app_id, name: place.app, category: place.category}) === 'titles' && mode === 'titles' && this.matches.some(m => m.app_id === place.app_id &&
             m.window_ref === place.window_ref && m.title === place.title);
         const level = matched ? 'titles' :
-            this.permissions.effective({id: place.app_id, category: place.category}, mode);
+            this.permissions.effective({id: place.app_id, name: place.app, category: place.category}, mode);
         return level !== 'ignore' && typeof place.app === 'string' && place.app.length <= 100 &&
             filterTitle(place.app) === place.app && filterTitle(place.title) === place.title &&
-            (level !== 'apps' || (!place.title && !place.filename && !place.project)) &&
+            (level !== 'apps' || (!place.title && !place.filename && !place.project && !place.tab_ref && !place.tab_label)) &&
             (!place.filename || (typeof place.filename === 'string' && place.title.includes(place.filename))) &&
             (!place.project || (typeof place.project === 'string' && place.title.includes(place.project))) &&
             (place.tab_label === null || (level === 'labels' && typeof place.tab_label === 'string' &&

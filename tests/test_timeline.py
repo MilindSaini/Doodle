@@ -11,7 +11,7 @@ class Session(unittest.TestCase):
 
     def start(self):
         return self.t.dispatch(dict(version=2, op='start', mode='titles', permissions={
-            'firefox.desktop': 'labels', 'code.desktop': 'titles', 'google-chrome.desktop': 'titles'}))
+            'reviewer.desktop': 'labels', 'code.desktop': 'titles', 'reference.desktop': 'titles'}))
 
     def do(self, op, **data):
         return self.t.dispatch(dict(version=2, op=op, session=self.t.session,
