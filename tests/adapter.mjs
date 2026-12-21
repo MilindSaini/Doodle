@@ -637,6 +637,24 @@ const current = {...place('Novel', request.title), window_ref: request.window_re
     app_id: request.app_id, category: 'TextEditor', tab_label: null, event_id: 'event1',
     source: 'window title', selection: 'denied', seconds: 0};
 reply('focus', {active: true, current, recent: [current]});
+{
+    const health = ext._phase.observationHealth(ext._view);
+    assert(health.connected);
+    assert.equal(health.approved, 1);
+    assert.equal(health.dispatched, 1);
+    assert.equal(health.acknowledged, 1);
+    assert(!JSON.stringify(health).includes('novel.desktop'));
+    context.GObject = {signal_handler_is_connected: (obj, id) => obj.handlers.has(id)};
+    display.disconnect(ext._focusId);
+    assert(!ext._focusConnected());
+    ext._recoverFocus();
+    assert(ext._focusConnected());
+    assert.equal(ext._phase.counts.recovered, 1);
+    reply('invalidate', {active: false});
+    flush();
+    reply('focus', {active: true, current, recent: [current]});
+    delete context.GObject;
+}
 assert(ext._mark.enabled);
 ext._mark.activate();
 const marker = {...current, goal: 'Work', note: 'Try this'};
@@ -655,6 +673,10 @@ ext._pause.activate();
 reply('off');
 assert.equal(replyHistory(), true);
 assert(!ext._view && !ext._pause.visible);
+ext._recoverFocus();
+assert.equal(events.length, 0);
+assert.equal(ext._phase.counts.dispatched, 0);
+assert(!ext._focusConnected());
 ext.disable();
 assert.equal(settings.handlers.size + appWin.handlers.size + timers.size, 0);
 console.log('PASS  Phase 3 panel, default deny, consent, mark, sources and purge');
@@ -873,3 +895,28 @@ assert.equal(events.length,0);
 ext.disable();
 assert.equal(settings.handlers.size + timers.size + appWin.handlers.size,0);
 console.log('PASS  History probes, idle states, app-only restrictions and pause without disk deletion');
+
+// Individual saved grants must handle focus arriving before the desktop entry.
+settings.get_boolean = () => false;
+settings.get_value = () => ({deepUnpack: () => ({'later.desktop': 'titles'})});
+ext.enable();
+watcher.appear(':1.96');
+reply('off');
+const delayed = focus('later', 'Public worksheet');
+reads = 0;
+ext._titles.activate();
+reply('start');
+reply('invalidate');
+flush();
+reply('gap');
+assert.equal(reads, 0);
+delayed.get_app_info = () => ({get_id: delayed.get_id, get_executable: () => 'editor',
+    get_categories: () => 'TextEditor;', get_display_name: () => 'Later'});
+windowTracker.emit('tracked-windows-changed');
+reply('invalidate');
+flush();
+assert.equal(reply('focus').title, 'Public worksheet');
+ext._keep.activate();
+reply('off');
+assert.equal(windowTracker.handlers.size, 0);
+ext.disable();

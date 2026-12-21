@@ -12,7 +12,7 @@ import tempfile
 from time import perf_counter
 from unittest.mock import patch
 
-from companion import bge_worker, inference, hybrid_worker
+from companion import bge_worker, configuration, inference, hybrid_worker
 from doodle_hybrid import discovery as d
 from doodle_hybrid.engine import Evidence
 
@@ -50,7 +50,8 @@ def record(c,want,found,top,seconds,embedded,broad,eligible):
     c.update(n=1,tp=len(want&found),fp=len(found-want),fn=len(want-found),
              missed_s=sum(seconds[i] for i in want-found),extra_s=sum(seconds[i] for i in found-want),
              hits4=len(want&set(top[:4])),pool=len(want&eligible),eligible=len(eligible),embedded=embedded,
-             positive=int(bool(want)),clarifications=int(bool(want) and not found),
+             positive=int(bool(want)),complete=int(bool(want) and want==found),
+             clarifications=int(bool(want) and not found),
              negative=int(not want),correct_empty=int(not want and not found))
     if broad:
         pred=set(combinations(sorted(found),2))
@@ -61,6 +62,31 @@ def record(c,want,found,top,seconds,embedded,broad,eligible):
 def timings(times):
     return {k:dict(n=len(t),p50=round(statistics.median(t),3),p95=round(sorted(t)[math.ceil(len(t)*.95)-1],3))
             for k,t in times.items()}
+
+
+def candidates(policy,queries,similarities):
+    """Bounded grid derived from all development sessions, before validation."""
+    def points(values,percentiles,low,high):
+        ordered=sorted(values)
+        return {round(max(low,min(high,ordered[int((len(ordered)-1)*p)])),3) for p in percentiles}
+    if not queries or not similarities:
+        return [policy]
+    topic,merge,margin,floor=policy
+    topics=points(queries,(.1,.25,.5),.5,.9)|{topic}
+    merges=points(similarities,(.25,.5,.75),.52,.95)|{merge}
+    floors=points(similarities,(.1,.25),.4,.62)|{floor}
+    return [policy]+sorted({(q,m,g,f) for q in topics for m in merges for g in (.035,margin,.08)
+                            for f in floors if f+g<=min(q,m)}-{policy})
+
+
+def discovery_cases():
+    """Reuse only fictional filenames. Retries in the report are one test item."""
+    report=json.loads((ROOT/'docs/reports/phase-5-8-live-2026-12-21.json').read_text())
+    for i in range(1,10):
+        labels=list(dict.fromkeys(r['name'] for r in report['windows'] if r['group']==f'D{i}'))
+        if len(labels)!=4:
+            raise ValueError('Incomplete four-document fixture')
+        yield labels
 
 
 def evaluate(backend,verbose):
@@ -155,12 +181,17 @@ def evaluate(backend,verbose):
     # Raw variants reuse only this synthetic session's matrices in the benchmark.
     policy=d.POLICY.get(backend)
     settings=[policy]
+    development_queries,development_pairs=[],[]
     frozen=None
     def cost(p):
         c=counts['validation/'+str(p)]
-        return c['missed_s']+3*c['extra_s']+30*(c['false_merges']+c['missed_pairs'])
+        return (10*c['tp']<9*(c['tp']+c['fp']),
+                c['missed_s']+3*c['extra_s']+30*(c['false_merges']+c['missed_pairs']),-c['complete'])
 
     for split,topic,labels,want in sessions():
+        if split=='validation' and development_queries:
+            settings=candidates(policy,development_queries,development_pairs)
+            development_queries.clear()
         if split=='held-out' and policy and frozen is None:
             frozen=min(settings,key=cost)
             print('validation choice',frozen,'production pilot',policy)
@@ -211,7 +242,8 @@ def evaluate(backend,verbose):
                     if frozen and split=='held-out':
                         v=d.rank(job,rows,None,policy=frozen)['decision']
                         found={lookup(i) for i in v['accepted']}|{lookup(i) for i,x in enumerate(rows) if x.direct}
-                        variant('frozen-discovery' if broad else 'frozen-named',found,top,result['embedded'])
+                        frozen_top=[lookup(i) for i in v['accepted']] if broad else top
+                        variant('frozen-discovery' if broad else 'frozen-named',found,frozen_top,result['embedded'])
                     if verbose:
                         print(split,topic,trace,r['answer']['fact'])
                     if not broad:
@@ -235,24 +267,56 @@ def evaluate(backend,verbose):
                                 rank=[lookup(t['index']) for t in sorted(trace,key=lambda t:
                                       -t['query'] if method=='semantic' else t['ranked'] or 999)]
                                 variant(method,set(rank[:4]),rank,result['embedded'])
-                    if policy and split in ('development','validation'):
+                    if policy and split=='validation':
                         for candidate in settings:
                             v=d.rank(job,rows,None,policy=candidate)['decision']
                             found={lookup(i) for i in v['accepted']}|{lookup(i) for i,x in enumerate(rows) if x.direct}
                             variant(str(candidate),found,top,result['embedded'])
-                        if split=='development' and len(settings)==1:
-                            # Generate breakpoints only from development observations.
-                            values=list(samples.values())
-                            queries=sorted(set(round(v,3) for scores,_,_ in values for v in scores))
-                            pairs=sorted(set(round(v,3) for _,pairs,_ in values for v in pairs.values()))
-                            if queries and pairs:
-                                settings+=[(a,b,m,policy[-1]) for a in queries[::2] for b in pairs[::4] for m in (.03,.08)]
+                    if backend=='bge' and split=='development' and not broad:
+                        batch=next(iter(samples.values()))
+                        q_scores,pair_scores,_=batch
+                        # The model order comes from the batch, not the SQLite row order.
+                        ordered=next(iter(samples))[1]
+                        desired={labels[i] for i in want}
+                        development_queries.extend(v for label,v in zip(ordered,q_scores) if label in desired)
+                        development_pairs.extend(v for (a,b),v in pair_scores.items() if {a,b}<=desired)
         finally:
             close(c)
+    if backend=='bge' and frozen:
+        for number,labels in enumerate(discovery_cases(),1):
+            c=Replay()
+            try:
+                setup(c)
+                load(c,labels,[5]*len(labels))
+                outcomes=[]
+                with patch.object(configuration,'bge_policy',return_value=frozen):
+                    for prompt in probe.RELATED:
+                        r=ask(c,prompt,'four_document_replay')
+                        if r['answer']['retrieval']!='Local BGE Small English':
+                            raise RuntimeError('BGE unavailable during discovery replay')
+                        outcomes.append({labels.index(m['label']) for m in r.get('members',[]) if m['included']})
+                found=outcomes[0]
+                record(counts['D1-D9'],{0,2,3},found,sorted(found),[5]*4,4,True,set(range(4)))
+                counts['D1-D9'].update(consistent=int(outcomes[0]==outcomes[1]))
+                print('D'+str(number),'selected positions',[[i+1 for i in sorted(s)] for s in outcomes])
+            finally:
+                close(c)
     print(json.dumps({k:metrics(c) for k,c in counts.items() if '/(' not in k},indent=2))
     print('milliseconds',timings(times),'batches by label count',dict(calls),
           'harness peak MiB',round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,2),
           'child peak MiB',round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss/1024,2))
+    if backend=='bge' and frozen:
+        # Hold-out evidence is a release gate, never an input to threshold selection.
+        def passes(c):
+            return (c['tp']>0 and 10*c['tp']>=9*(c['tp']+c['fp'])
+                    and 100*c['tp']>=85*(c['tp']+c['fn']))
+        broad=counts['D1-D9']
+        named=counts['held-out/service']
+        if (broad['complete']>=8 and broad['consistent']==9 and passes(broad)
+                and named['corrected_exact']==named['positive'] and not named['reranked']
+                and named['stable']==named['followups']>0
+                and passes(counts['held-out/frozen-named']) and passes(counts['held-out/frozen-discovery'])):
+            return frozen
 
 
 def main():
@@ -260,7 +324,11 @@ def main():
     parser.add_argument('--synthetic',action='store_true',required=True)
     parser.add_argument('--backend',choices=['keywords','bge','minilm'],required=True)
     parser.add_argument('--trace',action='store_true')
+    parser.add_argument('--save-calibration',action='store_true',
+                        help='Save only a passing BGE threshold profile in the user configuration')
     args=parser.parse_args()
+    if args.save_calibration and args.backend!='bge':
+        parser.error('--save-calibration requires --backend bge')
     if args.backend=='bge':
         print('Pinned BGE',bge_worker.REV,'CLS or sentence · L2 · 128 tokens')
 
@@ -271,7 +339,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,HOME=tmp,XDG_DATA_HOME=tmp,
         XDG_CONFIG_HOME=tmp,XDG_STATE_HOME=tmp,XDG_CACHE_HOME=tmp,GSETTINGS_BACKEND='memory',
         DISPLAY='',WAYLAND_DISPLAY='',DBUS_SESSION_BUS_ADDRESS='unix:path=/dev/null'):
-        evaluate(args.backend,args.trace)
+        choice=evaluate(args.backend,args.trace)
+    if args.save_calibration:
+        if not choice:
+            raise SystemExit('Calibration gates missed. No settings changed.')
+        configuration.save_bge_policy(choice)
+        print('Saved BGE thresholds',choice)
 
 
 if __name__=='__main__':

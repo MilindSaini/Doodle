@@ -5,6 +5,7 @@ import {Character} from './character/character.js';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -161,6 +162,7 @@ export default class WhereWasI extends Extension {
         });
         this._keep = menu.addAction('Pause · keep saved history', () => {
             this._phase?.pulse('boundary');
+            this._pauseReason = 'Paused by you';
             this._setMode('off');
         });
         this._keep.visible = false;
@@ -194,6 +196,7 @@ export default class WhereWasI extends Extension {
         this._shieldId = Main.screenShield?.connect('active-changed', () => {
             this._blank = Boolean(Main.screenShield.active);
             if (this._blank) {
+                this._pauseReason = 'Screen blanked';
                 this._startup = false;
                 this._phase?.hideHistory();
                 this._setMode('off');
@@ -204,6 +207,8 @@ export default class WhereWasI extends Extension {
             this._locked = Main.sessionMode.isLocked;
             if (this._locked)
                 this._phase?.hideHistory();
+            if (this._locked)
+                this._pauseReason = 'Screen locked';
             if (Main.sessionMode.isLocked)
                 this._startup = false;
             if (Main.sessionMode.isLocked && (this._mode !== 'off' || this._phase))
@@ -213,6 +218,8 @@ export default class WhereWasI extends Extension {
         this._login = getLoginManager();
         this._sleepId = this._login.connect('prepare-for-sleep', (_manager, sleeping) => {
             this._sleeping = sleeping;
+            if (sleeping)
+                this._pauseReason = 'Computer suspended';
             if (sleeping)
                 this._phase?.hideHistory();
             if (sleeping)
@@ -236,6 +243,7 @@ export default class WhereWasI extends Extension {
                     return;
                 this._owner = null;
                 this._bus = null;
+                this._pauseReason = 'Service disconnected';
                 this._unavailable();
             });
     }
@@ -295,8 +303,10 @@ export default class WhereWasI extends Extension {
             return;
         if (!retry)
             this._attempt = 0;
-        if (mode !== 'off')
+        if (mode !== 'off') {
+            this._pauseReason = '';
             this._needsReset = true;
+        }
         this._clearView(mode !== 'off' ? 'Starting…' : this._needsReset
             ? 'Paused locally · confirming deletion…' : 'Connecting · reset pending');
         if (this._phase) {
@@ -314,7 +324,7 @@ export default class WhereWasI extends Extension {
         for (const id of this._overviewIds)
             Main.overview.disconnect(id);
         this._overviewIds = [];
-        if (this._focusId)
+        if (this._focusConnected())
             global.display.disconnect(this._focusId);
         this._focusId = 0;
         if (this._idleWatch)
@@ -331,6 +341,53 @@ export default class WhereWasI extends Extension {
         this._modelReady = false;
         this._seq = this._generation = 0;
         this._detach();
+    }
+
+    _focusConnected() {
+        return Boolean(this._focusId) && (typeof GObject === 'undefined' ||
+            !GObject.signal_handler_is_connected ||
+            GObject.signal_handler_is_connected(global.display, this._focusId));
+    }
+
+    _connectFocus() {
+        if (this._focusConnected())
+            return true;
+        this._focusId = 0;
+        try {
+            this._focusId = global.display.connect('notify::focus-window', () => {
+                if (!this._view || !this._live || this._mode === 'off')
+                    return;
+                if (this._phase)
+                    this._phase.counts.focus++;
+                this._track();
+            });
+        } catch {
+            // Retry only within this already-started observation session.
+            return false;
+        }
+        return Boolean(this._focusId);
+    }
+
+    _recoverFocus() {
+        if (!this._live || !this._view?.session || this._mode === 'off' || !this._canStart() ||
+            this._idle || Main.overview.visible)
+            return;
+        const disconnected = !this._focusConnected();
+        if (disconnected && !this._connectFocus())
+            return;
+        const win = global.display.get_focus_window();
+        const actual = win && !this._phase.owns(win) ? win : null;
+        if (disconnected || this._window !== actual) {
+            // The time of the missed switch is unknown. Never extend the old
+            // observation to the time of the repair.
+            this._phase.counts.recovered++;
+            this._track(true);
+        } else if (actual && !this._timer && !this._pending && !this._phase.sampledApp &&
+            !this._phase.matches.length) {
+            // A desktop entry can appear after focus without a tracker signal.
+            // Only inspect identity here. Approval still precedes every title read.
+            this._phase.windowsChanged();
+        }
     }
 
     _listen() {
@@ -407,8 +464,8 @@ export default class WhereWasI extends Extension {
             this._track();
     }
 
-    _invalidate() {
-        this._phase.pulse(Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
+    _invalidate(uncertain = false) {
+        this._phase.pulse(uncertain || Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
         if (this._phase.settingsOnly)
             this._phase.stopQuestion();
@@ -434,7 +491,7 @@ export default class WhereWasI extends Extension {
         this._window = null;
     }
 
-    _track() {
+    _track(uncertain = false) {
         const hadWindow = Boolean(this._window);
         this._detach();
         const win = Main.overview.visible || this._idle ? null : global.display.get_focus_window();
@@ -447,7 +504,7 @@ export default class WhereWasI extends Extension {
                 return;
             if (this._phase) {
                 this._pending = false;
-                this._invalidate();
+                this._invalidate(uncertain);
             }
             this._render();
             return;
@@ -456,8 +513,13 @@ export default class WhereWasI extends Extension {
         const changed = () => this._schedule(win);
         const monitorSignal = 'main_monitor' in win ? 'notify::main-monitor' : 'monitor-changed';
         for (const signal of ['position-changed', monitorSignal, 'workspace-changed',
-            'notify::minimized', 'notify::fullscreen', 'notify::wm-class'])
-            this._windowSignals.push(win.connect(signal, changed));
+            'notify::minimized', 'notify::fullscreen', 'notify::wm-class']) {
+            try {
+                this._windowSignals.push(win.connect(signal, changed));
+            } catch {
+                // Optional Mutter signals vary. Still sample stable focus.
+            }
+        }
         if (this._mode === 'titles')
             this._windowSignals.push(win.connect('notify::title', () => {
                 // A newly mapped window may acquire its app identity later.
@@ -479,12 +541,12 @@ export default class WhereWasI extends Extension {
             else
                 this._sendObservation();
         }));
-        this._schedule(win);
+        this._schedule(win, uncertain);
     }
 
-    _schedule(win) {
+    _schedule(win, uncertain = false) {
         if (this._phase && !this._timer)
-            this._invalidate();
+            this._invalidate(uncertain);
         // Mark must stay blocked through both the delay and the service reply.
         if (!this._pending) {
             this._pending = true;
@@ -516,8 +578,14 @@ export default class WhereWasI extends Extension {
                 data = null;
             }
             this._pid = data?.pid;
-            if (win === global.display.get_focus_window() && !Main.overview.visible)
+            if (win === global.display.get_focus_window() && !Main.overview.visible) {
+                this._phase.counts.stable++;
+                if (data)
+                    this._phase.counts.approved++;
+                else
+                    this._phase.counts.filtered++;
                 this._call(data ? 'focus' : 'gap', data);
+            }
             return;
         }
         if (win.minimized) {
@@ -639,6 +707,8 @@ export default class WhereWasI extends Extension {
                 message ? new GLib.Variant('(s)', [JSON.stringify(message)]) :
                     new GLib.Variant('(sssii)', [action, app, title, monitor, workspace]),
                 new GLib.VariantType('(s)'), Gio.DBusCallFlags.NO_AUTO_START, 2000, null, onReply);
+            if (message?.op === 'focus')
+                this._phase.counts.dispatched++;
         } catch {
             if (this._live)
                 this._unavailable();
@@ -674,6 +744,8 @@ export default class WhereWasI extends Extension {
         const previous = this._view;
         this._busy = false;
         this._view = view;
+        if (action === 'focus' && this._phase && view.active && view.current)
+            this._phase.counts.acknowledged++;
         if (!this._phase)
             this._character?.thinking(false);
         this._character?.conversation?.accept(action, view);
@@ -698,11 +770,11 @@ export default class WhereWasI extends Extension {
                     view.mark.title === view.current.title);
         if (this._starting) {
             this._starting = false;
-            if (this._phase)
-                this._listen();
+            this._connectFocus();
             this._overviewIds = ['showing', 'hidden'].map(signal =>
                 Main.overview.connect(signal, () => this._track()));
-            this._focusId = global.display.connect('notify::focus-window', () => this._track());
+            if (this._phase)
+                this._listen();
             this._track();
             return;
         }
@@ -728,6 +800,7 @@ export default class WhereWasI extends Extension {
     }
 
     _unavailable() {
+        this._pauseReason = 'Service unavailable or observation reply rejected';
         const suffix = this._needsReset ? ' · deletion unconfirmed' : '';
         this._clearView('Service unavailable · paused' + suffix, true);
         this._answer.text = this._owner ? 'Retry “Pause and forget everything”.' : 'Waiting for the service…';
@@ -765,6 +838,7 @@ export default class WhereWasI extends Extension {
         this._view = null;
         this._failed = failed;
         this._busy = this._pending = this._starting = false;
+        this._phase?.publish(null);
         this._places.text = 'No live session';
         this._summary.text = 'Start observation to review a summary.';
         this._face.text = '(-‿-)';

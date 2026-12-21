@@ -2,6 +2,7 @@
 import secrets
 import time
 from concurrent.futures import Future
+from itertools import groupby
 from queue import Empty, Full, Queue
 from threading import Thread
 
@@ -31,6 +32,8 @@ class Writer:
         self._interval = max(.05, min(batch_seconds, 15))
         self._jobs = Queue(maxsize=128)
         self._session = None
+        # Published atomically by the writer only after SQLite commits.
+        self.commits = (None, 0, None)
         self._closed = False
         self.ready = Future()
         self.done = Future()
@@ -64,7 +67,7 @@ class Writer:
         if self._jobs.qsize() >= 112:
             return False
         try:
-            self._jobs.put_nowait(('write', rows, None))
+            self._jobs.put_nowait(('write', (token, rows), None))
         except Full:
             return False
         return True  # Accepted for batching. A flush confirms the transaction.
@@ -116,12 +119,19 @@ class Writer:
                     if action == 'write':
                         if not batch:
                             deadline = time.monotonic() + self._interval
-                        batch.extend(args)
+                        token, rows = args
+                        batch.extend((token, row) for row in rows)
+                        rows = None
                         args = None
                         if len(batch) < 32 and time.monotonic() < deadline:
                             continue
                     if batch:
-                        db.write(batch)
+                        for token, entries in groupby(batch, key=lambda pair: pair[0]):
+                            changed, inserted = db.write((r for _,r in entries), count_intervals=True)
+                            if changed:
+                                previous, total, _ = self.commits
+                                self.commits = (token, (total if previous == token else 0) + inserted,
+                                                time.monotonic())
                         batch.clear()
                         deadline = None
                     if action == 'close':

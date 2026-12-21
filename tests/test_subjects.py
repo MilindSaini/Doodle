@@ -19,11 +19,16 @@ class Subjects(unittest.TestCase):
         self.batches = []
         def embed(url, body):
             from doodle_hybrid.engine import EMBED
+            from doodle_hybrid.topics import document_title
             self.assertEqual(url,EMBED)
             labels = json.loads(body)['input'][1:]
             self.assertLessEqual(len(labels),12)
             self.batches.append(labels)
-            sims = [self.scores.get(label,0) for label in labels]
+            # English matching copies omit file extensions. Both spellings
+            # must still exercise the fixture's original synthetic scores.
+            scores = {document_title(label):score for label,score in self.scores.items()}
+            scores.update(self.scores)
+            sims = [scores.get(label,0) for label in labels]
             return {'embeddings':[[1.,0.]]+[[s,math.sqrt(1-s*s)] for s in sims]}
         self.embed = self.enterContext(patch('companion.hybrid_worker.embed',side_effect=embed))
 

@@ -14,7 +14,7 @@ from . import configuration as cfg
 from .adapters import BLOCK, BROWSERS, filtered, ceiling
 from .events import require, TOKEN, token
 from . import answers, intelligence as intel
-from doodle_hybrid.topics import FRAME_ROOTS, Narration, compatible, content, shared, validate
+from doodle_hybrid.topics import FRAME_ROOTS, Narration, compatible, content, document_title, shared, validate
 from .history import day_value, listen
 from .hybrid_worker import controls
 from .providers import fixture
@@ -107,6 +107,9 @@ def scoped(rows, *, action, today, saved, provider, references, plan, analyze, a
     if references:
         references = set(references)
         stream = ((raw,r) for raw,r in stream if r.ref in references or not r.ref)
+    if plan.language == 'en':
+        stream = ((raw,replace(r,content=document_title(r.content,raw['app']))
+                   if r.model and r.kind=='window' else r) for raw,r in stream)
     stats = dict(candidates=0, eligible=0, sources=set(), access={})
     stats['active_goal'] = active_goal
     if not analyze:
@@ -340,7 +343,7 @@ class Hybrid:
         if lifetime <= 0:
             return
         refs = {r.ref:r.at for r in rows if r.ref in subject.accepted}
-        hits = c['local'].hits
+        hits = c.get('trace_group') or c['local'].hits
         previous = c.get('subject') or {}
         self.prior = dict(refs=refs, all_refs=tuple(subject.reasons), resolved=subject, undo=c.get('undo'),
                           lengths={r.ref:r.seconds for r in rows}, cutoff=c['cutoff'],
@@ -576,6 +579,8 @@ class Hybrid:
                           prior['action'] in ('search','when','duration') and
                           not words & {'daily','total','today','yesterday','morning','evening','afternoon'})
             previous_ref = action in ('after','previous') and explicit_ref and not (query.topic - {'before', 'previous', 'came'})
+            trace_prior = (query.intent=='interruptions' and valid_prior and
+                           (not query.topic or prior.get('identity')==query.identity))
             if (action == 'search' and words & {'yesterday','today'} and
                     not (words - {'what','about','and','how','today','yesterday','it','that'})):
                 self.finish(dict(status='Which topic did you mean? Include the title or activity with the day.'))
@@ -584,7 +589,7 @@ class Hybrid:
                 require(all(isinstance(ref,str) and TOKEN.fullmatch(ref) for ref in query.pair)
                         and len(set(query.pair))==2 and not data.get('first'))
                 refs = query.pair
-            elif (action=='continue' and valid_prior and not query.topic and explicit_ref) or action in ('apps','recent_member') or interpret or previous_ref or ((explicit_ref or short_time) and not demo and not query.topic):
+            elif trace_prior or (action=='continue' and valid_prior and not query.topic and explicit_ref) or action in ('apps','recent_member') or interpret or previous_ref or ((explicit_ref or short_time) and not demo and not query.topic):
                 requested_day = None
                 if words & {'today','yesterday'}:
                     requested_day = (date.today()-timedelta(days=int('yesterday' in words))).isoformat()
@@ -597,7 +602,11 @@ class Hybrid:
                     return
                 data = {**data, **prior['bounds']}
                 subject = prior
-                if previous_ref:
+                if trace_prior:
+                    # Re-project the entire permitted timeline in the same scope.
+                    # Restricting to the remembered IDs hides every detour.
+                    query = replace(query,periods=prior['periods'],words=words.union(prior['periods']))
+                elif previous_ref:
                     # Locate the anchor in the full permitted stream before walking back one visit.
                     anchor = (max(prior['refs'],key=prior['refs'].get) if action=='after' and prior['refs']
                               else prior['single'])
@@ -630,7 +639,8 @@ class Hybrid:
             if action == 'summary':
                 sharing = sharing and summaries
             profile = scope[-1]['profiles'].get(provider)
-            if query.intent in ('compare_days','main','interruptions'):
+            if query.intent in ('compare_days','main') or (query.intent=='interruptions' and
+                                                          (trace_prior or not query.topic)):
                 semantic = False
             if query.intent in ('main','interruptions','compare_days') or query.pair:
                 provider='off'
@@ -664,8 +674,7 @@ class Hybrid:
                                 stats=dict(candidates=0, eligible=0, sources=set(), access={}),
                                 label='Fictional connection test' if demo else 'Live session', provider=provider if active else 'off', profile=profile,
                                 semantic=semantic, started=time.monotonic(), demo=demo, question=q, warning=warning, action=action)
-            if (query.intent=='interruptions' and not query.topic and valid_prior and not prior['ambiguous']
-                    and bounds == prior['bounds'] and len(prior['refs'])>=2):
+            if trace_prior:
                 self.context['trace_refs'] = set(prior['refs'])
             self.arm(time.time()+90)
             def watch():
@@ -823,7 +832,7 @@ class Hybrid:
             c['coverage'] = prior.get('coverage','')
             c['warning'] += c['coverage']
             return self.present_subject(Result((),'direct'))
-        if c['query'].intent=='compare_days' or not records or (c['action'] in ('when','duration') and
+        if 'trace_refs' in c or c['query'].intent=='compare_days' or not records or (c['action'] in ('when','duration') and
                            (not c['semantic'] or c['query'].literal or not any(r.model for r in records)
                             or (c['action']=='duration' and not any(r.seconds for r in records)))):
             return self.resolved(Result((),'direct'),{},None)
@@ -895,18 +904,24 @@ class Hybrid:
             result=replace(result,hits=tuple(rows))
         elif query.intent in ('main','interruptions'):
             refs = c.get('trace_refs')
-            if refs or query.topic:
-                group = sorted((r for r in rows if (r.ref in refs if refs else r.direct or r.goal_match)),
-                               key=lambda r:r.at)
-                if len(group)<2 or not compatible(group) or (refs and len(group)!=len(refs)):
+            subject = c['subject'].get('resolved') if refs is not None else None
+            if query.topic and refs is None:
+                subject = intel.resolve(rows,signals,bool(query.literal),decision)
+                refs = subject.accepted if not subject.ambiguous else set()
+            if refs is not None:
+                group = sorted((r for r in rows if r.ref in refs),key=lambda r:r.at)
+                if len(group)<2 or not compatible(group) or len(group)!=len(refs):
                     group = []
             else:
                 group = intel.leading(rows)
             selected = group
             if query.intent=='interruptions' and group:
-                ids = {r.ref for r in group}
-                selected = sorted((r for r in rows if r.segment==group[0].segment
-                                   and group[0].at<r.at<group[-1].at and r.ref not in ids),key=lambda r:r.at)
+                possible = subject.possible if subject else set()
+                selected, uncertain = intel.interruptions(rows,group,possible)
+                c['trace_group'] = group
+                c['trace_uncertain'] = uncertain
+                if subject and 'trace_refs' not in c:
+                    c['trace_subject'] = subject
             result = replace(result,hits=tuple(selected[-4:]))
         elif 'overview' in stats:
             stats['overview'].update(embedded=stats.get('embedded',0),shortlisted=stats['shortlist'])
@@ -1137,13 +1152,27 @@ class Hybrid:
                              explanation='Compared the selected evidence using shared phrases, goal links and available similarity.')
         if intent in ('main','interruptions'):
             prompt = 'Possible interruptions' if intent=='interruptions' else 'Possible main activity'
-            answer = replace(answer, fact=(prompt+' · '+' · '.join(r.content or r.label for r in result.hits)
-                             if result.hits else 'Which activity should I trace?'),interpretation='',suggestion='')
+            fact = 'Which activity should I trace?'
+            if result.hits:
+                fact = prompt+' · '+' · '.join(r.label for r in result.hits)
+            elif c.get('trace_group'):
+                fact = 'No clear intervening visit found between the observed returns.'
+            elif intent=='interruptions' and 'trace_refs' in c:
+                fact = 'I need two permitted visits to the same activity to identify a return.'
+            if c.get('trace_uncertain'):
+                fact += ' Possible group members were left undecided.'
+            answer = replace(answer, fact=fact,interpretation='',suggestion='')
         if c['action'] in ('apps','recent_member'):
             answer = replace(answer,fact=('Applications · '+', '.join(c['apps']) if c['action']=='apps'
                               else 'Latest related observation · '+result.hits[-1].label),suggestion='',interpretation='')
-        if intent=='interruptions' and c.get('trace_refs'):
-            pass  # A detour is not the subject of the next time question.
+        if intent=='interruptions':
+            # A detour is not the subject of the next time question.
+            if 'trace_subject' in c:
+                c['resolution'] = c['trace_subject']
+                c['partial'] = stats['candidates']>len(c['corpus'])
+                self.remember_subject()
+            elif 'trace_refs' not in c and c.get('trace_group'):
+                self.remember(c['trace_group'])
         elif c['action'] in ('after','apps','recent_member'):
             if self.prior and result.hits:
                 self.prior['single'] = result.hits[-1].ref

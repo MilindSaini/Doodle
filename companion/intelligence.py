@@ -238,6 +238,28 @@ def measure(rows, blocked, subject, saved):
                         first_literal=min((r.at for r in rows if r.ref in ids & subject.seeds),default=None))
 
 
+def interruptions(rows, group, possible):
+    """A detour must fit between non-overlapping visits in one observation segment."""
+    ids = {r.ref for r in group}
+    visits, uncertain = [], False
+    ordered = sorted(group,key=lambda r:r.at)
+    spans = []
+    end = 0
+    for member in ordered:
+        if end and end < member.at:
+            spans.append((end,member.at))
+        end = max(end,member.at+member.seconds)
+    for row in sorted(rows,key=lambda r:r.at):
+        if row.ref in ids or row.segment!=ordered[0].segment:
+            continue
+        if any(lo<=row.at<hi and row.at+row.seconds<=hi for lo,hi in spans):
+            if row.ref in possible:
+                uncertain = True
+            else:
+                visits.append(row)
+    return visits,uncertain
+
+
 def leading(rows):
     """Rank independent repeated anchors. Never connect a chain through an intermediate label."""
     from doodle_hybrid.engine import matching_terms, terms

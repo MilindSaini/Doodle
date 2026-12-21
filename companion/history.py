@@ -66,7 +66,8 @@ class Archive:
         self.failed = self.closing = self.cleaning = False
         self.enabled = False
         self.rules = {}
-        self.last = None
+        self.live = self.last = None
+        self.reset_health()
         if self.settings:
             for key in KEYS:
                 self.settings.connect('changed::' + key, self.configure)
@@ -74,6 +75,34 @@ class Archive:
 
     def pending(self):
         return self.settings.get_string('pending-erase') if self.settings else ''
+
+    def reset_health(self):
+        self.received = self.accepted = self.started = 0
+        self.last_success = None
+        self.last_storage = 'Waiting for an approved window'
+
+    def observed(self, accepted):
+        # The Shell may have dispatched a focus that the registry turned
+        # into an anonymous gap. Never use its text in diagnostics.
+        self.received += 1
+        if accepted:
+            self.accepted += 1
+            self.last_success = time.monotonic()
+        else:
+            self.last_storage = 'Service rejected the window identity or access level'
+
+    def health(self):
+        now = time.monotonic()
+        def age(stamp):
+            return max(0, int(now - stamp)) if stamp is not None else None
+        commits, last = 0, None
+        if self.writer and self.live and self.session:
+            token, count, timestamp = self.writer.commits
+            if token == self.session:
+                commits, last = count, timestamp
+        return dict(received=self.received, accepted=self.accepted, started=self.started,
+                    lastObserved=age(self.last_success), committed=commits, lastCommit=age(last),
+                    storage=self.status(), detail=self.last_storage if self.enabled else 'Saving is off')
 
     def configure(self, *_):
         if self.closing:
@@ -161,6 +190,7 @@ class Archive:
             self.writer.stop_capture()
         self.tracker = self.timer = self.marker = None
         self.live = None
+        self.reset_health()
 
     def status(self):
         if self.pending():
@@ -223,18 +253,23 @@ class Archive:
         require(activity in ('foreground', 'idle', 'unknown', 'boundary', 'gap'))
         require(type(data['stamp']) is int and type(data['generation']) is int)
         if (not self.live or self.live != t.session or self.live != data['session']
-                or t.generation != data['generation'] or self.cleaning or self.failed):
+                or t.generation != data['generation'] or self.failed):
+            return
+        if self.cleaning:
+            self.last_storage = 'Checking permissions and retention. Waiting for a fresh sample'
             return
         row = t.current
         if not row or data['event'] != row['event_id']:
             return
         if not 0 <= GLib.get_monotonic_time() - data['stamp'] <= 1500000:
+            self.last_storage = 'Stale confirmation discarded'
             self.gap()
             return
         if activity in ('boundary', 'gap'):
             self.boundary(activity == 'boundary')
             return
         if not t.key() or self.service.pending or row['selection'] == 'pending':
+            self.last_storage = 'Waiting for a verified selection'
             self.gap()
             return
         app = row['app_id']
@@ -242,9 +277,11 @@ class Archive:
         saved = self.rules['levels'].get(app, self.rules['fallback'])
         actual = t.policy.get(app, t.policy.get('*', 'ignore'))
         if app.startswith('window-') and row['app'] == 'Unregistered window':
+            self.last_storage = 'Temporary window access is live only'
             self.gap()
             return
         if saved not in LEVELS or actual not in LEVELS:
+            self.last_storage = 'No matching saved and live permissions'
             self.gap()
             return
         level = min(LEVELS.index(saved), LEVELS.index(actual))
@@ -253,6 +290,7 @@ class Archive:
         if terminal or t.mode == 'apps':
             level = min(level, 1)
         if not level:
+            self.last_storage = 'Live only. Save app access under Observation to enable history'
             self.gap()
             return
         if not self.tracker:
@@ -274,7 +312,10 @@ class Archive:
         self.got_confirmation = True
         t.set_timing(activity == 'foreground')
         if self.last and self.signature == signature:
-            return
+            self.tracker.confirm_first(*self.last)
+            if self.tracker.tracking:
+                return
+            self.gap()
         self.timer.cancel()
         self.signature, self.key = signature, t.key()
         self.last = token(), activity
@@ -282,6 +323,9 @@ class Archive:
         if self.tracker.transition(self.last[0], event, permission=('','app','title','label')[level],
                                    activity=activity, save_notes=notes,
                                    save_titles=self.rules['titles'], terminal=terminal):
+            self.started += 1
+            field = ('titles' if event.get('title') or event.get('tab_label') else 'app name only')
+            self.last_storage = f'Last interval · {activity} · {field}'
             if notes:
                 self.marker = (row['event_id'], *self.tracker.reference())
             if activity == 'foreground':
@@ -290,6 +334,7 @@ class Archive:
                     del self.span_ids[next(iter(self.span_ids))]
             self.timer.arm()
         else:
+            self.last_storage = 'Interval rejected by storage policy'
             self.last = None
 
     def erase(self, scope, reply):
@@ -376,6 +421,12 @@ class Archive:
     def request(self, data, reply):
         op = data['op']
         require(not self.closing)
+        if op == 'observation-health':
+            # Passive and independent of reads, model approvals and retention.
+            require(set(data) == {'op', 'session'} and data['session'] and
+                    data['session'] == self.service.timeline.session)
+            reply(dict(health=self.health()))
+            return
         if op == 'hybrid':
             hybrid = self.service.hybrid
             if data.get('action') != 'cancel' and (self.model.state.get('pending') or
@@ -395,7 +446,7 @@ class Archive:
                 self.pulse(data)
             except RuntimeError:
                 self.fail()
-            reply(dict(status=self.status()))
+            reply(dict(status=self.status(), health=self.health()))
             return
         # A read-only speech lookup must not consume a Settings history review.
         passive = data == {'op': 'resume', 'bubble': True}

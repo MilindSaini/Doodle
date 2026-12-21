@@ -5,7 +5,7 @@ from collections import deque
 from datetime import datetime, timedelta
 import re
 from doodle_hybrid.engine import terms, clean, MAX_ROWS, matching_terms
-from doodle_hybrid.topics import shared
+from doodle_hybrid.topics import shared, document_title
 
 
 def canonical_question(question):
@@ -71,7 +71,8 @@ class Query:
     @property
     def identity(self):
         # Compare named follow-ups without retaining question text.
-        return sha256(repr((sorted(self.topic),self.literal,self.periods,self.exclusions,self.language)).encode()).digest()
+        topic = matching_terms(self.topic) if self.language == 'en' else self.topic
+        return sha256(repr((sorted(topic),self.literal,self.periods,self.exclusions,self.language)).encode()).digest()
 
 
 def plan(question, action, data):
@@ -117,7 +118,13 @@ def plan(question, action, data):
             topic-={'should','continue','resume'}
         if intent=='search' and not topic and not words & BROAD and not quoted:
             intent='rephrase'
-        phrase=' '.join(w for w in text.strip(' ?!').split() if terms(w)&topic)
+        if not quoted and words & {'comparing','researching','working','doing'}:
+            topic.discard('while')
+        def matching_word(word):
+            if word.isascii() and word.isalpha() and word.casefold().endswith('s'):
+                return next(iter(matching_terms([word.casefold()])))
+            return word
+        phrase=' '.join(matching_word(w) for w in text.strip(' ?!').split() if terms(w)&topic)
     return Query(question,text,intent,frozenset(topic),quoted[1].casefold() if quoted else '',
                  bool(words & {'it','them','that','this','those'}),
                  tuple(sorted(words & {'morning','evening','afternoon'})),
@@ -212,6 +219,10 @@ def keywords(q):
 def topic_overlap(topic, row, app=''):
     """Count named terms, with conservative singular/plural matching for direct queries."""
     actual = terms(row.content or row.label) | terms(app)
+    if row.kind=='window' and row.content and row.content!=row.label:
+        filename = document_title(row.label,app,keep_extension=True)
+        if document_title(filename)==row.content:
+            actual |= terms(filename)
     if not topic or topic <= actual:
         return topic
     available = matching_terms(actual)
@@ -364,9 +375,11 @@ def select(stream, action, plan, today, saved, stats):
                 predecessor=found
                 previous=None
             pronoun = not plan.literal and anchor in ('it', 'that', 'this')
+            names = {r.content.casefold(),r.label.casefold(),raw['app'].casefold()}
+            if plan.language=='en' and r.model:
+                names.add(document_title(r.label,raw['app'],keep_extension=True).casefold())
             if (pronoun and r.ref == stats.get('anchor')) or (
-                    not pronoun and (not anchor or anchor in (
-                    r.content.casefold(),r.label.casefold(),raw['app'].casefold()))):
+                    not pronoun and (not anchor or anchor in names)):
                 if predecessor:
                     return [], 'Repeated target. Choose a narrower time range.'
                 previous = (r,raw.get('identity'))

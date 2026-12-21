@@ -34,6 +34,7 @@ class Panel {
             if (this.owner._owner && this.activityItem) {
                 this.owner._character?.conversation?.clear(true);
                 this.clearActivities(true);
+                this.owner._pauseReason = 'Access or history settings changed';
                 this.pause();
                 this.hideHistory();
             }
@@ -201,12 +202,12 @@ class Panel {
     // Keep the inventory separate from observation. It never reads window titles.
     windowsChanged() {
         const o = this.owner;
-        if (!o._view || !o._canStart() || !this.permissions.all)
+        if (!o._view || !o._canStart())
             return;
         const win = o._window;
         if (win && win === focused() && !o._timer && !o._idle && !Main.overview.visible) {
             const app = identify(win, tracker());
-            if ((app?.id ?? null) !== this.sampledApp)
+            if (!this.matches.some(m => m.win === win) && (app?.id ?? null) !== this.sampledApp)
                 o._schedule(win);
         }
         this.refreshApps();
@@ -482,18 +483,55 @@ class Panel {
     }
 
     watch() {
-        if (this.permissions.all && !this.matches.some(m => m.anonymous)) {
-            this.windowTracker = tracker();
-            this.trackerSignal = this.windowTracker.connect('tracked-windows-changed',
-                () => this.windowsChanged());
-            this.refreshApps();
-        }
         this.scheduleSuggestions();
-        if (!this.recording())
-            return;
-        this.watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => {
-            this.pulse();
+        // Reuse the history heartbeat. With history disabled only check the
+        // connection and focus identity, never resample a healthy title.
+        this.watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.recording() ? 3000 : 15000, () => {
+            this.owner._recoverFocus();
+            if (this.recording())
+                this.pulse();
             return GLib.SOURCE_CONTINUE;
+        });
+        // App identity may arrive after first focus even with individual
+        // grants. Retrying identification does not grant title access.
+        if (!this.matches.some(m => m.anonymous)) {
+            try {
+                this.windowTracker = tracker();
+                this.trackerSignal = this.windowTracker.connect('tracked-windows-changed',
+                    () => this.windowsChanged());
+                this.refreshApps();
+            } catch {
+                this.windowTracker = null;
+            }
+        }
+    }
+
+    observationHealth(view) {
+        const o = this.owner;
+        const running = Boolean(view?.session && o._mode !== 'off');
+        const connected = running && o._focusConnected();
+        const state = !o._owner || o._failed ? 'Service unavailable' : o._starting ? 'Connecting' :
+            !running ? 'Paused' : !connected ? 'Reconnecting focus listener' :
+            o._idle ? 'Idle' : view.mode === 'titles' ? 'Running · titles allowed' : 'Running · app names only';
+        return {state, connected, running, ...this.counts, ...this.backendHealth,
+            hint: running ? this.status(view.mode) : o._pauseReason || 'Start fresh from the panel',
+            historyEnabled: this.recording(), saveTitles: this.settings.get_boolean('history-titles')};
+    }
+
+    refreshHealth() {
+        const child = this.child;
+        const session = this.owner._view?.session ?? null;
+        if (!child)
+            return;
+        if (!session || !this.owner._canStart()) {
+            this.publish(this.owner._view);
+            return;
+        }
+        this.history({op: 'observation-health', session}, value => {
+            if (child !== this.child || session !== this.owner._view?.session)
+                return;
+            this.backendHealth = value.health ?? {storage: 'Service diagnostics unavailable'};
+            this.publish(this.owner._view);
         });
     }
 
@@ -565,10 +603,13 @@ class Panel {
                     return;
                 }
                 if (pulse) {
+                    if (value.health)
+                        this.backendHealth = value.health;
                     if (this.storage !== value.status && owner._view) {
                         this.storage = value.status;
                         owner._render();
-                    }
+                    } else if (this.appPage && this.child)
+                        this.publish(owner._view);
                     return;
                 }
                 if (data.op === 'forget') {
@@ -642,6 +683,12 @@ class Panel {
         if (op === 'app-page') {
             this.appPage = data?.visible === true;
             this.refreshApps();
+            if (this.appPage && session === (this.owner._view?.session ?? null))
+                this.refreshHealth();
+            return;
+        }
+        if (op === 'observation-health') {
+            this.refreshHealth();
             return;
         }
         if (op === 'activities') {
@@ -699,7 +746,8 @@ class Panel {
             return;
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
-            shellBuild: '5.8.0',
+            shellBuild: '5.8.1',
+            observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
                 undo: result.canUndo, details: result.details, expires: result.expires} : null,
@@ -739,6 +787,10 @@ class Panel {
     }
 
     save(values) {
+        // The service stops its writer whenever saved permissions change.
+        // Mirror that boundary even when our own settings callback is muted.
+        this.owner._pauseReason = 'Saved app access changed';
+        this.pause();
         this.writing = true;
         const saved = Object.keys(values).length <= 128 &&
             this.settings.set_value('permissions', new GLib.Variant('a{ss}', values));
@@ -792,8 +844,7 @@ class Panel {
         if (this.matches.some(m => m.anonymous))
             return null;
         const event = sample(win, tracker(), this.permissions, mode);
-        if (this.windowTracker)
-            this.sampledApp = event?.app_id ?? identify(win, this.windowTracker)?.id ?? null;
+        this.sampledApp = event?.app_id ?? identify(win, this.windowTracker ?? tracker())?.id ?? null;
         if (event)
             event.window_ref = this.windows.ref(win);
         return event;
@@ -819,6 +870,9 @@ class Panel {
     }
 
     clear() {
+        this.counts = {focus: 0, stable: 0, approved: 0, dispatched: 0,
+            acknowledged: 0, filtered: 0, recovered: 0};
+        this.backendHealth = null;
         this.stopQuestion();
         this.clearQuestion = true;
         this.hybridStatus = 'Ready for local search';

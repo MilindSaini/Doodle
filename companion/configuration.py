@@ -81,19 +81,28 @@ def path():
 
 
 def load():
-    file = path()
+    value = _read(path())
+    return defaults() if value is None else checked(value)
+
+
+def _read(file):
     require(not file.is_symlink() and not file.parent.is_symlink())
     if not file.exists():
-        return defaults()
+        return None
     info = file.stat()
     require(file.is_file() and info.st_uid == os.getuid() and
             not info.st_mode & 0o077 and info.st_size <= 8192)
-    return checked(json.loads(file.read_text(encoding='utf8')))
+    value = json.loads(file.read_text(encoding='utf8'))
+    require(type(value) is dict)
+    return value
 
 
 def save(config):
-    data = json.dumps(checked(config), indent=2, allow_nan=False)
-    file = path()
+    _write(path(), checked(config))
+
+
+def _write(file, values):
+    data = json.dumps(values, indent=2, allow_nan=False)
     require(not file.parent.is_symlink() and not file.is_symlink())
     file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = file.parent.stat()
@@ -105,3 +114,29 @@ def save(config):
             os.replace(temp.name, file)
         finally:
             Path(temp.name).unlink(missing_ok=True)
+
+
+def _thresholds(values):
+    require(type(values) in (tuple,list) and len(values)==4 and
+            all(type(x) in (int,float) for x in values))
+    query,merge,margin,floor = values
+    require(.4 <= floor < min(query,merge) and max(query,merge) <= .95 and .02 <= margin <= .12)
+    return tuple(values)
+
+
+def bge_policy():
+    """Optional offline calibration, bound to the exact model and grouping revision."""
+    from .bge_worker import REV, SHA
+    try:
+        data = _read(path().with_name('bge-policy-v1.json'))
+        if data and data.get('revision')==REV and data.get('model')==SHA:
+            return _thresholds(data.get('policy'))
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def save_bge_policy(values):
+    from .bge_worker import REV, SHA
+    _write(path().with_name('bge-policy-v1.json'),
+           dict(revision=REV,model=SHA,policy=_thresholds(values)))

@@ -894,12 +894,14 @@ class Settings(Adw.PreferencesWindow):
             if hasattr(self, 'temporary_scope'):
                 self.temporary_scope.set_visible(bool(message.get('sessionAll')))
             self.update_session(message['view'])
+            if hasattr(self, 'observation_status'):
+                self.display_health(message.get('observationHealth') or {})
             if 'activities' in message:
                 self.display_activities(message['activities'])
             shell = message.get('shellBuild') or 'unknown'
             service = (message.get('view') or {}).get('build') or 'unverified'
-            versions = f'Settings 5.8.0 · Shell {shell} · service {service}'
-            if shell != '5.8.0' or (message.get('view') and service != '5.8.0'):
+            versions = f'Settings 5.8.1 · Shell {shell} · service {service}'
+            if shell != '5.8.1' or (message.get('view') and service != '5.8.1'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -971,6 +973,18 @@ class Settings(Adw.PreferencesWindow):
         page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')
         self.observation_page = page
         self.add(page)
+        health = group(page, 'Observation health',
+            'Counts cover this live session. Focus changes can be filtered or combined. '
+            'Refresh after switching windows to see confirmed saves.')
+        self.observation_status = Adw.ActionRow(title='Observation status', use_markup=False,
+            subtitle='Waiting for the panel' if self.connected else 'Open Settings from the Doodle panel.')
+        health.add(self.observation_status)
+        if self.connected:
+            self.observation_events = Adw.ActionRow(title='Focus listener', use_markup=False)
+            self.observation_storage = Adw.ActionRow(title='History intervals', use_markup=False)
+            health.add(self.observation_events)
+            health.add(self.observation_storage)
+            actions(health, [('Refresh health', lambda: self.send('observation-health', {}))])
         scope = group(page, 'Observation scope',
             'Browser privacy cannot be verified. Browsers show at most app names. Unknown apps leave gaps, even with title access. '
             'Choose Ignore to hide app presence. All apps includes new verified apps. '
@@ -994,7 +1008,7 @@ class Settings(Adw.PreferencesWindow):
             'Titles may reveal private tabs or filenames. All apps allows titles in title mode unless '
             'restricted below. Selected labels always require an explicit grant.'))
         self.access = group(page, 'Open apps and saved access',
-            'The list updates automatically during All apps observation. Changes are saved immediately. '
+            'The list updates during observation. Changes are saved immediately. '
             'Default follows the scope. Ignore always blocks the app. '
             'To add just a title, focus its tab and use Observation &amp; app access in the panel.')
         if self.connected:
@@ -1010,6 +1024,33 @@ class Settings(Adw.PreferencesWindow):
             self.media_controls(page)
         if grants.has_key('history'):
             self.history_page()
+
+    def display_health(self, h):
+        if not self.connected:
+            return
+        def age(key):
+            seconds = h.get(key)
+            return f'{seconds} s ago' if type(seconds) is int else 'none this session'
+        running = h.get('running')
+        hint = h.get('hint', '')
+        if not running:
+            hint += '\nPanel → Observation & app access → Start fresh after changing permissions.'
+        self.observation_status.set_subtitle(h.get('state', 'Unavailable')+' · '+hint)
+        self.observation_events.set_title('Focus listener · '+('Connected' if h.get('connected') else 'Disconnected'))
+        self.observation_events.set_subtitle(
+            f"Focus changes {h.get('focus',0)} · stable samples {h.get('stable',0)} · approved {h.get('approved',0)}\n"
+            f"Dispatched {h.get('dispatched',0)} · acknowledged {h.get('acknowledged',0)} · "
+            f"service received {h.get('received','—')}\n"
+            f"Filtered by Shell {h.get('filtered',0)} · rejected by service "
+            f"{h.get('received',0)-h.get('accepted',0) if 'received' in h else '—'} · "
+            f"reconnections {h.get('recovered',0)}\nLast successful observation · {age('lastObserved')}")
+        storage = h.get('storage') or ('Waiting for a session' if h.get('historyEnabled') else 'History off')
+        details = h.get('detail','')
+        if h.get('historyEnabled') and not h.get('saveTitles'):
+            details += '\nSaving titles is off.'
+        self.observation_storage.set_subtitle(
+            f"{storage} · started {h.get('started',0)} · committed {h.get('committed',0)}\n"
+            f"Last commit · {age('lastCommit')}\n{details}".strip())
 
     def media_controls(self, page):
         section = group(page, 'Playback context',

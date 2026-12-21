@@ -167,6 +167,7 @@ class Service:
 
     def dispatch(self, request):
         registry = getattr(self, 'registry', None)
+        observing = isinstance(request, dict) and request.get('op') == 'focus'
         if registry and isinstance(request, dict):
             if request.get('op') == 'start':
                 for match in request.get('matches') or ():
@@ -201,6 +202,8 @@ class Service:
             self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
+            if observing:
+                self.archive.observed(op == 'focus' and view['active'])
         if op in ('off', 'start', 'invalidate', 'gap'):
             self.access.cancel()
             self.pending = None
@@ -222,7 +225,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '5.8.0'
+        view['build'] = '5.8.1'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

@@ -156,6 +156,38 @@ class HistoryIntegration(unittest.TestCase):
         self.pulse('boundary')
         self.assertEqual(self.request('resume')['resume']['last']['seconds'],30)
 
+    def test_short_visit_commits_once_and_health_never_exposes_the_title(self):
+        self.enable()
+        self.visit(title='Unpublished manuscript')
+        def snapshot():
+            self.a.writer.request('flush').result(3)
+            return self.request('observation-health',session=self.s.timeline.session)['health']
+        self.assertEqual(snapshot()['committed'],0)
+        self.clock += 3
+        self.pulse('foreground')
+        health = snapshot()
+        self.assertEqual([health[k] for k in ('received','accepted','started','committed')],[1]*4)
+        self.assertNotIn('manuscript',json.dumps(health))
+        self.assertNotIn('code.desktop',json.dumps(health))
+        self.assertIsInstance(health['lastObserved'],int)
+        self.clock += 2
+        self.pulse('boundary')
+        self.assertEqual(snapshot()['committed'],1)
+        self.assertEqual(self.request('resume')['resume']['last']['seconds'],5)
+
+    def test_live_only_access_explained_and_never_saved(self):
+        self.enable()
+        self.step('invalidate')
+        self.a.rules['levels'].pop('code.desktop')
+        self.step('focus',**sample('code','Fictional private draft'))
+        self.pulse('foreground')
+        self.clock += 5
+        self.pulse('boundary')
+        health = self.request('observation-health',session=self.s.timeline.session)['health']
+        self.assertEqual((health['accepted'],health['committed']),(1,0))
+        self.assertIn('Live only',health['detail'])
+        self.assertFalse(self.request('page',**self.query)['rows'])
+
     @patch('companion.inference.request')
     def test_history_preview_never_hosted_and_ticket_revoked(self, network):
         self.enable()

@@ -36,6 +36,17 @@ class FocusTracker:
     def tracking(self):
         return self._event is not None and self.token == self.writer._session
 
+    def confirm_first(self, identity, activity):
+        """Queue the first whole seconds on a second fresh Shell observation.
+
+        This is an early checkpoint only. The regular heartbeat and boundary
+        extend the same row. Never finalize through an unconfirmed gap.
+        """
+        if not self.tracking or self._saved or self.monotonic() - self._origin < 1:
+            return
+        if identity == self._identity and activity == self._activity:
+            self._advance()
+
     def start(self, identity, event, *, permission, activity, save_titles=False,
               save_notes=False, terminal=False):
         """identity is an opaque observation generation, never a title or URL."""

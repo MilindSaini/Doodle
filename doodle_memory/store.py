@@ -250,7 +250,7 @@ class History:
             SELECT min(note_saved) FROM goals WHERE note!='')''').fetchone()[0]
         return first+RETENTION if first is not None else None
 
-    def write(self, rows: Iterable[tuple]):
+    def write(self, rows: Iterable[tuple], *, count_intervals=False):
         self.purge()
         now=int(self.clock())
         accepted=(r for r in rows if now-RETENTION < r[2] < r[3] <= now)
@@ -260,19 +260,33 @@ class History:
                   'title', 'tab_label', 'project', 'filename', 'workspace', 'monitor',
                   'source', 'marked', 'goal', 'next_step', 'activity')
         match = ' AND '.join(f'spans.{f} IS excluded.{f}' for f in fields)
-        sql = ('INSERT INTO spans VALUES (' + ','.join(['?']*20) + ') '
+        prefix = 'INSERT INTO spans VALUES (' + ','.join(['?']*20) + ') '
+        sql = (prefix +
                'ON CONFLICT(id) DO UPDATE SET end_s=excluded.end_s '
                'WHERE excluded.end_s>spans.end_s AND ' + match)
         with self.db:
             # Assignments may precede the first confirmed checkpoint. Pending IDs
             # are volatile and cannot create a span, extend it or bypass deletion.
-            count = self.db.executemany(sql, accepted).rowcount
+            if count_intervals:
+                # Count first inserts separately from extensions of a checkpoint.
+                # Only the bounded writer batch uses this path. An insertion
+                # and its later checkpoints can occur in the very same batch.
+                insert = prefix + 'ON CONFLICT(id) DO NOTHING'
+                count = intervals = 0
+                for row in accepted:
+                    if self.db.execute(insert, row).rowcount:
+                        intervals += 1
+                        count += 1
+                    else:
+                        count += self.db.execute(sql, row).rowcount
+            else:
+                count = self.db.executemany(sql, accepted).rowcount
             for span, goal in list(self.pending_links.items()):
                 if self.db.execute('''INSERT OR IGNORE INTO memberships
                         SELECT s.id,g.id FROM spans s, goals g WHERE s.id=? AND g.id=?
                         AND s.activity='foreground' ''', (span, goal)).rowcount:
                     del self.pending_links[span]
-            return count
+            return (count, intervals) if count_intervals else count
 
     def record(self,event,**policy):
         return self.write(prepare(event,**policy))

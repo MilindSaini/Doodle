@@ -7,6 +7,25 @@ import unicodedata
 
 DELIMITER = re.compile(r'\s+[-–—|·]\s+')
 SEARCH = re.compile(r'(?:([\w.]+) )?search(?: results)?', re.I)
+DOCUMENT = re.compile(r'(?<=\S)\.(?:txt|rtf|od[tsp]|docx?|xlsx?|pptx?|pdf|md|csv)$', re.I)
+
+
+def document_title(text, app='', *, keep_extension=False):
+    """Local retrieval copy. Only strip editor chrome on recognizable filenames."""
+    name = text.strip()
+    suffix = list(DELIMITER.finditer(name))
+    if suffix:
+        last = suffix[-1]
+        app_words = app.casefold().split()
+        tail = name[last.end():].casefold()
+        if app_words and (tail in (app.casefold(), app_words[-1])
+                          or tail.endswith(' '+app.casefold())):
+            name = name[:last.start()]
+    name = name.strip('*• ').strip()
+    ext = DOCUMENT.search(name)
+    if not ext:
+        return text
+    return name if keep_extension else name[:ext.start()]
 
 
 def content(label, app='', browser=False):
@@ -81,7 +100,8 @@ def clusters(rows, query):
         if len(ids) < 2:
             continue
         seed = rows[ids[0]]
-        if not any(rows[i].label.casefold() != seed.label.casefold() for i in ids):
+        if not any((rows[i].content or rows[i].label).casefold() !=
+                   (seed.content or seed.label).casefold() for i in ids):
             continue
         chosen = [ids[0]]
         for i in ids[1:]:

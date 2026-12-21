@@ -6,7 +6,7 @@ import math
 import sqlite3
 import time
 
-from .engine import lexical, usable, normalized, EMBED, EMBED_MODEL, encode, ModelError, fuse
+from .engine import lexical, usable, normalized, EMBED, EMBED_MODEL, encode, ModelError, fuse, terms, matching_terms
 from .topics import compatible, clusters
 from companion import bge_worker
 
@@ -90,12 +90,149 @@ def linkage(rows, indexes, similarity, threshold, margin):
     return [g for g in groups if len(g)>1]
 
 
+def centroid(key, members, sim):
+    """Cosine to the mean of unit vectors, using only the existing Gram matrix."""
+    other = [sim(key,k) for k in members]
+    internal = [sim(a,b) for a,b in combinations(members,2)]
+    if not other or min(other+internal) <= -1:
+        return -1  # Missing cross-window comparisons cannot support a link.
+    norm2 = len(members) + 2*math.fsum(internal)
+    return min(1., math.fsum(other)/math.sqrt(norm2)) if norm2 > 0 else -1
+
+
+def bge_groups(rows, distinct, groups, sim, policy):
+    """Discover contrastive pairs, then compare each singleton to frozen cores."""
+    _, merge, margin, floor = policy
+    keys = {i:label(rows[i]) for i in distinct}
+    remaining = set(distinct).difference(*groups)
+    neighbors = {}
+    for i in distinct:
+        neighbors[i] = sorted(((sim(keys[i],keys[j]),j) for j in distinct
+                               if i!=j and rows[i].segment==rows[j].segment
+                               and sim(keys[i],keys[j]) > -1),reverse=True)
+    # A lower absolute score is useful only with a clear local contrast.
+    # Do not choose a pair from a uniformly weak or unscored neighborhood.
+    for i in distinct:
+        near = neighbors[i]
+        if i not in remaining or len(near)<2:
+            continue
+        score,j = near[0]
+        if (j not in remaining or len(neighbors[j])<2 or neighbors[j][0][1]!=i
+                or not compatible([rows[i],rows[j]])):
+            continue
+        background = max(near[-1][0],neighbors[j][-1][0])
+        if score >= max(floor+margin, background+2*margin):
+            groups.append([i,j])
+            remaining.difference_update((i,j))
+
+    cores = [tuple(g) for g in groups]
+    core_keys = [[keys[j] for j in g] for g in cores]
+    possible = {}
+    for i in sorted(remaining):
+        choices = []
+        for n,group in enumerate(cores):
+            if not compatible([rows[j] for j in (*group,i)]):
+                continue
+            support = sorted((sim(keys[i],k) for k in core_keys[n]),reverse=True)
+            affinity = centroid(keys[i],core_keys[n],sim)
+            if affinity < floor or support[1] < floor-margin:
+                continue
+            # Resumption can break a close call, never supply a missing witness.
+            times = [rows[j].at for j in group]
+            resumed = min(times)<rows[i].at<max(times)
+            choices.append((affinity,n,support,resumed))
+        if not choices:
+            continue
+        affinity,n,support,resumed = max(choices)
+        competitor = max((v for v,j in neighbors[i] if j not in cores[n]),default=-1)
+        competitor = max(competitor,max((a for a,g,_,_ in choices if g!=n),default=-1))
+        contrast = margin*(.75 if resumed else 1)
+        # With no outside contrast require the full absolute operating point.
+        threshold = merge if competitor<0 else max(floor+margin,competitor+contrast)
+        if (affinity >= threshold and support[0] >= floor+margin and support[1] >= floor
+                and support[-1] >= floor-margin and compatible([rows[j] for j in groups[n]+[i]])):
+            groups[n].append(i)
+        else:
+            possible[i] = groups[n]
+    return possible
+
+
+def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
+    """Evaluate against direct evidence, never expand from a newly inferred hit."""
+    cutoff, merge, margin, floor = policy
+    keys = {i:label(rows[i]) for i in distinct}
+    anchors = list(dict.fromkeys(label(rows[i]) for i in core if rows[i].model))
+    accepted, possible = [], []
+    if not anchors:
+        # Require query agreement across a coherent group and a clear winner.
+        contenders = []
+        for group in groups:
+            scores = [relevance.get(keys[i],-1) for i in group]
+            if min(scores)>=cutoff-margin and max(scores)>=cutoff:
+                contenders.append((sum(scores)/len(scores),group))
+        contenders.sort(reverse=True)
+        if contenders and (len(contenders)==1 or contenders[0][0]-contenders[1][0]>=margin):
+            accepted.extend(contenders[0][1])
+        possible = [i for i,k in keys.items() if i not in accepted and relevance.get(k,-1)>=cutoff]
+        return accepted,possible
+
+    topic = matching_terms(words)
+    candidates = {}
+    for i,key in keys.items():
+        if key in anchors or not compatible([rows[j] for j in core+[i]]):
+            continue
+        score = relevance.get(key,-1)
+        support = sorted((sim(key,k) for k in anchors),reverse=True)
+        affinity = centroid(key,anchors,sim)
+        if score < floor or affinity < floor-margin:
+            continue
+        # Partial keyword overlap is weak evidence for a multi-word subject.
+        partial = bool(topic & matching_terms(terms(key)))
+        if partial and (score < cutoff or affinity < merge):
+            possible.append(i)
+            continue
+        candidates[i] = (score,affinity,support)
+
+    for i,(score,affinity,support) in candidates.items():
+        # Two independently supported additions can be close to each other.
+        # Only use outside labels and competing groups as negative evidence.
+        outside = [j for j,k in keys.items() if k not in anchors and j not in candidates
+                   and rows[j].segment==rows[i].segment]
+        rival = max((sim(keys[i],keys[j]) for j in outside),default=-1)
+        for group in groups:
+            if all(j in outside for j in group):
+                rival = max(rival,centroid(keys[i],[keys[j] for j in group],sim))
+        contrast = rival < 0 or affinity >= rival+margin
+        strong = (score>=cutoff and affinity>=merge and support[0]>=merge-margin
+                  and (len(support)>1 and support[1]>=floor or
+                       len(support)==1 and score>=cutoff+margin and rival>=0))
+        collective = (len(support)>=2 and support[1]>=floor and support[-1]>=floor-margin
+                      and rival>=0 and affinity>=max(merge-margin,rival+2*margin)
+                      and score>=cutoff-margin and not topic & matching_terms(terms(keys[i])))
+        if (strong or collective) and contrast and compatible([rows[j] for j in core+accepted+[i]]):
+            accepted.append(i)
+        else:
+            possible.append(i)
+    return accepted,possible
+
+
+def returns(rows, indexes, scored):
+    """Restore repeated visits for accounting, never count them as extra witnesses."""
+    labels = {label(rows[i]) for i in indexes}
+    result = list(indexes)
+    for i in scored:
+        if i not in result and label(rows[i]) in labels and compatible([rows[j] for j in result+[i]]):
+            result.append(i)
+    return result
+
+
 def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, sparse='tfidf'):
     now=int(time.time())
     ids=[i for i,r in enumerate(rows) if usable(r,now)]
     rows=[rows[i] for i in ids]
     backend='bge' if job['semantic']=='bge' else 'minilm'
-    cutoff,merge,margin,possible=policy or POLICY[backend]
+    policy=policy or POLICY[backend]
+    cutoff,merge,margin,possible=policy
     words=job.get('keywords',[])
     broad=job.get('broad') or job.get('overview') or not words
     query=job['question']
@@ -146,6 +283,8 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
     ranked=fuse(lex,semantic,weight)
     distinct=list({label(rows[i]):i for i in reversed(scored)}.values())
     groups=linkage(rows,distinct,sim,merge,margin)
+    bge = mode=='local-bge'
+    marginal = bge_groups(rows,distinct,groups,sim,policy) if bge else {}
     # A score from the same space can corroborate two different titles.
     # Identical text is not an independent witness.
     if len(rows)==2 and label(rows[0])==label(rows[1]) and not rows[0].group:
@@ -162,6 +301,9 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
             if len(group)>1 and compatible([rows[i] for i in group]):
                 groups=[g for g in groups if not set(g)&set(group)]
                 groups.append(list(group))
+        if bge:
+            for group in groups:
+                group[:] = returns(rows,group,scored)
         groups.sort(key=lambda g:(any(rows[i].marked or rows[i].group for i in g),
                     sum(rows[i].seconds for i in g),len(g),max(rows[i].at for i in g)),reverse=True)
     core=[i for i,r in enumerate(rows) if r.direct or r.goal_match]
@@ -170,12 +312,17 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
     uncertain=[]
     if broad and groups:
         accepted=groups[0]
-    if not broad and not frozen:
+        uncertain=[i for i,g in marginal.items() if g is accepted and not any(i in x for x in groups)]
+    if bge and not broad:
+        accepted,uncertain=bge_named(rows,distinct,core,groups,sim,relevance,words,policy)
+        accepted=returns(rows,accepted,scored)
+        uncertain=returns(rows,uncertain,scored)
+    elif not broad and not frozen:
         # A named query with no literal anchor needs independent agreement.
         candidates=[g for g in groups if all(relevance.get(label(rows[i]),-1)>=cutoff for i in g)]
         if len(candidates)==1:
             accepted=candidates[0]
-    for i in ranked:
+    for i in ([] if broad or bge else ranked):
         r=rows[i]
         key=label(r)
         score=relevance.get(key,-1)

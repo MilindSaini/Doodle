@@ -110,7 +110,8 @@ def rank(job):
                     warning=result.warning, signals=signals, embedded=len(scores))
     if job.get('english') or job['semantic']=='bge':
         from doodle_hybrid.discovery import rank as english_rank
-        local = english_rank(job,[Evidence(**r) for r in job['rows']],embed)
+        local = english_rank(job,[Evidence(**r) for r in job['rows']],embed,
+                             policy=cfg.bge_policy() if job['semantic']=='bge' else None)
     else:
         local = select(job['rows'], job['semantic'])
     # Always the same lexical policy, even when the two sets happen to match.

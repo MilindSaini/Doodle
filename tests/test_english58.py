@@ -69,7 +69,8 @@ class Integration(unittest.TestCase):
         def matrix(labels,topic):
             self.assertEqual(topic,'photography')
             self.assertEqual(len(labels),5)
-            return dict(query=[.83 if x!=probe.LABELS[-1] else .1 for x in labels],
+            # Strong pair agreement alone still requires independent topic support.
+            return dict(query=[.56 if x!=probe.LABELS[-1] else .1 for x in labels],
                         pairs=[.8 if probe.LABELS[-1] not in p else .1 for p in combinations(labels,2)],
                         truncated=0)
         with patch('companion.bge_worker.score',side_effect=matrix) as score:
@@ -85,6 +86,23 @@ class Integration(unittest.TestCase):
             self.assertEqual(score.call_count,1)
         self.c.http.assert_not_called()
 
+    def test_strong_additions_do_not_veto_each_other(self):
+        from unittest.mock import patch
+        from itertools import combinations
+        self.use_bge()
+        probe.populate(self.c,False)
+        def matrix(labels,topic):
+            self.assertIn('Photography equipment budget',labels)
+            return dict(query=[.83 if x!=probe.LABELS[-1] else .1 for x in labels],
+                        pairs=[.8 if probe.LABELS[-1] not in p else .1 for p in combinations(labels,2)],
+                        truncated=0)
+        with patch('companion.bge_worker.score',side_effect=matrix) as score:
+            r=self.ask(probe.QUESTION)
+            self.assertEqual(r['measurement']['seconds'],376)
+            self.assertIn(probe.LABELS[3],[m['label'] for m in r['members']])
+            self.assertEqual(self.ask('How long on it?')['measurement']['seconds'],376)
+            self.assertEqual(score.call_count,1)
+
     def test_broad_without_query_and_mixed(self):
         from unittest.mock import patch
         from itertools import combinations
@@ -92,7 +110,8 @@ class Integration(unittest.TestCase):
         probe.populate(self.c,False)
         def matrix(labels,topic):
             self.assertFalse(topic)
-            return dict(query=[],pairs=[.9 if (probe.LABELS.index(x)<3)==(probe.LABELS.index(y)<3)
+            names=[name.removesuffix('.rtf') for name in probe.LABELS]
+            return dict(query=[],pairs=[.9 if (names.index(x)<3)==(names.index(y)<3)
                                        else .2 for x,y in combinations(labels,2)],truncated=0)
         with patch('companion.bge_worker.score',side_effect=matrix):
             for prompt in ('Which activities might be related?', 'What connects these activities?'):
@@ -150,8 +169,80 @@ class Integration(unittest.TestCase):
         for label in (B[1],B[3]):
             self.assertIn(label,r['answer']['fact'])
 
+    def test_resumed_activity_in_unseen_apps(self):
+        from tests.test_phase57 import Queries
+        from itertools import combinations
+        from unittest.mock import patch
+        names=['Kayak fittings.txt','Radio guide.txt','Kayaks for two.rtf',
+               'Train times.txt','Paddle sizes.txt','News bulletin.rtf']
+        Queries.load(self,names,[5]*6,(0,2,4))
+        self.use_bge()
+        related={'Kayak fittings','Kayaks for two','Paddle sizes'}
+        def scores(labels,topic):
+            self.assertEqual(topic,'kayak')
+            return dict(query=[.84 if x in related else .2 for x in labels],
+                        pairs=[.79 if {x,y}<=related else .2 for x,y in combinations(labels,2)],
+                        truncated=0)
+        with patch('companion.bge_worker.score',side_effect=scores) as model:
+            answer=self.ask('What was I comparing while researching kayaks?')
+            self.assertEqual(answer['measurement']['seconds'],15)
+            self.assertIn('09:00',self.ask('When did I first see it?')['answer']['fact'])
+            for prompt in ('What interrupted it?', 'What interrupted my research?'):
+                result=self.ask(prompt)['answer']['fact']
+                self.assertIn(names[1],result)
+                self.assertIn(names[3],result)
+                self.assertNotIn(names[-1],result)
+            self.assertEqual(self.ask('How long on kayak research?')['measurement']['seconds'],15)
+            self.assertEqual(model.call_count,1)
+            for target in ('news bulletin','news bulletin.rtf'):
+                self.assertIn(names[-2],str(self.ask('What came before '+target+'?')['facts']))
+        self.c.http.assert_not_called()
+
 
 class Decisions(unittest.TestCase):
+    def test_matching_copy_and_competing_cluster(self):
+        from doodle_hybrid import discovery as d
+        from doodle_hybrid.topics import document_title
+        self.assertEqual(document_title('*Folding chart.RTF — Pad','New Pad'),'Folding chart')
+        self.assertEqual(document_title('Minutes.txt — Part two','Pad'),'Minutes.txt — Part two')
+        self.assertEqual(document_title('Letters.txt','Pad',keep_extension=True),'Letters.txt')
+        rows=[Evidence(k,i,k) for i,k in enumerate('abcde')]
+        def sim(a,b):
+            return {frozenset('ab'):.78,frozenset('ac'):.64,frozenset('bc'):.60,
+                    frozenset('de'):.84}.get(frozenset((a,b)),.25)
+        groups=[[0,1],[3,4]]
+        d.bge_groups(rows,range(5),groups,sim,d.POLICY['bge'])
+        self.assertEqual(groups,[[0,1,2],[3,4]])
+        groups=[[0,1],[3,4]]
+        def tie(a,b):
+            return .62 if 'c' in (a,b) else sim(a,b)
+        possible=d.bge_groups(rows,range(5),groups,tie,d.POLICY['bge'])
+        self.assertIn(2,possible)
+        self.assertEqual(groups,[[0,1],[3,4]])
+
+    def test_interruptions_require_a_return_and_do_not_label_uncertainty(self):
+        from companion.intelligence import interruptions
+        rows=[Evidence(str(i),10*i,str(i),seconds=10) for i in range(6)]
+        selected,uncertain=interruptions(rows,[rows[0],rows[4]],{'2'})
+        self.assertTrue(uncertain)
+        self.assertEqual(selected,[rows[1],rows[3]])
+
+    def test_calibration_is_model_bound_and_optional(self):
+        from companion import configuration as cfg
+        from unittest.mock import patch
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as root,patch.object(cfg,'path',return_value=Path(root)/'ai.json'):
+            self.assertIsNone(cfg.bge_policy())
+            policy=(.63,.72,.05,.47)
+            cfg.save_bge_policy(policy)
+            self.assertEqual(cfg.bge_policy(),policy)
+            with patch('companion.bge_worker.REV','different'):
+                self.assertIsNone(cfg.bge_policy())
+            with self.assertRaises(ValueError):
+                cfg.save_bge_policy((.1,.1,.01,.1))
+            self.assertFalse(cfg.path().exists())
+
     def test_bm25_no_fts_and_punctuation(self):
         from doodle_hybrid import discovery as d
         from unittest.mock import patch

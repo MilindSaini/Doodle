@@ -199,7 +199,7 @@ export default class SmokeTest extends WhereWasI {
             const ticket = this._phase.questionResult.ticket;
             review.grab_key_focus();
             await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
-            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.0')
+            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.1')
                 throw Error('Unexpected review or build');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
             const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
