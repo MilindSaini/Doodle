@@ -1,0 +1,6 @@
+River postcard
+--------------
+
+Warm-up window for the editor.
+
+Fictional test document. Leave the file unchanged.

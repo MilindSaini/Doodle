@@ -1,0 +1,41 @@
+Case,Prompt,Fictional visits in order,Target,5.8.4 automatic,5.8.5 automatic,5.8.5 assisted only if needed,Automatic seconds missed,Automatic extra seconds
+Q1,What was I exploring?,Running shoes | endurance training | hydration strategy | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+Q1,What was I working on?,Running shoes | endurance training | hydration strategy | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+Q2,What was I exploring?,Bonjour pronunciation | French vocabulary | grammar exercises | Transit timetable | Text size preferences,1 2 3,1 2,1 2 3,,0,0
+Q2,What was I working on?,Bonjour pronunciation | French vocabulary | grammar exercises | Transit timetable | Text size preferences,1 2 3,1 2,1 2 3,,0,0
+Q3,What was I exploring?,Soil preparation | tomato seeds | watering schedule | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+Q3,What was I working on?,Soil preparation | tomato seeds | watering schedule | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+Q4,What was I exploring?,Invitation templates | banquet halls | guest spreadsheet | Transit timetable | Text size preferences,1 2 3,1 3 5,1 2 3,,0,0
+Q4,What was I working on?,Invitation templates | banquet halls | guest spreadsheet | Transit timetable | Text size preferences,1 2 3,1 3 5,1 2 3,,0,0
+Q5,What was I exploring?,Guitar chords | finger exercises | metronome | Transit timetable | Text size preferences,1 2 3,none,none,1 2 3,15,0
+Q5,What was I working on?,Guitar chords | finger exercises | metronome | Transit timetable | Text size preferences,1 2 3,none,none,1 2 3,15,0
+Q6,What was I exploring?,Passport renewal | flight prices | hotel comparison | Transit timetable | Text size preferences,1 2 3,none,none,1 2 3,15,0
+Q6,What was I working on?,Passport renewal | flight prices | hotel comparison | Transit timetable | Text size preferences,1 2 3,none,none,1 2 3,15,0
+Q7,What was I exploring?,Apartment listings | rental agreement | moving checklist | Transit timetable | Text size preferences,1 2 3,1 3 4,1 2 3,,0,0
+Q7,What was I working on?,Apartment listings | rental agreement | moving checklist | Transit timetable | Text size preferences,1 2 3,1 3 4,1 2 3,,0,0
+Q8,What was I exploring?,Colour palettes | typography | poster layouts | Transit timetable | Text size preferences,1 2 3,1 2 3 5,1 2 3,,0,0
+Q8,What was I working on?,Colour palettes | typography | poster layouts | Transit timetable | Text size preferences,1 2 3,1 2 3 5,1 2 3,,0,0
+Q9,What was I exploring?,Telescope comparison | lunar phases | star maps | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+Q9,What was I working on?,Telescope comparison | lunar phases | star maps | Transit timetable | Text size preferences,1 2 3,1 2 3,1 2 3,,0,0
+D4,Which activities might be related?,Invitation designs.txt | Laptop recycling.txt | Banquet hall quotes.rtf | Guest list spreadsheet.txt,1 3 4,1 3 4,1 3 4,,0,0
+D4,What connects these activities?,Invitation designs.txt | Laptop recycling.txt | Banquet hall quotes.rtf | Guest list spreadsheet.txt,1 3 4,1 3 4,1 3 4,,0,0
+E1,Which activities might be related?,Guest list spreadsheet.txt | Banquet hall quotes.rtf | Laptop recycling.txt | Invitation designs.txt,1 2 4,1 2 4,1 2 4,,0,0
+E1,What connects these activities?,Guest list spreadsheet.txt | Banquet hall quotes.rtf | Laptop recycling.txt | Invitation designs.txt,1 2 4,1 2 4,1 2 4,,0,0
+short,Which activities might be related?,Invitation designs | Laptop recycling | Banquet hall quotes | Guest list spreadsheet,1 3 4,1 3 4,1 3 4,,0,0
+short,What connects these activities?,Invitation designs | Laptop recycling | Banquet hall quotes | Guest list spreadsheet,1 3 4,1 3 4,1 3 4,,0,0
+E2,Which activities might be related?,Invitation designs.txt | Laptop recycling.txt | Banquet hall quotes.rtf | Guest list spreadsheet.txt | Battery recycling.rtf,1 3 4,1 3 4,1 3 4,,0,0
+E2,What connects these activities?,Invitation designs.txt | Laptop recycling.txt | Banquet hall quotes.rtf | Guest list spreadsheet.txt | Battery recycling.rtf,1 3 4,1 3 4,1 3 4,,0,0
+X3,Which activities might be related?,Venue hire estimates | Invitations | Attendee list | Device disposal,1 2 3,1 2 3,1 2 3,,0,0
+X3,What connects these activities?,Venue hire estimates | Invitations | Attendee list | Device disposal,1 2 3,1 2 3,1 2 3,,0,0
+X1,Which activities might be related?,Tickets | Notes | Quotes | List,none,none,none,,0,0
+X1,What connects these activities?,Tickets | Notes | Quotes | List,none,none,none,,0,0
+X2,Which activities might be related?,Camera lens comparison | Exposure settings | Security camera sign-in,1 2,none,none,1 2,10,0
+X2,What connects these activities?,Camera lens comparison | Exposure settings | Security camera sign-in,1 2,none,none,1 2,10,0
+X4,Which activities might be related?,Violin tuning | Orchestra rehearsal | Sheet music | Kitchen plumbing | Laundry,1 2 3,1 2 3,1 2 3,,0,0
+X4,What connects these activities?,Violin tuning | Orchestra rehearsal | Sheet music | Kitchen plumbing | Laundry,1 2 3,1 2 3,1 2 3,,0,0
+X5,Which activities might be related?,Wildlife sightings | Printer queue | Bird migration | Nesting habits | Window preferences,1 3 4,1 3,1 3 4,,0,0
+X5,What connects these activities?,Wildlife sightings | Printer queue | Bird migration | Nesting habits | Window preferences,1 3 4,1 3,1 3 4,,0,0
+X6,Which activities might be related?,Watercolor pigments | Brush techniques | Canvas preparation | Calendar settings | Train departures,1 2 3,1 2 3,1 2 3,,0,0
+X6,What connects these activities?,Watercolor pigments | Brush techniques | Canvas preparation | Calendar settings | Train departures,1 2 3,1 2 3,1 2 3,,0,0
+X7,Which activities might be related?,Payroll | Luggage | Headphones | Soil | Canoe,none,none,none,,0,0
+X7,What connects these activities?,Payroll | Luggage | Headphones | Soil | Canoe,none,none,none,,0,0

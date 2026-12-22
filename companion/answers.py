@@ -420,7 +420,7 @@ def select(stream, action, plan, today, saved, stats):
     if action == 'previous' and predecessor:
         return predecessor
     if action == 'duration':
-        return round(seconds + max(0,active-max(cursor,blocked))), oldest
+        return round(round(seconds + max(0,active-max(cursor,blocked)),3)), oldest
     if action == 'when':
         if last is None and partial:
             return [partial_last if 'last' in q else partial], 'partial'

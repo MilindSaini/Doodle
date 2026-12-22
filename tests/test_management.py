@@ -299,7 +299,7 @@ class PackagingTests(unittest.TestCase):
     def test_migrate_only_existing_kit_timer_service(self):
         cleaner = self.layout.unit.parent / 'doodle-history-clean.service'
         cleaner.parent.mkdir(parents=True, exist_ok=True)
-        cleaner.write_bytes((manage.ROOT/'reference/phase-4.1/systemd'/cleaner.name).read_bytes())
+        cleaner.write_bytes((manage.ROOT/'systemd/legacy'/cleaner.name).read_bytes())
         self.layout.apply('install')
         self.assertIn('where-was-i-starter',cleaner.read_text())
         self.assertIn('companion.history --purge',cleaner.read_text())

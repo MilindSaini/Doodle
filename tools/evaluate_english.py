@@ -28,7 +28,7 @@ def loopback(conn,path,data=None,key=None,limit=65536):
 
 
 def sessions():
-    for split,topic,a,b,c in json.loads((ROOT/'tests/english_sessions.json').read_text()):
+    for split,topic,a,b,c in json.loads((ROOT/'tests/fixtures/english-sessions.json').read_text()):
         yield split,topic,[a,'Calendar display settings',b,c,'Window size'],{0,2,3}
         yield split,topic,['Transit map',b,a,'Printer status',c],{1,2,4}
     yield 'negative','museum',['Invoice','Concert','Printer','Laundry','Crossword'],set()
@@ -81,7 +81,7 @@ def candidates(policy,queries,similarities):
 
 def discovery_cases():
     """Reuse only fictional filenames. Retries in the report are one test item."""
-    report=json.loads((ROOT/'docs/reports/phase-5-8-live-2026-12-21.json').read_text())
+    report=json.loads((ROOT/'tests/fixtures/desktop-2026-12-21.json').read_text())
     for i in range(1,10):
         labels=list(dict.fromkeys(r['name'] for r in report['windows'] if r['group']==f'D{i}'))
         if len(labels)!=4:
@@ -92,7 +92,7 @@ def discovery_cases():
 def evaluate(backend,verbose):
     from tests.test_phase57 import Queries, question, A
     from tests.test_ai_replay import Replay
-    import doodle_phase5_probe as probe
+    from tools import phase5_probe as probe
     def load(c,*args):
         from types import SimpleNamespace
         Queries.load(SimpleNamespace(c=c,assertTrue=c.assertTrue),*args)
@@ -288,17 +288,19 @@ def evaluate(backend,verbose):
             try:
                 setup(c)
                 load(c,labels,[5]*len(labels))
-                outcomes=[]
-                with patch.object(configuration,'bge_policy',return_value=frozen):
-                    for prompt in probe.RELATED:
-                        r=ask(c,prompt,'four_document_replay')
-                        if r['answer']['retrieval']!='Local BGE Small English':
-                            raise RuntimeError('BGE unavailable during discovery replay')
-                        outcomes.append({labels.index(m['label']) for m in r.get('members',[]) if m['included']})
-                found=outcomes[0]
-                record(counts['D1-D9'],{0,2,3},found,sorted(found),[5]*4,4,True,set(range(4)))
-                counts['D1-D9'].update(consistent=int(outcomes[0]==outcomes[1]))
-                print('D'+str(number),'selected positions',[[i+1 for i in sorted(s)] for s in outcomes])
+                for name, thresholds in [('default/D1-D9', policy), ('D1-D9', frozen)]:
+                    outcomes=[]
+                    with patch.object(configuration,'bge_policy',return_value=thresholds):
+                        for prompt in probe.RELATED:
+                            c.ask('cancel')
+                            r=ask(c,prompt,'four_document_replay')
+                            if r['answer']['retrieval']!='Local BGE Small English':
+                                raise RuntimeError('BGE unavailable during discovery replay')
+                            outcomes.append({labels.index(m['label']) for m in r.get('members',[]) if m['included']})
+                    found=outcomes[0]
+                    record(counts[name],{0,2,3},found,sorted(found),[5]*4,4,True,set(range(4)))
+                    counts[name].update(consistent=int(outcomes[0]==outcomes[1]))
+                    print(name, 'D'+str(number),'selected positions',[[i+1 for i in sorted(s)] for s in outcomes])
             finally:
                 close(c)
     print(json.dumps({k:metrics(c) for k,c in counts.items() if '/(' not in k},indent=2))

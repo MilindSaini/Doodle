@@ -167,7 +167,7 @@ def normalized(vector):
 def usable(row, now):
     return (isinstance(row, Evidence) and row.allowed is True and
             isinstance(row.ref, str) and 0 < len(row.ref) <= 200 and
-            type(row.at) is int and now - MAX_AGE < row.at <= now and
+            type(row.at) in (int,float) and now - MAX_AGE < row.at <= now and
             bool(row.label) and row.label == clean(row.label))
 
 

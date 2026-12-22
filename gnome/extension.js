@@ -513,7 +513,8 @@ export default class WhereWasI extends Extension {
         const changed = () => this._schedule(win);
         const monitorSignal = 'main_monitor' in win ? 'notify::main-monitor' : 'monitor-changed';
         for (const signal of ['position-changed', monitorSignal, 'workspace-changed',
-            'notify::minimized', 'notify::fullscreen', 'notify::wm-class']) {
+            'notify::minimized', 'notify::fullscreen', 'notify::wm-class',
+            'notify::is-private', 'notify::is-password']) {
             try {
                 this._windowSignals.push(win.connect(signal, changed));
             } catch {
@@ -524,7 +525,7 @@ export default class WhereWasI extends Extension {
             this._windowSignals.push(win.connect('notify::title', () => {
                 // A newly mapped window may acquire its app identity later.
                 const app = identify(win, Shell.WindowTracker.get_default());
-                if (this._phase ? this._phase.watchesTitle(win, app) : ceiling(app) === 'titles')
+                if (!app || (this._phase ? this._phase.watchesTitle(win, app) : ceiling(app) === 'titles'))
                     changed();
             }));
         this._windowSignals.push(win.connect('unmanaged', () => {

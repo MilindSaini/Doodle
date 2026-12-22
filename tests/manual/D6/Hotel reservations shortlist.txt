@@ -1,0 +1,6 @@
+Hotel reservations shortlist
+----------------------------
+
+Fictional activity for a Doodle desktop test.
+
+Fictional test document. Leave the file unchanged.

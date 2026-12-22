@@ -101,11 +101,11 @@ The GLib controller in `companion/hybrid.py` owns one immutable review at a time
 
 `doodle_hybrid/topics.py` maintains a content view for phrase scoring. The original label supplies the visible evidence and exact request. The engine gives up to 12 distinct eligible labels to the verified local embedder when enabled. It merges term and semantic ranks, keeping individual visits for time questions. The parent constructs an ephemeral typed answer. The GJS bubble has separate answer, evidence, details and review views.
 
-Only the explicitly reviewed question and up to four chronological labels with request aliases go into the model's user message. The worker and parent both validate the bounded relation, evidence, topic source and proposed next step. Neither a valid alias nor a model preference proves intent. Both require independent content support for a shared topic, respecting separation and activity boundaries. See the [5.1 report](reports/phase-5.1.md).
+Only the explicitly reviewed question and up to four chronological labels with request aliases go into the model's user message. The worker and parent both validate the bounded relation, evidence, topic source and proposed next step. Neither a valid alias nor a model preference proves intent. Both require independent content support for a shared topic, respecting separation and activity boundaries.
 
 ### Phase 5.2–5.5 · version 14
 
-The [repair guide](reports/phase-5-live.md) covers updated controls and limits. Generation changes invalidate jobs and approvals. A separate ten-minute follow-up record uses event IDs, timestamps and scope information. Each use projects the records again against the current policy. A reset, anonymous gap, owner change, activity edit, deletion or revoked policy invalidates the subject. The first exact match can anchor chronology while a different pointer identifies the single visible record for Interpret. The full authorized reference set stays available for duration. Ambiguity prompts a clarification.
+Generation changes invalidate jobs and approvals. A separate ten-minute follow-up record uses event IDs, timestamps and scope information. Each use projects the records again against the current policy. A reset, anonymous gap, owner change, activity edit, deletion or revoked policy invalidates the subject. The first exact match can anchor chronology while a different pointer identifies the single visible record for Interpret. The full authorized reference set stays available for duration. Ambiguity prompts a clarification.
 
 A transient NVIDIA catalogue receipt contains a random salt, a digest bound to the endpoint, model and current key, and a monotonic expiry. Only the child sees the raw key. The receipt is consumed before dispatch. A valid answer can return it with the original expiry. A failed dispatch discards it. A cache hit never releases a request. Every generation needs a fresh exact review, independent key lookup, budget check and deadline validation. Neither titles nor model answers are in the receipt. Local-only verification still runs for each Ollama batch.
 
@@ -113,11 +113,11 @@ A transient NVIDIA catalogue receipt contains a random salt, a digest bound to t
 
 The typed query in `answers.py` separates the original question from local routing, time filters, literal text, topic and referent. The writer independently selects up to 100 local and provider candidates. The single-use ranking worker computes at most one verified local batch over distinct permitted labels. It returns query and seed agreement scores by event reference and releases the vectors. Provider selection uses an independent keyword ranking without local group hints or scores. The service retains the original correction boundaries to validate each citation.
 
-`companion/intelligence.py` resolves the local subject and attributes foreground seconds once after subtracting idle and unknown intervals. Named questions use the same membership for first seen and duration. The subject retains references and the measurement cutoff independently of the question card and review ticket. A revision-bound Why action changes only this in-memory membership and invalidates the pending review. The full-day sweep counts all permitted visits separately from bounded grouping and example selection. It assigns each second once, with the active interval ending latest taking priority. See [the repair results and coverage limits](reports/phase-5-repair.md).
+`companion/intelligence.py` resolves the local subject and attributes foreground seconds once after subtracting idle and unknown intervals. Named questions use the same membership for first seen and duration. The subject retains references and the measurement cutoff independently of the question card and review ticket. A revision-bound Why action changes only this in-memory membership and invalidates the pending review. The full-day sweep counts all permitted visits separately from bounded grouping and example selection. It assigns each second once, with the active interval ending latest taking priority.
 
 ### Phase 5.7 · version 15
 
-The privacy policy below remains in force for all later query routes. The package keeps the existing D-Bus interfaces and SQLite schema 3. No extra daemon, model or background inference is required. The [repair report](reports/phase-5-7-repair.md) separates laboratory results and pending desktop checks.
+The privacy policy below remains in force for all later query routes. The package keeps the existing D-Bus interfaces and SQLite schema 3. No extra daemon, model or background inference is required.
 
 #### Effective collection policy
 
@@ -157,9 +157,25 @@ The GLib controller snapshots `hybrid-backend` with the permission and conversat
 
 Broad questions omit the query embedding. Bounded average linkage requires cross-group support and rejects incompatible goals, segments and corrections. Distinct content supplies pair evidence. The daily sweep still accounts for all permitted time. The worker clusters only sampled representatives and shows possible connections separately. It never extrapolates a sampled group to unscored titles. Typical limits are 100 rows after streaming, 12 MiniLM titles or 16 BGE titles per batch. Large BGE discovery uses two time windows and a stratified comparison batch from that pool. Coverage counts are distinct, including overlap between batches.
 
-`companion/bge_worker.py` is both a standard-library client and the isolated optional entry point. Only the service environment chooses the absolute Section 12 root. The fixed venv interpreter runs with isolated mode, bytecode disabled, a minimal environment and private pipes. The child checks revision, pinned weight digest, recorded tokenizer digest, graph, CPU provider and normalized 384-dimensional vectors. The tokenizer limit is 128 tokens. A compact ordered score triangle stays inside the ranking process. No vectors or transcript are written to disk. A Linux parent-death signal, eight-second per-call deadline and existing ranking cancellation limit process lifetime. No cross-query vector cache is enabled. The private venv and native libraries must be trusted. Offline mode and Python audit hooks are not an operating-system sandbox.
+`companion/bge_worker.py` is both a standard-library client and the isolated optional entry point. Only the service environment chooses the absolute [Section 12 model directory](bge-setup.md). The fixed venv interpreter runs with isolated mode, bytecode disabled, a minimal environment and private pipes. The child checks revision, pinned weight digest, recorded tokenizer digest, graph, CPU provider and normalized 384-dimensional vectors. The tokenizer limit is 128 tokens. A compact ordered score triangle stays inside the ranking process. No vectors or transcript are written to disk. A Linux parent-death signal, eight-second per-call deadline and existing ranking cancellation limit process lifetime. No cross-query vector cache is enabled. The private venv and native libraries must be trusted. Offline mode and Python audit hooks are not an operating-system sandbox.
 
-See the [English evaluation](reports/phase-5-8.md) for experimental thresholds and verification limits.
+
+
+### Observation and retrieval stabilization in 5.8.2
+
+The Shell listener starts only after the service acknowledges a new session. Settings receives a revision while the extension is paused and ready. A start request requires the same revision, a visible Observation page, an unlocked active Shell, no pending reset and an explicit mode. The panel reloads saved permissions before starting. Scope changes and resets invalidate old requests. A running session can reattach a lost focus listener. Unknown boundaries discard the unconfirmed tail. Pausing, locking, suspending and service replacement require a fresh start.
+
+A stable sample, D-Bus dispatch, service acceptance, interval start and SQLite commit are separate counters. The writer reports inserts after commit. A later checkpoint extends the same interval. Title access for a temporary session alone does not authorize persistent storage. Settings displays counters and elapsed ages without adding labels to diagnostics.
+
+Local matching removes file chrome from a working copy. Search and document observations can support each other even when their normalized phrase matches. Filename extensions alone do not supply independent evidence. BGE compares candidates to fixed groups using existing pair scores. Close alternatives limit expansion, and weak query evidence alone cannot remove a detour from an interruption answer. The optional calibration file is bound to the model and grouping algorithm. The evaluator compares default and candidate thresholds in fresh conversations. No model, database migration or background AI task is required.
+
+### Local document search in 5.8.3
+
+For editor titles that include a parenthesized folder, Shell and Python mask the folder as a unit before masking individual tokens. This covers paths with spaces. The original privacy checks run first. The service never reconstructs a path.
+
+After checking the current app and title permissions, `companion.hybrid.permitted` can recover a filename from an approved text editor, development or office window. The title must contain a recognized document name, a single `[link]` marker and the matching application suffix. The filename must pass the text safety checks. Selected tabs, unsupported extensions and ambiguous titles with masked text stay excluded. The same rule applies to live and saved observations. The matching copy leaves the source record unchanged.
+
+Keyword search and the selected local embedding backend can use the filename. The evidence has no cloud permission. The service also excludes that observation from the separate chat projection before ranking for NVIDIA, OpenRouter or Ollama. This restriction applies even with explicit app grants and hosted sharing enabled. A user's own question is still visible in the review, so avoid typing sensitive information. No history migration is required.
 
 ## 3. The event contract
 
@@ -311,7 +327,7 @@ The bubble asks Companion2 to preview with `demo: "auto"`. Only local Ollama can
 
 The worker validates the entire response. The service checks the returned topic pairs against the exact evidence again and renders a deterministic description with provider, model, fictional status and observation count. Raw provider prose and suggestions are discarded. The UI understands an optional approved summary presentation for compatibility. No current provider can bypass validation by returning such a field.
 
-See [Phase 2 results](reports/phase-2.md) and the [desktop checklist](manual-tests.md) for the test boundary.
+See the [desktop checklist](manual-tests.md) for the test boundary.
 
 ## 5. Future roadmap
 
@@ -388,3 +404,21 @@ For Fedora or Debian running GNOME, test the Shell version and packaging first. 
 - [AT-SPI accessible objects](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/class.Accessible.html)
 - [XDG ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html)
 - [ActivityWatch's Linux desktop compatibility notes](https://docs.activitywatch.net/en/latest/faq.html) and [KWin scripting](https://develop.kde.org/docs/plasma/kwin/)
+
+### Phase 5.8.4 maintenance
+
+Shell still waits 450 ms for stable focus. Identity, capability and user permission checks precede title access. Recognized browser windows have an app-only ceiling and positive private signals cause a gap. Window privacy notifications trigger resampling. Invalidation suspends media reads, advances their serial and clears pending labels. A service-side settings signal retires the active timeline immediately, so a queued accessibility callback cannot attach to the next permission revision. The Shell pause remains in place.
+
+A service-acknowledged visit has a monotonic origin and wall anchor. Boundary messages share GLib monotonic microseconds. The tracker subtracts measured delivery delay at millisecond resolution, rounds inward and writes only confirmed time. A checkpoint replaces the end of its own span after identity checks. The schema-3 spans table retains the legacy projection. An optional child row in span_clock holds exact integer bounds and the gap segment, with cascading deletion in the same database. The temporary timed view reads both generations. Old rows retain original precision. Daily and app totals sweep eligible intervals in start order, prioritizing unknown time, then idle time, then earliest foreground. Ask Doodle unions the selected foreground intervals and subtracts blocked time before rounding. Live timing remains volatile.
+
+Broad English questions use the existing batch of permitted distinct labels. The second pass compares singletons to frozen cores. Reciprocal support can resolve an asymmetric triangle when both edges beat outside competition. Conflicting additions cannot recruit one another. Repeated labels restore only compatible visits. Single-word lists without corroboration request clarification. Corrections use revision-checked visit references in the current subject, with one-step Undo. Policy files require grouping revision 3. No calibration is saved by an evaluation run without explicit opt-in.
+
+[Desktop verification](verification.md#installed-desktop-checks)
+
+### Phase 5.8.5 short-title grouping
+
+BGE still supplies one bounded similarity matrix per short search. The service never sends activity to a new provider. For a close call between a candidate and a core pair, the ranker checks whether the candidate prefers an anchor and whether that anchor prefers the candidate over outsiders. The full centroid threshold and a second witness are required. A larger core requires support across every member.
+
+In an English broad search with at most 16 distinct, fully scored visits, the ranker may reconsider one rival per group. It checks for a unique compact run with retained endpoints, independent semantic support, compatible membership and a close group score. It leaves the displaced observation under Possible. It skips repeated labels, tied timestamps and already marked or goal-linked groups. Time alone cannot establish membership. Named and literal searches keep their own paths. Calibration profiles now require grouping revision 4. Previous profiles stay on disk.
+
+When a small, compatible set of permitted observations has no clear winner, the service can populate the existing Why? controls with unconfirmed visits. This state offers no hosted review. Unselected rows contribute zero seconds. Every edit validates the answer revision. Follow-ups recheck scope, identity and permissions before using the selected references. No new database fields, services or dependencies are needed.

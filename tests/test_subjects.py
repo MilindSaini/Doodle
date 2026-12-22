@@ -4,7 +4,7 @@ import json
 import math
 import unittest
 from unittest.mock import patch
-import doodle_phase5_probe as probe
+from tools import phase5_probe as probe
 from companion import answers
 from tests import test_ai_replay as replay
 

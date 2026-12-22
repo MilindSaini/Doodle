@@ -2,9 +2,13 @@
 
 Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
-**Phase 5.8.1 · version 17 is awaiting owner testing.** Follow the [capture, AI and update checklist](docs/phase-5-8-1-checklist.md). Settings → Observation → Observation health shows where an approved visit stopped. Keep observation paused before private browsing. Leave embeddings and sharing off for affected history. See the [previous desktop report](docs/reports/phase-5-8-live-2026-12-21.md), [100-case results](docs/reports/phase-5-7-results.md) and [desktop checklist](docs/manual-tests.md).
+**Doodle 5.8.5 · version 21.** Short titles now get a second check against competing groups. When the evidence is unclear, open **Why?** and use **Include** on the relevant visits. Ask “How long did I spend on it?” or “When did I first see it?” in the same scope. Browser titles remain restricted. [Read the test results and update instructions](docs/reports/phase-5-8-5.md).
 
-See [Ask Doodle](#ask-doodle--phase-5), the [AI repair report](docs/reports/ai-repair.md), the [Phase 5.1 results](docs/reports/phase-5.1.md), [activity awareness report](docs/reports/layer-4.md), [native bubble report](docs/reports/bubble.md), [Phase 4.1 report](docs/reports/phase-4.md), [architecture](docs/architecture.md), [project context](docs/project-context.md) and [manual verification checklist](docs/manual-tests.md).
+Ask Doodle can find approved documents when an editor adds a masked folder to the window title. Search uses only the recognized filename locally. The folder stays hidden and the recovered filename stays out of chat requests.
+
+After editing permissions, use Settings → Observation → Start with saved app access. Choose app names or permitted titles. Refresh health after switching windows to check the last successful observation and committed intervals. Pause before private browsing. Leave embeddings and sharing off for affected history.
+
+[Update](#update-an-existing-installation) · [Verify your setup](docs/verification.md) · [Troubleshoot](#troubleshooting-commands) · [Privacy](#privacy) · [Documentation and reports](docs/README.md)
 
 ## Run Doodle
 
@@ -42,10 +46,15 @@ Run commands from the project root. Keep the management scripts here so existing
 | `doodle_memory/` | Integrated SQLite history, tracker and background writer |
 | `systemd/` | Main service and optional history cleanup units |
 | `assets/doodle/` | Character artwork, sprite sheets and [offline playroom](assets/doodle/playroom.html) |
-| `tests/` | Python, JavaScript, GTK and private D-Bus tests |
-| `tools/` | Synthetic replay and history benchmark |
-| [docs/](docs/README.md) | Current guides, plans, reports and historical architecture |
-| `reference/phase-4.1/` | Original standalone library and units. The updater uses the old cleanup unit for migration checks. |
+| `assets/design/` | Original bubble, everyday interface and motion references |
+| `systemd/legacy/` | Previous cleanup service definition retained for updater migration checks |
+| `tests/` | Automated Python, JavaScript, GTK and private D-Bus tests |
+| `tests/fixtures/` | Replay inputs and expected results for automated checks |
+| [tests/manual/](tests/manual/index.html) | Offline manual test page and sample documents |
+| `tools/` | Diagnostics, replay tools and benchmarks |
+| [docs/](docs/README.md) | Setup, verification, architecture and release reports |
+
+Open the manual test page with `xdg-open tests/manual/index.html`. For a fictional activity replay, run `/usr/bin/python3 -B -m tools.phase5_probe`.
 
 | Laptop | Curious | Welcome | Sleep |
 |:--:|:--:|:--:|:--:|
@@ -57,9 +66,9 @@ The images above are original kit thumbnails. [preview.html](assets/doodle/previ
 
 ## Ask Doodle · Phase 5
 
-**Version 17 uses English questions.** A question can contain a Unicode title or filename. For a unique document, try “What came before River postcard?” with or without the filename extension. Try “What was I working on?”, “What interrupted it?”, “How long did I spend on it?” and “Which apps did I use for that?”. Quote an exact phrase or add “excluding” and a phrase to omit. Open **Why?** in Settings or the bubble to see elapsed seconds, uncertainty and correction controls. A suggested addition shows the change in total after accounting for overlap. Nearby observations remain outside the total until you include them.
+**Ask Doodle accepts English questions.** A question can contain a Unicode title or filename. For a unique document, try “What came before River postcard?” with or without the filename extension. Try “What was I working on?”, “What interrupted it?”, “How long did I spend on it?” and “Which apps did I use for that?”. Quote an exact phrase or add “excluding” and a phrase to omit. Open **Why?** in Settings or the bubble to see elapsed seconds, uncertainty and correction controls. A suggested addition shows the change in total after accounting for overlap. Nearby observations remain outside the total until you include them.
 
-**Choose a retrieval backend** under **Settings → AI Models → Activity questions → Local search**. Existing MiniLM users stay on MiniLM. New users start on Keywords. BGE Small English (local) is optional and experimental. It uses a separate CPU worker. No model is installed or downloaded by Doodle. Use [Section 12 of the supplied setup guide](Doodle-Phase-5.8-English-Codex-Context.md#12-owner-run-downloads-and-local-checks) for the pinned model, tokenizer, checksums and dedicated virtual environment. Keep the system Python service unchanged. Run these from the checkout after setup, outside the disposable test wrapper.
+**Choose a retrieval backend** under **Settings → AI Models → Activity questions → Local search**. Existing MiniLM users stay on MiniLM. New users start on Keywords. BGE Small English (local) is optional and experimental. It uses a separate CPU worker. No model is installed or downloaded by Doodle. Use [Section 12 of the BGE setup guide](docs/bge-setup.md#12-owner-run-downloads-and-local-checks) for the pinned model, tokenizer, checksums and dedicated virtual environment. Keep the system Python service unchanged. Run these from the checkout after setup, outside the disposable test wrapper.
 
 ```bash
 /usr/bin/python3 -B -m tools.check_bge --synthetic
@@ -67,15 +76,15 @@ The images above are original kit thumbnails. [preview.html](assets/doodle/previ
 /usr/bin/python3 -B -m tools.evaluate_english --backend keywords --synthetic
 ```
 
-The optional MiniLM comparison uses the existing verified loopback server. Run `/usr/bin/python3 -B -m tools.evaluate_english --backend minilm --synthetic` only when you want to contact that local instance. Add `--trace` for synthetic decision details. A readiness pass verifies inference, while the evaluation checks membership separately. See [results, limits and rollback](docs/reports/phase-5-8.md) before updating.
+The optional MiniLM comparison uses the existing verified loopback server. Run `/usr/bin/python3 -B -m tools.evaluate_english --backend minilm --synthetic` only when you want to contact that local instance. Add `--trace` for synthetic decision details. A readiness pass verifies inference, while the evaluation checks membership separately. See [results, limits and rollback](docs/reports/phase-5-8-5.md) before updating.
 
 **For a reviewed explanation**, ask “Explain my recent activities” or explicitly request AI summary. Ordinary searches and direct timing questions stay local. Check the provider, model and exact request before choosing **Send once**. Excluding a review item replaces the approval. Including or excluding a local member cancels it.
 
-See the [Phase 5 activity repair report](docs/reports/phase-5-repair.md) for the before-and-after results, privacy checks and manual update instructions. To replay the fictional examples without any model, run `/usr/bin/python3 -B doodle_phase5_probe.py` and `/usr/bin/python3 -B -m tools.benchmark_subjects` from this checkout. The simulated scores demonstrate how the app handles evidence. Accuracy with your local model may differ.
+To replay the fictional examples without any model, run `/usr/bin/python3 -B -m tools.phase5_probe` and `/usr/bin/python3 -B -m tools.benchmark_subjects` from this checkout. The simulated scores demonstrate how the app handles evidence. Accuracy with your local model may differ.
 
-**Version 14** includes [the Phase 5 fixes, replay and optional local-only Ollama setup](docs/reports/phase-5-live.md). Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **AI Models → Activity questions**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
+Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **AI Models → Activity questions**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
 
-**AI summary and Ask Doodle share one local-first search.** Use the [existing update steps](#update-an-existing-installation) to load both the Python and GNOME changes. No new dependency, model download or database migration is required. See the [synthetic replay and measurements](docs/reports/ai-repair.md).
+**AI summary and Ask Doodle share one local-first search.** Use the [existing update steps](#update-an-existing-installation) to load both the Python and GNOME changes. No new dependency, model download or database migration is required.
 
 For a live overview, choose **More → AI summary** on Doodle. For a saved day or activity, open **Settings → Session → Ask Doodle**, choose **Search in**, optionally select an activity, then choose **AI summary for this scope**. The scope appears above the answer. The overview counts the full permitted interval, shows up to four leading groups with examples, and puts remaining time under Other. Group names come from permitted labels. Confirmed activities and repeated titles help determine the breakdown. Use **Why?** for the titles and **Details** for coverage, field permissions, configured model, actual retrieval and answer origin. A missing or empty scope never supplies fictional history.
 
@@ -104,7 +113,7 @@ Under **Settings → AI Models → Activity questions**, the model controls belo
 | Control | Behavior |
 |---|---|
 | Local search → Keywords | Default for a new profile. No model process. |
-| Local search → BGE Small English (local) | Requires Section 12 files. Up to 16 distinct eligible titles per batch. Long discovery can use two time windows and a comparison batch. Missing or invalid files give a keyword answer. |
+| Local search → BGE Small English (local) | Requires the [Section 12 files](docs/bge-setup.md). Up to 16 distinct eligible titles per batch. Long discovery can use two time windows and a comparison batch. Missing or invalid files give a keyword answer. |
 | Local search → MiniLM (Ollama) | Optional. Enabling it permits a local batch of the question and up to 12 eligible labels for search, topic timing, first seen or summaries, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
 | Reasoning | Off by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
 | Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
@@ -135,7 +144,7 @@ In **Settings → Observation**, configure only the sources you want. Changes pa
 
 Approved folder paths, exclusions, player names and the last greeting date are local preferences. Folder and playback events stay in RAM. A folder grant covers file changes from any program, including background programs. Revoke it before working with sensitive files. If **Folder monitoring unavailable** appears, check that the directory still exists, reselect it and restart observation. If the system has exhausted file monitors, close unused programs and try again later. Doodle never changes system limits.
 
-**Saving goals** requires both **History → Keep activity on this device for 7 days** and **Save confirmed activities, marked goals and next steps**. These existing preferences also apply after an update. Otherwise goals are temporary and can disappear on permission changes or service restart. Only eligible saved foreground intervals can become durable links. Renaming refreshes the goal's retention period. Switching does not renew the goal or its next step. See the [verification checklist](docs/manual-tests.md) and [test results](docs/reports/layer-4.md).
+**Saving goals** requires both **History → Keep activity on this device for 7 days** and **Save confirmed activities, marked goals and next steps**. These existing preferences also apply after an update. Otherwise goals are temporary and can disappear on permission changes or service restart. Only eligible saved foreground intervals can become durable links. Renaming refreshes the goal's retention period. Switching does not renew the goal or its next step. See the [verification checklist](docs/manual-tests.md).
 
 ## Seven-day history
 
@@ -381,6 +390,38 @@ The answer leads with the marker. Removing it reveals Documentation and keeps bo
 
 ## Troubleshooting commands
 
+### Optional MiniLM setup
+
+MiniLM requires a trusted Ollama instance on 127.0.0.1 port 11434. If your existing server is shared or you rely on Ollama cloud models, leave it alone and use keyword retrieval. NVIDIA direct is independent of Ollama cloud. Do not publish this loopback service through a tunnel.
+
+Run this from the repository root on the machine that runs Ollama. Only synthetic labels go to the local embedding endpoint. Doodle verifies cloud status, model listing, local GGUF details and the embedding capability before trying the vectors. The check does not read your database or API key. The probe exits with status 1 if it falls back to keywords.
+
+```bash
+/usr/bin/python3 -B -m tools.check_minilm
+```
+
+If the message includes `OLLAMA_NO_CLOUD`, the server still permits cloud features. On a personal Linux machine using the system service, finish any active requests and run `sudo systemctl edit ollama.service`. Add this above the editor's discard marker while keeping any unrelated settings.
+
+```ini
+[Service]
+Environment="OLLAMA_NO_CLOUD=1"
+```
+
+Save the override. This disables Ollama cloud models and web search for **all clients on that server**. Restarting interrupts active Ollama requests.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ollama.service
+curl -fsS --noproxy '*' http://127.0.0.1:11434/api/status
+/usr/bin/python3 -B -m tools.check_minilm
+```
+
+Look for `cloud.disabled` set to the JSON boolean `true` and then **Local MiniLM ready**. If you start Ollama manually, stop that instance and start it with `OLLAMA_NO_CLOUD=1 ollama serve` instead of editing the system service. Do not run two servers on port 11434. To reverse the change, remove only the added environment line and reload and restart the service, or relaunch your manual server with its previous environment. If you see a missing model error, check `ollama list` and the exact `all-minilm:22m` tag. A missing or malformed status response leaves embeddings blocked.
+
+Open **Settings → AI Models → Activity questions**, turn on MiniLM and choose **Check local readiness**. Use **Details** after a topical question to verify actual retrieval. Direct time questions use Local history by design. Read [Ollama’s cloud settings](https://docs.ollama.com/faq) and [Linux instructions](https://docs.ollama.com/linux) before changing a shared configuration.
+
+### Desktop diagnostics
+
 ### Read-only checks first
 
 ```bash
@@ -510,4 +551,4 @@ Character preferences persist locally through GSettings and can survive removal.
 
 New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Terminal and browser entries are limited to identity and location. An approved non-browser title can still contain private information. Use app-only mode or pause before sensitive work.
 
-The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. Doodle never reads clipboard data, captures pixels, records keystrokes, reads document content or operates applications. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](docs/reports/phase-3.md).
+The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. Doodle never reads clipboard data, captures pixels, records keystrokes, reads document content or operates applications. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](#seven-day-history).

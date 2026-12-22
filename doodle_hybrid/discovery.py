@@ -12,7 +12,9 @@ from companion import bge_worker
 
 # Experimental operating points, deliberately separate by embedding space.
 # (topic, merge, ambiguity margin, possible). Never interpret as probabilities.
-POLICY = {'bge':(.68,.72,.055,.52),'minilm':(.48,.49,.06,.32)}
+# BGE query and merge breakpoints from the English development/validation
+# pilot. Keep a separate margin for contrast against competing groups.
+POLICY = {'bge':(.623,.653,.055,.52),'minilm':(.48,.49,.06,.32)}
 
 
 def bm25(query, rows):
@@ -121,13 +123,22 @@ def bge_groups(rows, distinct, groups, sim, policy):
                 or not compatible([rows[i],rows[j]])):
             continue
         background = max(near[-1][0],neighbors[j][-1][0])
-        if score >= max(floor+margin, background+2*margin):
+        # In a tight neighborhood the best pair may be only modestly
+        # stronger than background. Require a third independent witness
+        # and an outside comparison before relaxing the pair margin.
+        supported = (len(near) >= 3 and score >= background+margin and
+                     any(k in remaining and k != j and
+                         min(v, sim(keys[j], keys[k])) >= max(background+margin/2, floor+margin)
+                         and compatible([rows[i],rows[j],rows[k]])
+                         for v,k in near[1:]))
+        if score >= floor+margin and (score >= background+2*margin or supported):
             groups.append([i,j])
             remaining.difference_update((i,j))
 
     cores = [tuple(g) for g in groups]
     core_keys = [[keys[j] for j in g] for g in cores]
     possible = {}
+    proposals = []
     for i in sorted(remaining):
         choices = []
         for n,group in enumerate(cores):
@@ -135,7 +146,10 @@ def bge_groups(rows, distinct, groups, sim, policy):
                 continue
             support = sorted((sim(keys[i],k) for k in core_keys[n]),reverse=True)
             affinity = centroid(keys[i],core_keys[n],sim)
-            if affinity < floor or support[1] < floor-margin:
+            # Large cores inflate centroid similarity for generic titles.
+            # Require two near-merge witnesses before expanding one further.
+            if (affinity < floor or support[1] < floor-margin or
+                    (len(group)>2 and support[1] < merge-margin)):
                 continue
             # Resumption can break a close call, never supply a missing witness.
             times = [rows[j].at for j in group]
@@ -149,12 +163,102 @@ def bge_groups(rows, distinct, groups, sim, policy):
         contrast = margin*(.75 if resumed else 1)
         # With no outside contrast require the full absolute operating point.
         threshold = merge if competitor<0 else max(floor+margin,competitor+contrast)
-        if (affinity >= threshold and support[0] >= floor+margin and support[1] >= floor
-                and support[-1] >= floor-margin and compatible([rows[j] for j in groups[n]+[i]])):
-            groups[n].append(i)
-        else:
+        # A weaker second witness still supports membership when even that
+        # edge is clearly stronger than every outside alternative.
+        corroborated = (support[1] >= floor or
+                        (competitor >= 0 and support[1] >= competitor+contrast and
+                         affinity >= competitor+2*margin))
+        # A reciprocal edge can rescue an asymmetric triangle. Both edges
+        # must beat the rival, with a full two margins on the mean direction.
+        if not corroborated and len(cores[n]) == 2 and competitor >= 0:
+            anchor = max(cores[n], key=lambda j: sim(keys[i], keys[j]))
+            rival = max((v for v,j in neighbors[anchor] if j not in cores[n] and j != i), default=-1)
+            corroborated = (support[1] > competitor and affinity >= competitor + 2*margin
+                            and support[0] >= max(merge-margin, rival+margin, competitor+2*margin))
+        # A high-scoring rival can itself be generic. Allow a close call
+        # only when the candidate and one anchor independently prefer each
+        # other over every alternative outside the pair. Require full
+        # centroid support and independent evidence from the other anchor.
+        reciprocal = False
+        if len(cores[n]) == 2 and support[1] >= floor and affinity >= merge:
+            anchor = max(cores[n],key=lambda j:sim(keys[i],keys[j]))
+            reciprocal = (support[0] > competitor and support[0] >= merge-margin
+                          and all(v+margin <= support[0] for v,j in neighbors[anchor]
+                                  if j not in cores[n] and j != i))
+        # A centroid grows more permissive with group size. No weak edge
+        # should get into a large core just because the mean is high.
+        coherent = len(cores[n]) == 2 or support[-1] >= merge-margin
+        if (coherent and (affinity >= threshold or reciprocal)
+                and support[0] >= floor+margin and corroborated
+                and support[-1] >= floor-margin):
+            proposals.append((affinity-max(0,competitor),support[1],n,i))
+        elif support[0] >= floor+margin and affinity >= competitor:
             possible[i] = groups[n]
+
+    # Two weak additions can compete for the same anchors without being
+    # related to one another. Resolve strongest contrast first. Other
+    # proposals may veto an addition, never supply its missing support.
+    for _,_,n,i in sorted(proposals, reverse=True):
+        conflict = any(sim(keys[i],keys[j]) < merge-margin
+                       for j in groups[n][len(cores[n]):])
+        if compatible([rows[j] for j in groups[n]+[i]]):
+            if conflict:
+                possible[i] = groups[n]
+            else:
+                groups[n].append(i)
     return possible
+
+
+def resolve_rivals(rows, distinct, groups, possible, sim, policy):
+    """Break close semantic ties with one uninterrupted return to a topic.
+
+    A proposed replacement must be supported by both original observations
+    and prefer them over outside evidence. Never iterate on a revised group.
+    """
+    _, merge, margin, floor = policy
+    occupied = {i for group in groups for i in group}
+    for group in groups:
+        if len(group) < 3 or any(rows[i].marked or rows[i].group for i in group):
+            continue
+        ordered = sorted((i for i in distinct if rows[i].segment == rows[group[0]].segment),
+                         key=lambda i:rows[i].at)
+        if len({rows[i].at for i in ordered}) != len(ordered):
+            continue
+        def edge(i,j):
+            return sim(label(rows[i]),label(rows[j]))
+        def strength(indices):
+            links = [edge(i,j) for i,j in combinations(indices,2)]
+            return sum(links)/len(links)
+        original = strength(group)
+        choices = []
+        size = len(group)
+        for start in range(len(ordered)-size+1):
+            run = ordered[start:start+size]
+            anchors = set(group).intersection(run)
+            if (len(anchors)!=size-1 or run[0] not in anchors or run[-1] not in anchors
+                    or rows[run[-1]].at-rows[run[0]].at > 600):
+                continue
+            new, = set(run)-anchors
+            if new in occupied or not compatible([rows[i] for i in run]):
+                continue
+            removed, = set(group)-anchors
+            # The retained anchors must form a strong independent core.
+            if strength(anchors) < merge:
+                continue
+            support = [edge(new,i) for i in anchors]
+            weak,strong = min(support),max(support)
+            outside = max(edge(new,i) for i in ordered if i not in run)
+            score = strength(run)
+            if (outside > -1 and weak >= floor and strong >= max(merge-margin,outside+margin)
+                    and score >= max(merge-margin,original-margin)
+                    and max(edge(removed,i) for i in anchors) <= strength(anchors)+margin):
+                choices.append((score,removed,new))
+        if len(choices)==1:
+            _,removed,new = choices[0]
+            group[group.index(removed)] = new
+            occupied.add(new)
+            possible.pop(new,None)
+            possible[removed] = group
 
 
 def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
@@ -184,11 +288,14 @@ def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
         score = relevance.get(key,-1)
         support = sorted((sim(key,k) for k in anchors),reverse=True)
         affinity = centroid(key,anchors,sim)
-        if score < floor or affinity < floor-margin:
+        # A weak query match with no close title is negative evidence.
+        # Keeping it as "possible" would hide a genuine interruption.
+        if (score < floor or affinity < floor-margin or
+                (score < cutoff and support[0] < floor+margin)):
             continue
         # Partial keyword overlap is weak evidence for a multi-word subject.
         partial = bool(topic & matching_terms(terms(key)))
-        if partial and (score < cutoff or affinity < merge):
+        if partial and (score < cutoff+margin or affinity < merge):
             possible.append(i)
             continue
         candidates[i] = (score,affinity,support)
@@ -207,8 +314,8 @@ def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
                   and (len(support)>1 and support[1]>=floor or
                        len(support)==1 and score>=cutoff+margin and rival>=0))
         collective = (len(support)>=2 and support[1]>=floor and support[-1]>=floor-margin
-                      and rival>=0 and affinity>=max(merge-margin,rival+2*margin)
-                      and score>=cutoff-margin and not topic & matching_terms(terms(keys[i])))
+                      and rival>=0 and affinity>=max(merge-margin,rival+margin)
+                      and score>=max(floor+margin,cutoff-margin) and not topic & matching_terms(terms(keys[i])))
         if (strong or collective) and contrast and compatible([rows[j] for j in core+accepted+[i]]):
             accepted.append(i)
         else:
@@ -285,6 +392,8 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
     groups=linkage(rows,distinct,sim,merge,margin)
     bge = mode=='local-bge'
     marginal = bge_groups(rows,distinct,groups,sim,policy) if bge else {}
+    if broad and bge and len(labels) <= bge_worker.LIMIT and len(distinct) == len(rows):
+        resolve_rivals(rows,distinct,groups,marginal,sim,policy)
     # A score from the same space can corroborate two different titles.
     # Identical text is not an independent witness.
     if len(rows)==2 and label(rows[0])==label(rows[1]) and not rows[0].group:
@@ -306,6 +415,11 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
                 group[:] = returns(rows,group,scored)
         groups.sort(key=lambda g:(any(rows[i].marked or rows[i].group for i in g),
                     sum(rows[i].seconds for i in g),len(g),max(rows[i].at for i in g)),reverse=True)
+    # A set of bare words supplies no context to choose a single project.
+    # Confirmed memberships remain authoritative.
+    if (broad and len(distinct)>=3 and all(len(label(rows[i]).split())==1 for i in distinct)
+            and not any(r.group or r.marked or r.goal_match for r in rows)):
+        groups.clear()
     core=[i for i,r in enumerate(rows) if r.direct or r.goal_match]
     frozen={label(rows[i]) for i in core if rows[i].model}
     accepted=[]
@@ -341,9 +455,11 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
     included=set(core+accepted)
     visible=(accepted if broad else [i for i in ranked if i in included])[:4]
     if trace is not None:
+        if broad:
+            frozen={label(rows[i]) for i in accepted}
         for i,r in enumerate(rows):
             key=label(r)
-            trace.append(dict(index=i,eligible=r.model,lex=lex.index(i)+1 if i in lex else None,
+            trace.append(dict(index=i,normalized=key,shortlisted=key in labels,eligible=r.model,lex=lex.index(i)+1 if i in lex else None,
                 ranked=ranked.index(i)+1 if i in ranked else None,embedded=i in scored,
                 query=relevance.get(key),nearest=sorted(((sim(key,k),j) for j,k in enumerate(labels)
                     if key!=k and sim(key,k)>-1),reverse=True)[:2],

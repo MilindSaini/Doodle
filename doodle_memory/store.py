@@ -3,6 +3,7 @@ from __future__ import annotations
 from companion.adapters import ceiling
 from functools import lru_cache
 import hashlib
+import heapq
 import json
 import os
 import re
@@ -54,7 +55,8 @@ def _label_ok(event):
 def prepare(event, *, session, permission, save_titles=False, save_notes=False,
             terminal=False, zone=None):
     """Make an immutable, bounded copy for the writer. No raw events in its queue.
-    Input at = start time. seconds = completed whole seconds of continuous focus.
+    Legacy events specify whole seconds. Tracker events also supply a verified
+    millisecond offset and duration. Only sanitized values reach the queue.
     zone may be a ZoneInfo. None follows the system local timezone.
     """
     if permission not in ROLES or not isinstance(session,str) or not session or len(session)>256:
@@ -74,6 +76,13 @@ def prepare(event, *, session, permission, save_titles=False, save_notes=False,
         return ()
     seconds = event.get('seconds')
     if type(seconds) is not int or not 0 < seconds <= 86400:
+        return ()
+    duration = event.get('confirmed_ms', seconds*1000)
+    offset = event.get('offset_ms', 0)
+    segment = event.get('segment', 0)
+    if (type(duration) is not int or not (seconds-1)*1000 < duration <= seconds*1000
+            or type(offset) is not int or not 0 <= offset < 1000
+            or type(segment) is not int or not 0 <= segment < 2**31):
         return ()
     category = _string(event.get('category'),40)
     cap = ceiling(app_id, category, app)
@@ -103,18 +112,24 @@ def prepare(event, *, session, permission, save_titles=False, save_notes=False,
         note = _string(event.get('next_step'),200)
     source = 'selected_label' if tab else ('window_title' if title else 'app_only')
     result = []
-    pos = start
-    end = start + seconds
+    pos = start*1000 + offset
+    end = pos + duration
     while pos < end:
-        local = datetime.fromtimestamp(pos, zone)
+        local = datetime.fromtimestamp(pos//1000, zone)
         tomorrow = datetime.combine(local.date()+timedelta(days=1),datetime.min.time(),tzinfo=zone)
-        stop = min(end,int(tomorrow.timestamp()))
+        stop = min(end,int(tomorrow.timestamp())*1000)
         if stop <= pos:
             raise ValueError('Invalid local day boundary')
-        result.append((_ref(session,eid,pos), _ref(session),pos,stop,local.date().isoformat(),
+        # Keep the schema-3 positional insert and visit id stable for rollback.
+        # Older readers see whole durations, or the actual subsecond length
+        # where a zero interval would violate the original table constraint.
+        anchor = pos//1000
+        legacy_end = anchor + ((stop-pos)//1000 or (stop-pos)/1000)
+        result.append((_ref(session,eid,anchor), _ref(session),anchor,legacy_end,local.date().isoformat(),
                        local.isoformat(timespec='seconds'),app_id,app,category,title,tab,
                        project,filename,_number(event.get('workspace')),_number(event.get('monitor')),
-                       source,marked,goal,note,activity))
+                       source,marked,goal,note,activity) +
+                      ((pos,stop,segment) if 'confirmed_ms' in event or segment else ()))
         # A note belongs to its original day, even if focus crosses midnight.
         goal = note = None
         pos = stop
@@ -134,16 +149,6 @@ CREATE TABLE spans(
 CREATE INDEX span_expiry ON spans(start_s,id);
 CREATE INDEX span_day ON spans(day,start_s,id);
 """
-_TOTALS = """
- count(*) AS spans,
- sum(end_s-start_s) AS screen_seconds,
- sum(CASE WHEN activity='foreground' THEN end_s-start_s ELSE 0 END) AS focus_seconds,
- sum(CASE WHEN activity='idle' THEN end_s-start_s ELSE 0 END) AS idle_seconds,
- sum(CASE WHEN activity='unknown' THEN end_s-start_s ELSE 0 END) AS unknown_seconds,
- sum(marked) AS marked_spans
-"""
-
-
 _VISIBLE = '''permitted(app_id,app,category,
     source!='app_only' OR title IS NOT NULL OR tab_label IS NOT NULL OR project IS NOT NULL
     OR filename IS NOT NULL OR next_step IS NOT NULL OR goal IS NOT NULL)'''
@@ -220,6 +225,20 @@ class History:
             if (db.execute('PRAGMA user_version').fetchone()[0] != VERSION
                 or db.execute('PRAGMA application_id').fetchone()[0] != APP_ID):
                 raise ValueError('Unsupported database or schema version')
+            # Additive, foreign-key owned precision data. Old spans have no
+            # fractional evidence. The temporary view never rewrites them.
+            db.execute("""CREATE TABLE IF NOT EXISTS span_clock(
+                span TEXT PRIMARY KEY REFERENCES spans(id) ON DELETE CASCADE,
+                begin_ms INTEGER NOT NULL, finish_ms INTEGER NOT NULL,
+                segment INTEGER NOT NULL, CHECK(finish_ms>begin_ms))""")
+            db.execute("""CREATE TEMP VIEW timed AS SELECT id,session,
+                coalesce(begin_ms/1000.0,start_s) AS start_s,
+                coalesce(finish_ms/1000.0,end_s) AS end_s,
+                coalesce(finish_ms-begin_ms,(end_s-start_s)*1000) AS duration_ms,
+                coalesce(segment,0) AS part,
+                day,local_time,app_id,app,category,title,tab_label,project,filename,
+                workspace,monitor,source,marked,goal,next_step,activity
+                FROM spans LEFT JOIN span_clock ON span=id""")
             self.purge()
         except BaseException:
             self.close()
@@ -252,8 +271,9 @@ class History:
 
     def write(self, rows: Iterable[tuple], *, count_intervals=False):
         self.purge()
-        now=int(self.clock())
-        accepted=(r for r in rows if now-RETENTION < r[2] < r[3] <= now)
+        now = self.clock()
+        accepted = (r for r in rows if now-RETENTION < r[2] < r[3] <= now
+                    and (len(r)==20 or r[21] <= now*1000))
         # A checkpoint can advance only the end of an otherwise identical interval.
         # The caller never reuses IDs across boots, gaps or policy changes.
         fields = ('session', 'start_s', 'day', 'local_time', 'app_id', 'app', 'category',
@@ -267,20 +287,32 @@ class History:
         with self.db:
             # Assignments may precede the first confirmed checkpoint. Pending IDs
             # are volatile and cannot create a span, extend it or bypass deletion.
-            if count_intervals:
-                # Count first inserts separately from extensions of a checkpoint.
-                # Only the bounded writer batch uses this path. An insertion
-                # and its later checkpoints can occur in the very same batch.
-                insert = prefix + 'ON CONFLICT(id) DO NOTHING'
-                count = intervals = 0
-                for row in accepted:
-                    if self.db.execute(insert, row).rowcount:
-                        intervals += 1
-                        count += 1
+            insert = prefix + 'ON CONFLICT(id) DO NOTHING'
+            count = intervals = 0
+            for row in accepted:
+                base = row[:20]
+                inserted = self.db.execute(insert,base).rowcount
+                intervals += inserted
+                if not inserted:
+                    # An unchanged coarse end can hide a precise extension.
+                    # Check identity before advancing either representation.
+                    old = self.db.execute(
+                        'SELECT spans.*,begin_ms,segment FROM spans LEFT JOIN span_clock ON span=id WHERE id=?',
+                        (base[0],)).fetchone()
+                    expected = (row[20],row[22]) if len(row)==23 else (None,None)
+                    if old[:3]+old[4:20] != base[:3]+base[4:] or old[20:] != expected:
+                        continue
+                changed = inserted or self.db.execute(sql,base).rowcount
+                if len(row)==23:
+                    # A checkpoint may advance within the same whole second.
+                    # Never attach new precision to an existing legacy id.
+                    if inserted:
+                        self.db.execute('INSERT INTO span_clock VALUES(?,?,?,?)',(row[0],*row[20:]))
                     else:
-                        count += self.db.execute(sql, row).rowcount
-            else:
-                count = self.db.executemany(sql, accepted).rowcount
+                        changed = self.db.execute("""UPDATE span_clock SET finish_ms=?
+                            WHERE span=? AND begin_ms=? AND segment=? AND finish_ms<?""",
+                            (row[21],row[0],row[20],row[22],row[21])).rowcount
+                count += changed
             for span, goal in list(self.pending_links.items()):
                 if self.db.execute('''INSERT OR IGNORE INTO memberships
                         SELECT s.id,g.id FROM spans s, goals g WHERE s.id=? AND g.id=?
@@ -305,34 +337,69 @@ class History:
                 self.db.execute('DELETE FROM goals WHERE '+scope,args)
             return self.db.execute('DELETE FROM spans WHERE '+scope,args).rowcount
 
-    def summary(self, day=None):
+    def _totals(self, day, by_app):
+        """Sweep approved half-open intervals once. Unknown and idle veto focus."""
         self.purge()
-        args=[self._cut()]
-        where=_VISIBLE+' AND start_s>? AND end_s<=?'
-        args.append(int(self.clock()))
+        args = [self._cut(), self.clock()]
+        where = _VISIBLE + ' AND start_s>? AND end_s<=?'
         if day is not None:
-            where+=' AND day=?'
+            where += ' AND day=?'
             args.append(_day(day))
-        sql = ('SELECT day, ' + _TOTALS + ' FROM spans WHERE ' + where
-               + ' GROUP BY day ORDER BY day DESC')
-        return [dict(row) for row in self.db.execute(sql,args)]
+        query = ('SELECT day,app_id,app,activity,marked,start_s,end_s FROM timed WHERE '
+                 + where + ' ORDER BY start_s,id')
+        fields = ('unknown_seconds','idle_seconds','focus_seconds')
+        priority = {'unknown':0, 'idle':1, 'foreground':2}
+        totals, active = {}, []
+        cursor = 0
+
+        def advance(limit):
+            nonlocal cursor
+            while active:
+                rank, _, end, key = active[0]
+                if end <= cursor:
+                    heapq.heappop(active)
+                    continue
+                if cursor >= limit:
+                    break
+                stop = min(end,limit)
+                totals[key][fields[rank]] += stop - cursor
+                totals[key]['screen_seconds'] += stop - cursor
+                cursor = stop
+            cursor = limit
+
+        for index, (date_key, app_id, app, activity, marked, start, end) in enumerate(
+                self.db.execute(query,args)):
+            advance(round(start*1000))
+            key = (app_id,app) if by_app else date_key
+            if key not in totals:
+                item = dict(app_id=app_id,app=app) if by_app else dict(day=date_key)
+                totals[key] = dict(item,spans=0,marked_spans=0,screen_seconds=0,
+                                   focus_seconds=0,idle_seconds=0,unknown_seconds=0)
+            totals[key]['spans'] += 1
+            totals[key]['marked_spans'] += marked
+            # For equal priority the earliest interval owns the overlap.
+            heapq.heappush(active,(priority[activity],index,round(end*1000),key))
+        advance(float('inf'))
+        for item in totals.values():
+            for field in (*fields,'screen_seconds'):
+                item[field] /= 1000
+        return totals.values()
+
+    def summary(self, day=None):
+        return sorted(self._totals(day,False),key=lambda item:item['day'],reverse=True)
 
     def breakdown(self, *, day):
-        """Totals are derived at read time so they expire with the evidence."""
-        self.purge()
-        sql = ("SELECT app_id, app, " + _TOTALS +
-               " FROM spans WHERE "+_VISIBLE+" AND day=? AND start_s>? AND end_s<=? GROUP BY app_id,app "
-               "ORDER BY focus_seconds DESC,app LIMIT 100")
-        return [dict(row) for row in self.db.execute(sql, (_day(day), self._cut(), int(self.clock())))]
+        items = self._totals(_day(day),True)
+        return sorted(items,key=lambda item:(-item['focus_seconds'],item['app']))[:100]
 
     def resume(self):
         """Last confirmed foreground and most recent work marker, never live state."""
         self.purge()
-        now = int(self.clock())
-        columns = ("id, app_id, app, day, local_time, start_s, end_s, end_s-start_s AS seconds, "
+        now = self.clock()
+        columns = ("id, app_id, app, day, local_time, start_s, end_s, duration_ms/1000.0 AS seconds, "
                    "source, title, tab_label, filename, project, workspace, monitor, "
                    "marked, goal, next_step, activity")
-        base = ("SELECT " + columns + " FROM spans WHERE "+_VISIBLE+" AND start_s>? AND end_s<=? "
+        base = ("SELECT " + columns + " FROM timed WHERE "+_VISIBLE+" AND start_s>? AND end_s<=? "
                 "AND activity='foreground' ")
         result = {}
         for key, clause in (("last", ""), ("marked", "AND marked=1 ")):
@@ -346,7 +413,7 @@ class History:
         if type(limit) is not int or not 1<=limit<=100:
             raise ValueError('Limit must be 1 to 100')
         where=[_VISIBLE,'start_s>?', 'end_s<=?']
-        values=[self._cut(), int(self.clock())]
+        values=[self._cut(), self.clock()]
         if day is not None:
             where.append('day=?')
             values.append(_day(day))
@@ -364,7 +431,7 @@ class History:
             where.append('instr(fold('+text+'),?)>0')
             values.append(query.strip().casefold())
         values.append(limit)
-        sql=('SELECT *,end_s-start_s AS seconds FROM spans WHERE '+' AND '.join(where)
+        sql=('SELECT *,duration_ms/1000.0 AS seconds FROM timed WHERE '+' AND '.join(where)
              +' ORDER BY start_s DESC,id DESC LIMIT ?')
         return [dict(row) for row in self.db.execute(sql,values)]
 
@@ -441,7 +508,7 @@ class History:
         begin = int(datetime.fromisoformat(_day(first)).timestamp())
         end = int((datetime.fromisoformat(_day(last))+timedelta(days=1)).timestamp())
         where = [_VISIBLE, "s.start_s>=?", "s.start_s<?", "s.start_s>?", "s.end_s<=?"]
-        args = [begin-86400 if duration else begin, end, self._cut(), int(self.clock())]
+        args = [begin-86400 if duration else begin, end, self._cut(), self.clock()]
         if duration:
             where.append('s.end_s>?')
             args.append(begin)
@@ -454,8 +521,8 @@ class History:
             args.append(goal)
         order = 'ASC' if duration else 'DESC'
         sql = """SELECT s.id,s.start_s,s.end_s,s.app_id,s.app,s.activity,s.category,s.title,
-                  s.tab_label,s.source,s.marked,s.next_step,s.session AS segment,m.membership_id AS membership
-                  FROM spans s LEFT JOIN (SELECT span,goal AS membership_id FROM memberships) m ON m.span=s.id WHERE """ + ' AND '.join(where)
+                  s.tab_label,s.source,s.marked,s.next_step,s.session || '-' || s.part AS segment,m.membership_id AS membership
+                  FROM timed s LEFT JOIN (SELECT span,goal AS membership_id FROM memberships) m ON m.span=s.id WHERE """ + ' AND '.join(where)
         cursor = self.db.execute(sql + f' ORDER BY s.start_s {order},s.id {order}', args)
         def pages():
             while page := cursor.fetchmany(64):

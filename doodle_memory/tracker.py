@@ -1,5 +1,6 @@
 """Clock-driven Doodle service adapter. All public calls belong to one event loop."""
 import secrets
+import math
 import time
 from datetime import datetime, timezone
 
@@ -37,7 +38,7 @@ class FocusTracker:
         return self._event is not None and self.token == self.writer._session
 
     def confirm_first(self, identity, activity):
-        """Queue the first whole seconds on a second fresh Shell observation.
+        """Queue confirmed milliseconds on a second fresh Shell observation.
 
         This is an early checkpoint only. The regular heartbeat and boundary
         extend the same row. Never finalize through an unconfirmed gap.
@@ -56,7 +57,9 @@ class FocusTracker:
             return False
         self._wall = self.clock()
         self._origin = self.monotonic()
-        start = int(self._wall)
+        # Start on the first millisecond inside both clock domains.
+        self._start_ms = math.ceil(self._wall * 1000)
+        start = self._start_ms // 1000
         # Run the existing policy before retaining any metadata between ticks.
         sample = dict(event, event_id=secrets.token_hex(16), seconds=1,
                       at=datetime.fromtimestamp(start, timezone.utc).isoformat(),
@@ -67,7 +70,7 @@ class FocusTracker:
         if not rows:
             return False
         row = rows[0]
-        self._event = dict(event_id=sample['event_id'], at=sample['at'], activity=activity,
+        self._event = dict(segment=event.get('segment', 0), event_id=sample['event_id'], at=sample['at'], activity=activity,
                            app_id=row[6], app=row[7], category=row[8], title=row[9],
                            tab_label=row[10], project=row[11], filename=row[12],
                            workspace=row[13], monitor=row[14], marked=bool(row[16]),
@@ -79,9 +82,9 @@ class FocusTracker:
         return True
 
     def reference(self):
-        return self._event['event_id'], int(self._wall)
+        return self._event['event_id'], self._start_ms // 1000
 
-    def _advance(self):
+    def _advance(self, transport_ms=0):
         if not self.tracking:
             self.discard()
             return False
@@ -92,17 +95,19 @@ class FocusTracker:
                 abs((now - self._wall) - elapsed) > 2 or elapsed > 86400):
             self.discard()
             return False
-        seconds = min(int(elapsed), int(now) - int(self._wall))
-        if seconds < self._saved:
+        end_ms = math.floor(min(now, self._wall + elapsed) * 1000) - transport_ms
+        confirmed = max(0, end_ms - self._start_ms)
+        if confirmed < self._saved:
             self.discard()
             return False
         self._last = mono
-        if seconds > self._saved:
-            event = dict(self._event, seconds=seconds)
+        if confirmed > self._saved:
+            event = dict(self._event, confirmed_ms=confirmed, offset_ms=self._start_ms % 1000,
+                         seconds=(confirmed + 999) // 1000)
             if not self.writer.submit(self.token, event, **self._policy):
                 self.discard()
                 raise RuntimeError('History submission rejected')
-            self._saved = seconds
+            self._saved = confirmed
         return True
 
     def checkpoint(self, identity, activity):
@@ -120,10 +125,10 @@ class FocusTracker:
             self._advance()
         return self.start(identity, event, **policy)
 
-    def finish(self):
+    def finish(self, *, transport_ms=0):
         """Confirmed normal boundary. Call discard() instead for an uncertain gap."""
         if self.tracking:
-            self._advance()
+            self._advance(transport_ms)
         self.discard()
         return self.writer.request('flush')
 

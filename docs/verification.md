@@ -1,0 +1,129 @@
+# Doodle 5.8.5 · owner checklist
+
+Complete the [installed desktop checks](#installed-desktop-checks) after updating.
+
+## 1. Check the checkout before updating
+
+Run these yourself in a terminal. No API key is needed.
+
+```bash
+cd ~/Programs/Doodle
+bash test.sh --bus
+```
+
+This runs the normal offline regressions and a private bus smoke test. Optional `bash test.sh --settings` and `bash test.sh --shell` exercise the UI harnesses where supported. Check for errors and skipped tests. Stop before updating if a regression fails.
+
+For the existing local BGE installation, run the following separately.
+
+```bash
+cd ~/Programs/Doodle
+/usr/bin/python3 -B -m tools.check_bge --synthetic
+/usr/bin/python3 -B -m tools.evaluate_english --backend bge --synthetic
+```
+
+The evaluator uses a temporary database, fictional labels and your existing local model. It measures automatic selection before corrections. Development scores propose numerical thresholds, validation selects a candidate, and the held-out sets score it. The four-document replay prints both the built-in policy under `default/D1-D9` and the experimental candidate under `D1-D9`. Each wording starts with a fresh conversation. Each D1–D9 set should include positions 1, 3 and 4. Check precision ≥ 0.90, recall ≥ 0.85, at least eight complete sets and nine consistent results. Compare `stable` to `followups`, `corrected_exact` to `positive`, and check `reranked` is zero on follow-ups. Times and peak memory are reported separately.
+
+Also run the following optional tests. The first two use the existing local BGE installation. The other two create disposable GNOME desktops with their own bus and history. The switch test takes about 20 seconds. The 54-title test takes about five minutes.
+
+```bash
+/usr/bin/python3 -B -m tests.english_acceptance -v
+/usr/bin/python3 -B -m tests.short_title_acceptance -v
+/usr/bin/python3 -B -m tests.shell_smoke --switch
+/usr/bin/python3 -B -m tests.shell_smoke --capture
+```
+
+**Keep the built-in policy for this build.** The candidate missed the release gates. The default run leaves settings unchanged. To opt into a measured profile after reviewing the output, run the evaluator again with `--save-calibration` appended. It writes only the four thresholds, the grouping version and pinned model identifiers to `$XDG_CONFIG_HOME/where-was-i/bge-policy-v1.json` (normally under `~/.config`) if the held-out precision and recall gates and the D1–D9 gates pass. A failed run preserves any existing profile. Moving this one file aside restores the built-in policy on the next fresh BGE search. Keywords and MiniLM keep their own settings. This small synthetic sample cannot establish accuracy on every subject.
+
+## 2. Update the existing installation when ready
+
+Save your work. Choose **Pause · keep saved history** in the panel. Updating restarts a running service and clears live recall. Avoid the erase action.
+
+```bash
+cd ~/Programs/Doodle
+bash doctor.sh
+```
+
+Differences between the installed release and the checkout are expected. If the doctor reports a modified or unrecognized **installed** file, follow [update recovery](../README.md#update-failed-or-an-installed-file-was-modified) before proceeding. Otherwise run `bash update.sh` as your desktop user. Sign out of GNOME and back in, then run the following.
+
+```bash
+cd ~/Programs/Doodle
+bash doctor.sh
+gnome-extensions info where-was-i@companion.local
+systemctl --user is-active where-was-i.service
+```
+
+Look for extension version 21, an active extension and service, and matching files. If the extension is disabled, use `gnome-extensions enable where-was-i@companion.local`. After starting observation, check that Settings, Shell and service all show 5.8.5.
+
+## 3. Confirm long and short visits
+
+Use harmless local documents. Keep hosted sharing off and close unrelated windows. Saved title history is plaintext. Reducing an existing permission can delete the affected saved history. Use a separate test account if you need to change existing permissions without affecting that history.
+
+1. Open a fictional `River postcard.txt` in Text Editor and `Summer postcard.rtf` in LibreOffice Writer. Open Settings from the Doodle panel.
+2. Under **Observation → Refresh open apps**, set each editor to **Titles**. A temporary panel grant alone permits live observation only.
+3. Under **History**, enable **Keep activity on this device for 7 days** and **Save permitted titles and verified labels**. Changes pause capture. Under Observation, choose **Start · include titles** using saved access and close Settings.
+4. If you prefer the panel, start there with **Observation & app access → Start fresh · include titles** instead. Use the first editor actively for 40 seconds, then switch directly to the second for 40 seconds. Switch to Doodle Settings to finish the second visit.
+5. Before pausing, check **Session → Last observed**, **Observation → Refresh health**, then **History → Show day** for today. Expect both fictional titles. Evaluate the newest entries to avoid confusing earlier attempts with this run.
+6. Repeat with **two new filenames** for five seconds each. Switch away to finish the last visit. Allow a few seconds for the writer and refresh. Expected duration is measured foreground time after stabilization, with milliseconds retained until the total is rounded for display. A five-second display may contribute four seconds. A second fresh observation can save an early checkpoint. The boundary and 30-second checkpoint extend the same interval.
+
+In Ask Doodle, choose today's saved history. Ask “How long did I spend on River postcard.txt?” and compare the answer with the saved foreground intervals for that file. A History entry like `River postcard.txt [link] - Text Editor` should be searchable. The folder should remain hidden. The local filename can appear under **Why?** but should be absent from the evidence in a chat review. Use a fresh filename if you already have similar visits today. Check the selected day, app permissions and title saving before assuming that a missing result is a model problem.
+
+Health is a snapshot of one live session. Pausing or starting fresh resets it. No titles, app identifiers or document paths belong in diagnostics. A focus notification, a stable sample, a service reply and a committed interval are different events. Count distinct eligible documents in History for the 54/54 target, using the [controlled filenames](../tests/fixtures/desktop-2026-12-21.json) once each. Ignore the warm-up retry duplicates.
+
+| What you see | What to check |
+|---|---|
+| Paused or unavailable | Verify the build, service and pause reason. Start fresh after the last settings change. |
+| Running with no focus changes | Switch between two separate windows. Check listener status and reconnections. |
+| Focus changes but no approvals | Check stable samples, app identification, permission levels and filtering. |
+| Dispatches but no service receipts or acknowledgements | Refresh health and inspect service availability and version matching. |
+| Live activity but no committed intervals | Check the storage detail, saved grants, title saving, idle status and whether you switched away. |
+| Both documents saved but Ask cannot find them | Check the selected day, search scope, actual retrieval backend and Details. |
+
+## 4. Check Ask Doodle in the animated interface
+
+Use the [5.8.5 replay table](reports/phase-5-8-5-replay.csv) for the short titles. Start with Q4 and Q7. Then try Q5, Q6 and X2 separately. For an uncertain result, open **Why?**, select the intended visits with **Include** and check duration and first-seen follow-ups. Record the automatic answer before making any changes. Keep the same time scope. Use only fictional records.
+
+Under **Settings → AI Models → Activity questions**, choose **BGE Small English (local)** and **Check local readiness**. Leave hosted reasoning off. Start a fresh title session after changing permissions. Alternate the two approved editors, using the following new fictional documents in order for about 10 seconds each.
+
+1. Kayak fittings.txt
+2. Radio guide.txt
+3. Kayaks for two.rtf
+4. Train times.txt
+5. Paddle sizes.rtf
+6. News bulletin.txt
+
+Open **More → Ask Doodle**. Use **Live session** for this sequence. Keep the same scope and ask the questions in order within ten minutes. Compare answers in the animated bubble with **Why?** and the recorded visits.
+
+| Question or action | Expected behavior |
+|---|---|
+| What was I comparing while researching kayaks? | Look for 1, 3 and 5. Record any misses before corrections. |
+| When did I first see it? | Earliest accepted member. |
+| What interrupted it? | 2 and 4 if all three members were accepted. Visit 6 comes after the final return. |
+| How long on kayak research? | Same accepted intervals. Possible matches contribute zero until included. |
+| Include a missed member, exclude one, then undo | Compare the new total to the individual measured contributions. Ask “How long on it?” again. |
+| What came before news bulletin? | Visit 5. Repeat with “news bulletin.txt” and expect the same predecessor. |
+| Summarize my activities today | Saved-day scope includes all eligible visits today. Compare groups and Other with that day's measured total. |
+
+Use **Pause · keep saved history**, switch to another fictional document and confirm it is absent after restarting. Verify that switching windows during manual pause never resumes observation. Browser and terminal titles remain suppressed. Never use sensitive material for these checks.
+
+For an optional NVIDIA check, use only fictional data and an individually approved app. Ask for an explanation, inspect **Review** and cancel once. Verify the preview contains only intended evidence. Only choose **Send once** on a fresh review if you accept the provider's data handling and any charges. Check the response, citations and provider indicator in the bubble. Local timing should stay unchanged. A local fallback cannot verify hosted generation.
+
+For idle CPU, leave Doodle alone with no active model request. If `pidstat` is already available, run `pidstat -u -r -p "$(systemctl --user show where-was-i.service -p MainPID --value)" 5 12` while the service is active. Aim for average backend CPU below 1%. The short-lived BGE worker has separate memory costs.
+
+If something fails, share only the build numbers, anonymous counters, visible reason and failed fictional step. Keep API keys, personal titles, logs and the database private.
+
+## Installed desktop checks
+
+1. Review the [update checklist](#1-check-the-checkout-before-updating). Pause observation and leave sharing off. Run the following yourself for the existing installation. For a first installation use `bash install.sh` in place of update.
+
+```bash
+cd ~/Programs/Doodle
+bash doctor.sh
+bash update.sh
+```
+
+2. Sign out and back in. Run `bash doctor.sh`, `gnome-extensions info where-was-i@companion.local` and `systemctl --user status where-was-i.service --no-pager`. Confirm one service instance and version 21. Verify the configured startup preference.
+3. Use a disposable account. For Chrome and Firefox separately open Privacy/Public.html normally. Open a private window first, verify its indicator, then use Open File for Privacy/Second.html. Alternate for 15 seconds and repeat rapidly. Repeat with temporary All Apps. Check bubble, previous place, history and corrections without querying the private title. Record selective pass, conservative suppression, blocked or failed for each browser. App-only suppression is expected. If Juniper Lantern Schedule appears anywhere, pause immediately and keep sharing off.
+4. With saved title access and history enabled alternate Warmup/River postcard.txt and Warmup/Summer postcard.rtf ten times each at about five seconds. Add a 60-second control, then switch away. Compare observed, approved, saved and displayed durations. Record the 54 documents by app if practical.
+5. Open Invitation designs, Laptop recycling, Banquet hall quotes and Guest list spreadsheet in order. Ask “Which activities might be related?” and “What connects these activities?” in fresh conversations. Record accepted and Possible visits. Under Why? include the venue if needed, ask “How long did I spend on it?”, exclude and Undo. Check unique duration changes, keyboard navigation and typing focus.
+6. Cancel a slow query, submit another and pause. No late result may reopen the bubble. Lock for one minute and unlock. Check stale context and counted time. After saving work repeat login and a real reboot. Check for duplicates, downtime and startup preference. During one normal workday record idle CPU, service RSS, separate worker peak and release, cold and warm latency, restarts and missed visits at start, after questions, midday and finish. Targets are below 80 MiB service RSS, 1% idle CPU and one second local p95.
+7. NVIDIA is optional. Simulated review, exclusions, cancellation and response validation passed. Live dispatch, parsing, display and quality remain unverified. Only in a clean fictional session review every field, exclude an item, cancel and verify expiry without dispatch. If deliberately approved, review two fresh fictional labels and send once. Reject invented actions, times or IDs. Never paste keys or personal payloads into reports.

@@ -109,7 +109,9 @@ export function filterTitle(value) {
         return null;
     if (/incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer |api[_ -]?key|secret[=:]|token[=:]|(?:^|\s)(?:select .+ from |insert into |update .+ set |delete from )|[$#]>? /i.test(raw))
         return null;
-    return Array.from(raw.replace(/\S*(?:\/|\\|\?|www\.|@)\S*/gi, '[link]'))
+    // Mask a parenthesized folder as a unit, including spaces in its name.
+    const masked = raw.replace(/(^| )\((?:~?\/|[a-z]:\\|\\\\).*\)(?= [-–—|·] |$)/i, '$1[link]');
+    return Array.from(masked.replace(/\S*(?:\/|\\|\?|www\.|@)\S*/gi, '[link]'))
         .slice(0, 120).join('').trimEnd();
 }
 

@@ -116,11 +116,69 @@ export default class SmokeTest extends WhereWasI {
         });
     }
 
+    async capture(labels) {
+        // Only the staged extension inside our disposable Wayland compositor.
+        const root = GLib.get_home_dir();
+        const settings = this._phase.settings;
+        const id = 'local.doodle.Fixture.desktop';
+        settings.set_value('permissions', new GLib.Variant('a{ss}', {[id]: 'titles'}));
+        settings.set_boolean('history-titles', true);
+        settings.set_boolean('history', true);
+        Gio.Settings.sync();
+        const delay = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
+        const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+        launcher.set_cwd(GLib.getenv('DOODLE_TEST_ROOT'));
+        const editor = launcher.spawnv(['/usr/bin/python3', '-B', '-m', 'tests.shell_smoke', 'editor']);
+        try {
+            await waitFor('capture editor', () => this._phase.openApps()[id]);
+            const find = label => global.get_window_actors().map(a => a.meta_window)
+                .find(w => w.get_title() === label);
+            const switching = labels.length === 2;
+            if (switching)
+                await waitFor('both documents', () => labels.every(find));
+            else
+                Main.activateWindow(find('Synthetic document'));
+            for (const [index, label] of labels.entries()) {
+                mouse.notify_absolute_motion(GLib.get_monotonic_time(), 600 + index, 400);
+                if (switching)
+                    Main.activateWindow(find(label));
+                else
+                    GLib.file_set_contents(root + '/fixture-title', label);
+                if (!index) {
+                    this._phase.appPage = true;
+                    const revision = this._phase.observationHealth(null).startRevision;
+                    this._phase.command({op:'start-saved', data:{revision, mode:'titles'}, session:null});
+                    this._phase.appPage = false;
+                }
+                await waitFor('approved title ' + index, () => this._view?.current?.title === label);
+                await delay(4400);
+            }
+            const result = await new Promise(resolve => this._phase.history(
+                {op: 'observation-health', session: this._view.session}, resolve));
+            GLib.file_set_contents(root + '/health.json', JSON.stringify(result.health));
+            this._keep.activate(null);
+            await waitFor('pause', () => this._canStart() && !this._view);
+            GLib.file_set_contents(root + '/passed', 'ok');
+        } finally {
+            editor.force_exit();
+        }
+    }
+
     async runTest() {
         await waitFor('paused startup', () => !Main.layoutManager._startingUp && this._canStart());
         Main.overview.hide();
         const pet = this._character;
         await waitFor('visible character', () => pet.stage.mapped && pet.sprites.frame?.content);
+        const manifest = GLib.get_home_dir() + '/capture.json';
+        if (GLib.file_test(manifest, GLib.FileTest.EXISTS)) {
+            const labels = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(manifest)[1]));
+            return this.capture(labels);
+        }
         await exercisePointer(pet);
         await waitFor('paused answer', () => pet.bubble.actor.mapped && pet.bubble.card.body.includes('paused'));
         pet.bubble.buttons.get('close').emit('clicked', 1);
@@ -181,6 +239,17 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('cancel').emit('clicked', 1);
             if (this._phase.questionOpen || this._phase.questionSignal)
                 throw Error('Question remained active');
+            const pathTitle = 'Postcard.txt (~/Canary Folder) - Doodle Fixture';
+            GLib.file_set_contents(GLib.get_home_dir() + '/fixture-title', pathTitle);
+            await waitFor('masked editor folder', () =>
+                this._view?.current?.title === 'Postcard.txt [link] - Doodle Fixture');
+            this._phase.question({action: 'search', question: 'Postcard', englishVersion: 1});
+            await waitFor('local filename in Ask Doodle', () => pet.bubble.card?.page === 'question' &&
+                pet.bubble.card.body?.includes('Postcard'));
+            if (/\[link\]|Canary Folder/.test(pet.bubble.card.body))
+                throw Error('Unexpected folder data in local search');
+            pet.bubble.buttons.get('details-question').emit('clicked', 1);
+            pet.bubble.buttons.get('cancel').emit('clicked', 1);
             for (const title of ['Rainwater design handbook', 'Rainwater collection tank sizes']) {
                 GLib.file_set_contents(GLib.get_home_dir() + '/fixture-title', title);
                 await waitFor('fixture title', () => this._view?.current?.title === title);
@@ -199,7 +268,7 @@ export default class SmokeTest extends WhereWasI {
             const ticket = this._phase.questionResult.ticket;
             review.grab_key_focus();
             await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
-            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.1')
+            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.5')
                 throw Error('Unexpected review or build');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
             const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -211,6 +280,8 @@ export default class SmokeTest extends WhereWasI {
                 throw Error('Review must preserve its ticket and require a separate send');
             if (!pet.bubble.card.preview.includes('Rainwater design handbook'))
                 throw Error('Summary did not review real observations');
+            if (/Postcard|Canary Folder|\[link\]/.test(pet.bubble.card.preview))
+                throw Error('Local-only evidence reached a provider preview');
             pet.bubble.buttons.get('send-question').emit('clicked', 1);
             const prose = 'The titles suggest a likely interest in collecting rainwater.';
             await waitFor('reviewed model prose', () => pet.bubble.label?.text.includes(prose));

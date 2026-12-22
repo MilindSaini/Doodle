@@ -104,10 +104,15 @@ class Archive:
                     lastObserved=age(self.last_success), committed=commits, lastCommit=age(last),
                     storage=self.status(), detail=self.last_storage if self.enabled else 'Saving is off')
 
-    def configure(self, *_):
+    def configure(self, settings=None, key=None):
         if self.closing:
             return
-        self.stop()
+        # A settings signal can reach the service before Shell sends off.
+        # Retire the timeline itself so late callbacks cannot regain authority.
+        if key in KEYS and self.service.timeline.session:
+            self.service.reset()
+        else:
+            self.stop()
         self.clear_activities()
         s = self.settings
         self.enabled = s.get_boolean('history')
@@ -211,11 +216,11 @@ class Archive:
             return self.last
         return None
 
-    def boundary(self, confirmed):
+    def boundary(self, confirmed, transport_ms=0):
         if self.timer:
             self.timer.cancel()
             if confirmed and self.probe():
-                self.tracker.finish()
+                self.tracker.finish(transport_ms=transport_ms)
             else:
                 self.tracker.discard()
         self.signature = self.last = None
@@ -261,12 +266,15 @@ class Archive:
         row = t.current
         if not row or data['event'] != row['event_id']:
             return
-        if not 0 <= GLib.get_monotonic_time() - data['stamp'] <= 1500000:
+        # Shell and service both use GLib monotonic microseconds. Only
+        # subtract the measured transport delay, never compare wall times.
+        transport = GLib.get_monotonic_time() - data['stamp']
+        if not 0 <= transport <= 1500000:
             self.last_storage = 'Stale confirmation discarded'
             self.gap()
             return
         if activity in ('boundary', 'gap'):
-            self.boundary(activity == 'boundary')
+            self.boundary(activity == 'boundary', transport // 1000)
             return
         if not t.key() or self.service.pending or row['selection'] == 'pending':
             self.last_storage = 'Waiting for a verified selection'
@@ -305,6 +313,7 @@ class Archive:
                 fields += ['tab_label', 'selection']
         event = {k: row[k] for k in fields}
         event['marked'] = mark
+        event['segment'] = row['segment']
         signature = (t.key(), row['tab_ref'], tuple(event.items()), activity, self.epoch)
         if self.last and time.monotonic() - self.checked >= 5:
             self.gap()
@@ -496,7 +505,7 @@ class Archive:
             cursor = data.get('before')
             if cursor is not None:
                 require(op == 'page' and type(cursor) is list and len(cursor) == 2 and
-                        type(cursor[0]) is int and 0 < cursor[0] <= int(time.time()) and
+                        type(cursor[0]) in (int, float) and 0 < cursor[0] <= time.time() and
                         type(cursor[1]) is str and re.fullmatch('[a-f0-9]{32}', cursor[1]))
         if self.service.timeline.mode == 'apps' and (self.rules.get('titles') or self.rules.get('notes')):
             reply(dict(status='Pause and keep saved history to inspect prior details'))

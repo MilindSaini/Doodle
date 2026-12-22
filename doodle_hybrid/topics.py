@@ -10,6 +10,21 @@ SEARCH = re.compile(r'(?:([\w.]+) )?search(?: results)?', re.I)
 DOCUMENT = re.compile(r'(?<=\S)\.(?:txt|rtf|od[tsp]|docx?|xlsx?|pptx?|pdf|md|csv)$', re.I)
 
 
+def masked_document_name(text, app):
+    """Recover only a plain basename from 'filename [link] - app'."""
+    name, marker, frame = text.partition(' [link]')
+    if not marker or not DOCUMENT.search(name):
+        return None
+    separator = DELIMITER.match(frame)
+    if not separator or frame[separator.end():].casefold() != app.casefold():
+        return None
+    # Never join fragments on opposite sides of a redaction. Reject hidden
+    # files, additional markers, URI schemes and ambiguous punctuation.
+    if not re.fullmatch(r"[\w][\w .()'’+&,-]*", name):
+        return None
+    return name
+
+
 def document_title(text, app='', *, keep_extension=False):
     """Local retrieval copy. Only strip editor chrome on recognizable filenames."""
     name = text.strip()
@@ -18,10 +33,13 @@ def document_title(text, app='', *, keep_extension=False):
         last = suffix[-1]
         app_words = app.casefold().split()
         tail = name[last.end():].casefold()
-        if app_words and (tail in (app.casefold(), app_words[-1])
+        # Desktop entries sometimes include a version absent from the frame.
+        unversioned = ' '.join(w for w in app_words if not re.fullmatch(r'v?\d+(?:\.\d+)+', w))
+        if app_words and (tail in (app.casefold(), app_words[-1], unversioned)
                           or tail.endswith(' '+app.casefold())):
             name = name[:last.start()]
     name = name.strip('*• ').strip()
+    name = re.sub(r'\s+(?:\[read[- ]only\]|\(read[- ]only\))$', '', name, flags=re.I)
     ext = DOCUMENT.search(name)
     if not ext:
         return text
@@ -100,7 +118,10 @@ def clusters(rows, query):
         if len(ids) < 2:
             continue
         seed = rows[ids[0]]
-        if not any((rows[i].content or rows[i].label).casefold() !=
+        # A search and the result it led to can share a normalized title.
+        # Two file extensions on the same stem are not independent support.
+        if not any(rows[i].search != seed.search or
+                   (rows[i].content or rows[i].label).casefold() !=
                    (seed.content or seed.label).casefold() for i in ids):
             continue
         chosen = [ids[0]]

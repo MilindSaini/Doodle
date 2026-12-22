@@ -13,7 +13,7 @@ from doodle_memory.worker import Writer
 from doodle_hybrid import Engine
 from tests.test_hybrid_service import HybridHarness, EMBED_MODEL
 
-FIXTURE = json.loads((Path(__file__).resolve().parents[1]/'Doodle-AI-Replay.json').read_text())
+FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures/ai-replay.json').read_text())
 TEXT = 'The titles suggest a likely interest in collecting rainwater.'
 GOOD = dict(interpretations=[dict(text=TEXT, evidence=['e1', 'e2'])], suggestion=None)
 

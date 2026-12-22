@@ -1,0 +1,240 @@
+--- a/companion/configuration.py
++++ b/companion/configuration.py
+@@ -130,7 +130,7 @@
+     try:
+         data = _read(path().with_name('bge-policy-v1.json'))
+         if (data and data.get('revision')==REV and data.get('model')==SHA
+-                and data.get('grouping') == 4):
++                and data.get('grouping') == 3):
+             return _thresholds(data.get('policy'))
+     except (OSError, ValueError, RecursionError):
+         pass
+@@ -140,4 +140,4 @@
+ def save_bge_policy(values):
+     from .bge_worker import REV, SHA
+     _write(path().with_name('bge-policy-v1.json'),
+-           dict(revision=REV,model=SHA,grouping=4,policy=_thresholds(values)))
++           dict(revision=REV,model=SHA,grouping=3,policy=_thresholds(values)))
+--- a/companion/hybrid.py
++++ b/companion/hybrid.py
+@@ -254,7 +254,7 @@
+     if result.retrieval == 'lexical' and not c['scope'][-2][0]:
+         details.append('Local embeddings disabled')
+     if not result.hits and not duration:
+-        details.append('Choose visits under Why?' if c.get('choose_group') else 'No eligible matches')
++        details.append('No eligible matches')
+     if result.retrieval != 'direct':
+         details.append('Selected matches only · up to four observations')
+     metrics = c.get('metrics', {})
+@@ -511,9 +511,8 @@
+                     else:
+                         # Restoring a previously counted direct visit is always
+                         # safe in the same revision, even across distinct sessions.
+-                        if ref not in subject.seeds:
++                        if ref in subject.possible or ref in subject.manual:
+                             require(compatible([r for r in c['corpus'] if r.ref in subject.accepted | {ref}]))
+-                        if ref in subject.possible or ref in subject.manual or subject.reasons[ref]=='kept separate by you':
+                             subject.possible.discard(ref)
+                             subject.manual.discard(ref)
+                             subject.reasons[ref] = 'included by you'
+@@ -893,8 +892,7 @@
+             stats['embedded'] = value.get('embedded',0)
+             stats['truncated'] = value.get('truncated',0)
+             c['decision'] = value.get('decision')
+-            if (value.get('decision') and c['query'].broad and not value['decision']['groups']
+-                    and not result.hits and result.retrieval != 'local-bge'):
++            if value.get('decision') and c['query'].broad and not value['decision']['groups'] and not result.hits:
+                 c['warning'] += ' Insufficient evidence for a group. Name a topic or rephrase in English.'
+             if result.retrieval in ('local-minilm','local-bge') and stats['embedded'] < stats['distinct']:
+                 result = replace(result,warning=f"Partial semantic coverage · {stats['embedded']} of {stats['distinct']} distinct labels.")
+@@ -956,21 +954,7 @@
+                 c['choice'] = 'Which titles belong together? Name a topic or select two under Choose observations.'
+                 return self.show(result)
+             subject = intel.resolve(rows,signals,decision=decision)
+-            # An uncertain broad search must still be repairable locally.
+-            # Manual rows carry zero weight and are never added to review.
+-            if (query.broad and query.language == 'en' and c['action']=='search'
+-                    and result.retrieval=='local-bge' and not subject.ambiguous
+-                    and not query.exclusions and 2 < len(rows) <= 16):
+-                core = [r for r in rows if r.ref in subject.accepted]
+-                if not core and not subject.reasons and all(r.model for r in rows) and compatible(rows):
+-                    c['choose_group'] = True
+-                    review = None  # No inferred group to review. Keep the picker local.
+-                if core or c.get('choose_group'):
+-                    for r in rows:
+-                        if r.model and r.ref not in subject.reasons and compatible(core+[r]):
+-                            subject.reasons[r.ref] = 'other observation · unconfirmed'
+-                            subject.manual.add(r.ref)
+-            if subject.ambiguous or len(subject.accepted) >= 2 or c.get('choose_group'):
++            if subject.ambiguous or len(subject.accepted) >= 2:
+                 c['resolution'] = subject
+                 c['partial'] = stats['candidates'] > len(rows) or bool(c['semantic'] and stats.get('embedded',0)<stats['distinct'])
+                 return self.present_subject(result,review)
+@@ -1078,10 +1062,6 @@
+         if 'measurement' not in c:
+             return answer
+         m,sub = c['measurement'],c['resolution']
+-        if c.get('choose_group') and len(sub.accepted) < 2:
+-            prompt = ('Which visits belong together? Open Why? and include two or more visits.'
+-                      if not sub.accepted else 'One visit selected. Include another under Why? or undo your selection.')
+-            return replace(answer,fact=prompt,interpretation='',suggestion='')
+         inferred = bool(sub.accepted-sub.seeds)
+         fact = answer.fact
+         if prose:
+@@ -1117,8 +1097,7 @@
+         if c['query'].broad and sub.accepted and not prose and c['action'] not in ('duration','when'):
+             group = [r for r in c['corpus'] if r.ref in sub.accepted]
+             summary = ' · '.join(dict.fromkeys((r.content or r.label) for r in group[:3]))
+-            heading = 'Selected by you' if c.get('choose_group') else 'Possibly related'
+-            fact = heading+' · '+summary+'\n'+fact
++            fact = 'Possibly related · '+summary+'\n'+fact
+             latest = c['stats'].get('latest')
+             if latest and latest.ref not in sub.accepted:
+                 fact += '\nLast switch · '+latest.label
+@@ -1151,8 +1130,7 @@
+         retrieval = {'direct':'Local history','lexical':'Keyword search','local-minilm':'Local MiniLM','local-bge':'Local BGE Small English'}[result.retrieval]
+         reasoning = cfg.PROVIDERS[provider] if decision and decision.evidence else 'Local'
+         status = ' '.join(filter(None, ['Fictional test.' if c['demo'] else '', result.retrieval,
+-                      warning, '' if result.hits or duration or c.get('choose_group')
+-                      else 'No matching permitted observations.']))
++                      warning, '' if result.hits or duration else 'No matching permitted observations.']))
+         elapsed = int((time.monotonic()-c['started'])*1000)
+         answer = answers.compose(result.hits,c['action'],c['question'],None if prose else decision,c.get('note',''),
+                                  c.get('corpus',()), retrieval=retrieval, reasoning=reasoning,
+--- a/companion/service.py
++++ b/companion/service.py
+@@ -227,7 +227,7 @@
+             self.stop_monitor()
+         if op in ('preview', 'recall'):
+             self.settings_changed()
+-        view['build'] = '5.8.5'
++        view['build'] = '5.8.4'
+         view['model'] = self.summaries.state.copy()
+         if op == 'focus' and self.timeline.lookup:
+             self.observe()
+--- a/companion/settings.py
++++ b/companion/settings.py
+@@ -902,8 +902,8 @@
+                 self.display_activities(message['activities'])
+             shell = message.get('shellBuild') or 'unknown'
+             service = (message.get('view') or {}).get('build') or 'unverified'
+-            versions = f'Settings 5.8.5 · Shell {shell} · service {service}'
+-            if shell != '5.8.5' or (message.get('view') and service != '5.8.5'):
++            versions = f'Settings 5.8.4 · Shell {shell} · service {service}'
++            if shell != '5.8.4' or (message.get('view') and service != '5.8.4'):
+                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
+             self.build_status.set_subtitle(versions)
+             self.show_evidence(message.get('hybridWhy'))
+--- a/doodle_hybrid/discovery.py
++++ b/doodle_hybrid/discovery.py
+@@ -175,21 +175,7 @@
+             rival = max((v for v,j in neighbors[anchor] if j not in cores[n] and j != i), default=-1)
+             corroborated = (support[1] > competitor and affinity >= competitor + 2*margin
+                             and support[0] >= max(merge-margin, rival+margin, competitor+2*margin))
+-        # A high-scoring rival can itself be generic. Allow a close call
+-        # only when the candidate and one anchor independently prefer each
+-        # other over every alternative outside the pair. Require full
+-        # centroid support and independent evidence from the other anchor.
+-        reciprocal = False
+-        if len(cores[n]) == 2 and support[1] >= floor and affinity >= merge:
+-            anchor = max(cores[n],key=lambda j:sim(keys[i],keys[j]))
+-            reciprocal = (support[0] > competitor and support[0] >= merge-margin
+-                          and all(v+margin <= support[0] for v,j in neighbors[anchor]
+-                                  if j not in cores[n] and j != i))
+-        # A centroid grows more permissive with group size. No weak edge
+-        # should get into a large core just because the mean is high.
+-        coherent = len(cores[n]) == 2 or support[-1] >= merge-margin
+-        if (coherent and (affinity >= threshold or reciprocal)
+-                and support[0] >= floor+margin and corroborated
++        if (affinity >= threshold and support[0] >= floor+margin and corroborated
+                 and support[-1] >= floor-margin):
+             proposals.append((affinity-max(0,competitor),support[1],n,i))
+         elif support[0] >= floor+margin and affinity >= competitor:
+@@ -207,58 +193,6 @@
+             else:
+                 groups[n].append(i)
+     return possible
+-
+-
+-def resolve_rivals(rows, distinct, groups, possible, sim, policy):
+-    """Break close semantic ties with one uninterrupted return to a topic.
+-
+-    A proposed replacement must be supported by both original observations
+-    and prefer them over outside evidence. Never iterate on a revised group.
+-    """
+-    _, merge, margin, floor = policy
+-    occupied = {i for group in groups for i in group}
+-    for group in groups:
+-        if len(group) < 3 or any(rows[i].marked or rows[i].group for i in group):
+-            continue
+-        ordered = sorted((i for i in distinct if rows[i].segment == rows[group[0]].segment),
+-                         key=lambda i:rows[i].at)
+-        if len({rows[i].at for i in ordered}) != len(ordered):
+-            continue
+-        def edge(i,j):
+-            return sim(label(rows[i]),label(rows[j]))
+-        def strength(indices):
+-            links = [edge(i,j) for i,j in combinations(indices,2)]
+-            return sum(links)/len(links)
+-        original = strength(group)
+-        choices = []
+-        size = len(group)
+-        for start in range(len(ordered)-size+1):
+-            run = ordered[start:start+size]
+-            anchors = set(group).intersection(run)
+-            if (len(anchors)!=size-1 or run[0] not in anchors or run[-1] not in anchors
+-                    or rows[run[-1]].at-rows[run[0]].at > 600):
+-                continue
+-            new, = set(run)-anchors
+-            if new in occupied or not compatible([rows[i] for i in run]):
+-                continue
+-            removed, = set(group)-anchors
+-            # The retained anchors must form a strong independent core.
+-            if strength(anchors) < merge:
+-                continue
+-            support = [edge(new,i) for i in anchors]
+-            weak,strong = min(support),max(support)
+-            outside = max(edge(new,i) for i in ordered if i not in run)
+-            score = strength(run)
+-            if (outside > -1 and weak >= floor and strong >= max(merge-margin,outside+margin)
+-                    and score >= max(merge-margin,original-margin)
+-                    and max(edge(removed,i) for i in anchors) <= strength(anchors)+margin):
+-                choices.append((score,removed,new))
+-        if len(choices)==1:
+-            _,removed,new = choices[0]
+-            group[group.index(removed)] = new
+-            occupied.add(new)
+-            possible.pop(new,None)
+-            possible[removed] = group
+ 
+ 
+ def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
+@@ -392,8 +326,6 @@
+     groups=linkage(rows,distinct,sim,merge,margin)
+     bge = mode=='local-bge'
+     marginal = bge_groups(rows,distinct,groups,sim,policy) if bge else {}
+-    if broad and bge and len(labels) <= bge_worker.LIMIT and len(distinct) == len(rows):
+-        resolve_rivals(rows,distinct,groups,marginal,sim,policy)
+     # A score from the same space can corroborate two different titles.
+     # Identical text is not an independent witness.
+     if len(rows)==2 and label(rows[0])==label(rows[1]) and not rows[0].group:
+--- a/gnome/metadata.json
++++ b/gnome/metadata.json
+@@ -5,5 +5,5 @@
+     "shell-version": ["46", "50"],
+     "session-modes": ["user"],
+     "settings-schema": "org.gnome.shell.extensions.where-was-i",
+-    "version": 21
++    "version": 20
+ }
+--- a/gnome/panel.js
++++ b/gnome/panel.js
+@@ -762,7 +762,7 @@
+             return;
+         const result = this.questionOpen ? this.questionResult : null;
+         this.next = {view, hybridStatus: this.hybridStatus,
+-            shellBuild: '5.8.5',
++            shellBuild: '5.8.4',
+             observationHealth: this.owner ? this.observationHealth(view) : undefined,
+             hybridAnswer: result?.answer ?? null,
+             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,

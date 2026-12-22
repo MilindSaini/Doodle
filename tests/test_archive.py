@@ -175,6 +175,23 @@ class HistoryIntegration(unittest.TestCase):
         self.assertEqual(snapshot()['committed'],1)
         self.assertEqual(self.request('resume')['resume']['last']['seconds'],5)
 
+    def test_long_and_short_visits_across_checkpoint(self):
+        self.enable()
+        self.clock -= 120
+        for i, duration in enumerate((40,40,5,5)):
+            self.visit(title=f'Example {i}')
+            for elapsed in range(1,duration+1):
+                self.clock += 1
+                if elapsed % 3 == 0:
+                    self.pulse('foreground')
+                if elapsed == 30:
+                    self.assertTrue(self.a.timer._tick())
+            self.pulse('boundary')
+            self.a.writer.request('flush').result(3)
+            health = self.request('observation-health',session=self.s.timeline.session)['health']
+            self.assertEqual(health['committed'],i+1)
+            self.assertEqual(self.request('resume')['resume']['last']['seconds'],duration)
+
     def test_live_only_access_explained_and_never_saved(self):
         self.enable()
         self.step('invalidate')

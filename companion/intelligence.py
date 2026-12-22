@@ -99,7 +99,7 @@ class Day:
         top = ranked[:4]
         cards = [dict(label=r.content or r.label, seconds=int(seconds),visits=n,confirmed=bool(r.group))
                  for seconds,n,r,_ in top]
-        total = round(self.total)
+        total = round(round(self.total,3))
         # Apportion fractions after rounding the union once. The displayed
         # remainder must never become negative or invent a new activity.
         other = max(0,self.total-sum(g[0] for g in top))
@@ -225,7 +225,7 @@ def measure(rows, blocked, subject, saved):
                 seconds = end-start-removed
             total += seconds
             included[r.ref] = seconds
-        return round(total),round(overlap),round(idle),included
+        return round(round(total,3)),round(overlap),round(idle),included
     ids = subject.accepted
     total,overlap,idle,amounts = union(ids)
     literal = union(ids & subject.seeds)[0]

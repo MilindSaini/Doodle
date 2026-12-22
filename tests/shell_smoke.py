@@ -1,6 +1,8 @@
 """Run the packaged extension, service and GTK checks on a disposable Wayland desktop."""
 from contextlib import contextmanager
 import errno
+import json
+import sqlite3
 import os
 from pathlib import Path
 import subprocess
@@ -30,10 +32,18 @@ def stage(root):
                         b'Exec=/usr/bin/python3\nCategories=TextEditor;Utility;\n')
 
 
-def run():
+def run(capture=False, switch=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         stage(root)
+        if capture:
+            report = manage.ROOT / 'tests/fixtures/desktop-2026-12-21.json'
+            labels = list(dict.fromkeys(row['name'] for row in json.loads(report.read_text())['windows']
+                                        if row['group'] != 'Warmup'))
+            assert len(labels) == 54
+            if switch:
+                labels = labels[:2]
+            (root/'capture.json').write_text(json.dumps(labels))
         (root / 'run').mkdir(mode=0o700)
         env = dict(PATH='/usr/bin:/bin', LANG='C.UTF-8', HOME=directory,
                    XDG_CONFIG_HOME=str(root / 'config'), XDG_DATA_HOME=str(root / 'data'),
@@ -47,7 +57,7 @@ def run():
                         str([manage.UUID])], env=env, check=True)
         command = ['dbus-run-session', '--', sys.executable, '-B', '-m', 'tests.shell_smoke', 'desktop']
         with (root / 'session.log').open('w+') as log:
-            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=60)
+            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 60)
             # The private document portal may still be unmounting after the bus exits.
             # Wait for its own cleanup before TemporaryDirectory walks the profile.
             portal = root / 'run/doc'
@@ -66,6 +76,14 @@ def run():
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
+        if capture:
+            with sqlite3.connect((root/'data/doodle/history/history.sqlite3').as_uri()+'?mode=ro', uri=True) as db:
+                rows = db.execute("SELECT title,(finish_ms-begin_ms)/1000.0 FROM spans JOIN span_clock ON span=id WHERE activity='foreground' ORDER BY begin_ms").fetchall()
+            print('GNOME capture health', (root/'health.json').read_text())
+            assert [title for title,_ in rows] == labels, (len(rows),len(labels))
+            assert all(3 <= seconds <= 5 for _,seconds in rows), rows
+            print('PASS ', len(rows), 'distinct foreground titles in order, seconds', round(sum(d for _,d in rows),3))
+            return
     print('PASS  Headless GNOME input after lost release, drag, click, check-in, goals, observation, marking, pause and GTK settings')
 
 
@@ -89,7 +107,8 @@ def desktop():
     shell = ['gnome-shell', '--headless', '--wayland', '--no-x11', '--virtual-monitor', '1280x800']
     with (running(service, cwd=root / '.local/share/where-was-i-starter') as worker,
           running(shell) as compositor):
-        for _ in range(300):
+        capture = root/'capture.json'
+        for _ in range(3300 if capture.exists() else 300):
             if (root / 'passed').exists():
                 break
             if (root / 'failed').exists():
@@ -99,6 +118,20 @@ def desktop():
             time.sleep(0.1)
         else:
             raise SystemExit('Timed out waiting for the Doodle extension')
+        if capture.exists():
+            # The extension has finished and paused. Sample the staged service
+            # only, excluding compositor startup and GTK test rendering.
+            proc = Path('/proc', str(worker.pid))
+            def cpu_seconds():
+                ticks = (proc/'stat').read_text().rsplit(')',1)[1].split()[11:13]
+                return sum(map(int, ticks)) / os.sysconf('SC_CLK_TCK')
+            start, cpu = time.monotonic(), cpu_seconds()
+            time.sleep(5)
+            percent = 100 * (cpu_seconds()-cpu) / (time.monotonic()-start)
+            rss = next(line for line in (proc/'status').read_text().splitlines()
+                       if line.startswith('VmRSS:'))
+            (root/'resources').write_text(f'Paused service CPU over 5 s {percent:.2f}% · {rss}')
+            return
         # Only the two disposable child processes. Includes compositor and software rendering.
         snapshots = []
         for name, child in [('GNOME Shell',compositor),('Service',worker)]:
@@ -123,6 +156,13 @@ def editor():
     from gi.repository import Gtk, GLib
 
     def activate(app):
+        manifest = Path.home() / 'capture.json'
+        if manifest.is_file():
+            labels = json.loads(manifest.read_text())
+            if len(labels) == 2:
+                for title in labels:
+                    Gtk.ApplicationWindow(application=app, title=title).present()
+                return
         window = Gtk.ApplicationWindow(application=app, title='Synthetic document')
         window.present()
         def update():
@@ -140,6 +180,8 @@ def editor():
 if __name__ == '__main__':
     if len(sys.argv) == 1:
         run()
+    elif sys.argv[1] in ('--capture','--switch'):
+        run(capture=True, switch=sys.argv[1] == '--switch')
     elif os.getenv('DOODLE_TEST_DISPLAY') != '1':
         raise SystemExit('Use bash test.sh --shell')
     elif sys.argv[1] == 'desktop':

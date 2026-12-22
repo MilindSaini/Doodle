@@ -10,7 +10,7 @@ from uuid import uuid4
 from tests import test_subjects as fixtures
 from tests import test_phase5_quality as live
 
-MATRIX = json.loads(Path(__file__).with_name('phase57.json').read_text())
+MATRIX = json.loads((Path(__file__).parent / 'fixtures/phase-5-7.json').read_text())
 A = ['Kneading dough by hand','Bread baking for beginners','How to activate dry yeast',
      'Bread baking ingredient list.ods','Football highlights']
 B = ['Laptop processors','Cricket highlights','Gaming laptop comparisons','Restaurant menus','Laptop price sheet']

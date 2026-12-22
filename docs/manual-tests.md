@@ -1,25 +1,25 @@
-# Doodle · GNOME 46 Wayland verification
+# Doodle · GNOME Wayland verification
 
 **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
 
-## Phase 5.8 release checks · version 16
+## Phase 5.8.5 release checks · version 21
 
-- [ ] Follow the [rollout guide](reports/phase-5-8.md). Doctor should show source comparison matches. Confirm Settings, Shell and the active service show 5.8.0. Keep AI off while checking privacy.
+- [ ] Follow the [rollout guide](verification.md). Doctor should show source comparison matches. Confirm Settings, Shell and the active service show 5.8.5. Keep AI off while checking privacy.
 - [ ] In a disposable account, use harmless, unique, ordinary-looking local titles. Compare two browser windows with the same synthetic title, one ordinary and one private. Include a localized title and a web launcher. Only app presence or gaps are expected. Repeat with All apps, old grants, Ignore, two monitors and a rapid switch to a native app. Verify the manual match is unavailable for browsers. Verify a permitted native title works.
 - [ ] With only synthetic data, check Recent, marks, History search, local context and restart. A single browser canary outside the browser blocks release. Use the automated storage and request tests before authorizing a separate model check. Do not expose personal history or send browser canaries.
-- [ ] Check [Fixture A and B results](reports/phase-5-7-results.md) with approved native titles. Record actual active seconds independently. Confirm the last switch, first literal and first related visits, duration after editing, Undo and selection of two visits with another window open.
+- [ ] Check [fixtures A and B](../tests/fixtures/phase-5-7.json) with approved native titles. Record actual active seconds independently. Confirm the last switch, first literal and first related visits, duration after editing, Undo and selection of two visits with another window open.
 - [ ] With a harmless eligible review, use Tab and Return, then inspect Settings → Session → Review exact request. Verify exclusions, expiration within 90 seconds and cancellation. A separate positive action must be needed to send. Test GTK with the character hidden as well. Do not authorize a real provider for the privacy test.
 
 ### English model checks after privacy verification
 
-- [ ] Run Section 12 and the [synthetic evaluation commands](../README.md#ask-doodle--phase-5). Keep hosted sharing off. Verify a legacy MiniLM choice survives upgrade. Select BGE and check local readiness. Confirm actual retrieval in Details. Check keyword fallback in a separate disposable profile without model files.
-- [ ] Follow the [six English steps in Section 12.4](../Doodle-Phase-5.8-English-Codex-Context.md#124-after-codex-finishes) using only permitted native windows. Record automatic results before corrections. Compare measured time against the real focus intervals. Verify possible additions, excluded time, first literal occurrence and Undo through a follow-up.
+- [ ] Run [Section 12](bge-setup.md) and the [synthetic evaluation commands](../README.md#ask-doodle--phase-5). Keep hosted sharing off. Verify a legacy MiniLM choice survives upgrade. Select BGE and check local readiness. Confirm actual retrieval in Details. Check keyword fallback in a separate disposable profile without model files.
+- [ ] Follow the [six English steps in Section 12.4](bge-setup.md#124-verify-english-questions) using only permitted native windows. Record automatic results before corrections. Compare measured time against the real focus intervals. Verify possible additions, excluded time, first literal occurrence and Undo through a follow-up.
 - [ ] Compare the same live scope in the panel, Settings and bubble. Use the keyboard with brief answers, Unicode filenames, long labels and the character hidden. Switch backend during search and repeat with lock, pause, permission removal and history deletion. No stale result or approval should survive.
 - [ ] Check that ordinary searches never initiate chat. Only with separate authorization review an explanation using fictional permitted evidence. Confirm individual exclusions, deadline, endpoint and exact bytes. Compare the local totals before and after approval. Return to Keywords or MiniLM.
 
 ## Activity questions · version 14
 
-- [ ] Run the [offline replay](reports/phase-5-live.md) before installation. Confirm all six checks. Verify local MiniLM separately only on a trusted loopback server.
+- [ ] Run the offline replay with `/usr/bin/python3 -B -m tools.replay_phase5` before installation. Confirm all six checks. Verify local MiniLM separately only on a trusted loopback server.
 - [ ] With two harmless approved titles on one topic, ask about the topic and then reopen Settings. Ask “When did I first see it?” and type “How long?”. Compare with the permitted visits. Confirm **Clear conversation** removes the referent and preserves history.
 - [ ] Revoke title access, lock, suspend or wait ten minutes in separate runs. Confirm the old topic cannot be used. Changing focus during a model review must invalidate the send.
 - [ ] Split an activity and undo within ten minutes. Check the goal-filtered time. Turn on brief answers and ratings, rate once under Details, then reset both preferences. Verify app access is unchanged.

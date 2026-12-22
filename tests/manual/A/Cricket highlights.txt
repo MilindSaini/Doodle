@@ -1,0 +1,7 @@
+Cricket highlights
+------------------
+
+A fictional scorecard. The opening pair scored 68 runs in ten
+overs.
+
+Fictional test document. Leave the file unchanged.

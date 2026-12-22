@@ -201,7 +201,7 @@ class Installation:
             check(cleaner.is_file() and not cleaner.is_symlink() and cleaner.stat().st_uid == os.getuid(),
                   'Unsafe optional history unit.')
             integrated = (ROOT / 'systemd' / cleaner.name).read_bytes()
-            legacy = (ROOT / 'reference/phase-4.1/systemd' / cleaner.name).read_bytes()
+            legacy = (ROOT / 'systemd/legacy' / cleaner.name).read_bytes()
             check(cleaner.read_bytes() in (legacy, integrated),
                   'Unrecognized optional cleaner. Review it before updating history.')
             new[cleaner] = integrated

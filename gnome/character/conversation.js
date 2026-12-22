@@ -260,6 +260,10 @@ export class Conversation {
                         ' · ' + Math.round(m.seconds) + ' s included of ' + Math.round(m.recorded ?? m.seconds) + ' s recorded' +
                         (m.additional ? ' · adds ' + m.additional + ' s' : ''),
                         m.included ? 'list-remove-symbolic' : 'list-add-symbolic', null, false, q.revision]);
+                    const possible = q.members.findIndex(m => m.possible);
+                    if (possible >= 0)
+                        card.rows.unshift(['separate-' + possible, 'Keep separate · ' + q.members[possible].label,
+                            'list-remove-symbolic', null, false, q.revision]);
                 }
                 if (this.questionView === 'why' && q.canUndo && card.rows)
                     card.rows.unshift(['undo-adjust', 'Undo last change', 'edit-undo-symbolic', null, false, q.revision]);
@@ -364,6 +368,8 @@ export class Conversation {
                 return owner._phase.question({action: 'confirm', ticket});
             if (key === 'undo-adjust' && target && target === this.question.revision)
                 return owner._phase.question({action: key, revision: target});
+            if (key.startsWith('separate-') && target && target === this.question.revision)
+                return owner._phase.question({action: 'adjust', revision: target, index: Number(key.slice(9)), keepSeparate: true});
             if (key.startsWith('adjust-') && target && target === this.question.revision)
                 return owner._phase.question({action: 'adjust', revision: target, index: Number(key.slice(7))});
             if (key.startsWith('exclude-') && ticket && target === ticket)

@@ -129,7 +129,8 @@ def bge_policy():
     from .bge_worker import REV, SHA
     try:
         data = _read(path().with_name('bge-policy-v1.json'))
-        if data and data.get('revision')==REV and data.get('model')==SHA:
+        if (data and data.get('revision')==REV and data.get('model')==SHA
+                and data.get('grouping') == 4):
             return _thresholds(data.get('policy'))
     except (OSError, ValueError, RecursionError):
         pass
@@ -139,4 +140,4 @@ def bge_policy():
 def save_bge_policy(values):
     from .bge_worker import REV, SHA
     _write(path().with_name('bge-policy-v1.json'),
-           dict(revision=REV,model=SHA,policy=_thresholds(values)))
+           dict(revision=REV,model=SHA,grouping=4,policy=_thresholds(values)))

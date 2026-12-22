@@ -2,7 +2,7 @@
 import unittest
 from doodle_hybrid import Evidence
 from tests import test_subjects as fixtures
-import doodle_phase5_probe as probe
+from tools import phase5_probe as probe
 
 
 class English(unittest.TestCase):
@@ -60,6 +60,18 @@ class Integration(unittest.TestCase):
     ask = English.ask
     def use_bge(self):
         self.c.preferences.get_string.side_effect=lambda k:'bge' if k=='hybrid-backend' else self.c.provider if k=='hybrid-reasoning' else ''
+
+    def test_common_keyword_does_not_prove_a_task(self):
+        from tests.test_phase57 import Queries
+        from unittest.mock import patch
+        self.use_bge()
+        Queries.load(self, ['Notice board','Notice period','Notice template'], [5]*3)
+        with patch('companion.bge_worker.score', return_value=dict(
+                query=[.9]*3,pairs=[.82]*3,truncated=0)):
+            r = self.ask('What was I researching about notice?')
+            self.assertTrue(r['ambiguous'])
+            self.assertNotIn('measurement',r)
+            self.assertEqual(self.ask('How long on "notice"?')['measurement']['seconds'],15)
 
     def test_bge_named_and_corrections(self):
         from unittest.mock import patch
@@ -205,6 +217,9 @@ class Decisions(unittest.TestCase):
         from doodle_hybrid.topics import document_title
         self.assertEqual(document_title('*Folding chart.RTF — Pad','New Pad'),'Folding chart')
         self.assertEqual(document_title('Minutes.txt — Part two','Pad'),'Minutes.txt — Part two')
+        self.assertEqual(document_title('Index.rtf [Read-only] — New Pad','New 4.2 Pad'),'Index')
+        self.assertEqual(document_title('Index.rtf — Different Pad','New 4.2 Pad'),'Index.rtf — Different Pad')
+        self.assertEqual(document_title('Index.rtf (revised)','Pad'),'Index.rtf (revised)')
         self.assertEqual(document_title('Letters.txt','Pad',keep_extension=True),'Letters.txt')
         rows=[Evidence(k,i,k) for i,k in enumerate('abcde')]
         def sim(a,b):
@@ -378,3 +393,29 @@ class MoreEnglish(unittest.TestCase):
         self.assertEqual(r['measurement']['seconds'],270)
         self.assertFalse(r['members'][-1]['included'])
         self.assertEqual(self.ask('How long on it?')['measurement']['seconds'],270)
+
+
+class Stabilization(unittest.TestCase):
+    def test_contrast_with_three_witnesses_and_an_outsider(self):
+        from doodle_hybrid import discovery as d
+        rows = [Evidence(str(i), i, str(i)) for i in range(4)]
+        def sim(a, b):
+            if '3' in (a, b):
+                return .55
+            return .645 if {a, b} == {'0','1'} else .63
+        groups = []
+        d.bge_groups(rows, range(4), groups, sim, d.POLICY['bge'])
+        self.assertEqual(list(map(set, groups)), [{0,1,2}])
+        groups = []
+        d.bge_groups(rows, range(4), groups, lambda *_: .60, d.POLICY['bge'])
+        self.assertFalse(groups)
+
+    def test_collective_evidence_and_weak_detour(self):
+        from doodle_hybrid import discovery as d
+        rows = [Evidence(str(i), i, str(i)) for i in range(4)]
+        def sim(a,b):
+            return .81 if {a,b} == {'0','1'} else .52 if '3' in (a,b) else .62
+        accepted,possible = d.bge_named(rows, range(4), [0,1], [], sim,
+            {'2':.63,'3':.56}, {'subject'}, d.POLICY['bge'])
+        self.assertEqual(accepted,[2])
+        self.assertNotIn(3,possible)

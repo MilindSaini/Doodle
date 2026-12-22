@@ -208,6 +208,13 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         window.set_visible_page(window.observation_page)
         settle()
         sent.assert_called_with('app-page', {'visible': True})
+        window.display_health(dict(state='Paused',startRevision=8))
+        assert window.start_saved.get_visible()
+        window.display_health(dict(state='Running',running=True,connected=True,
+                                   committed=2,received=3,accepted=2))
+        assert not window.start_saved.get_visible()
+        assert 'committed 2' in window.observation_storage.get_subtitle()
+        assert 'rejected by service 1' in window.observation_events.get_subtitle()
         window.show_apps({'a.desktop': 'First'})
         first = window.app_rows['a.desktop']
         window.show_apps({'a.desktop': 'First', 'b.desktop': 'Second'})

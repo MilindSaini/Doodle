@@ -14,7 +14,8 @@ from . import configuration as cfg
 from .adapters import BLOCK, BROWSERS, filtered, ceiling
 from .events import require, TOKEN, token
 from . import answers, intelligence as intel
-from doodle_hybrid.topics import FRAME_ROOTS, Narration, compatible, content, document_title, shared, validate
+from doodle_hybrid.topics import (FRAME_ROOTS, Narration, compatible, content, document_title,
+                                  masked_document_name, shared, validate)
 from .history import day_value, listen
 from .hybrid_worker import controls
 from .providers import fixture
@@ -78,11 +79,23 @@ def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals
                  and (not saved or rules.get('titles')) and row['source'] != 'app_only')
         selected = title and level == 'labels' and row['source'] == 'selected_label'
         text = row.get('tab_label') if selected else row.get('title')
-        if title and (not text or filtered(text) != text or '[link]' in text):
+        if title and (not text or filtered(text) != text):
             continue
+        masked = title and '[link]' in text
+        if masked:
+            # Old and new history use the same masked title. Recover only on
+            # a local copy, after all title and registry checks, never from a tab.
+            if (row['source'] != 'window_title' or
+                    row.get('category') not in ('TextEditor', 'Development', 'Office') or
+                    clean(text) != text):
+                continue
+            filename = masked_document_name(text, row['app'])
+            if not filename:
+                continue
+            row = dict(row, title=filename, local_filename=True)
         if not title or (saved and not rules.get('notes')):
             row['next_step'] = ''
-        cloud = bool(sharing and title and explicit in ('titles','labels') and
+        cloud = bool(sharing and title and not masked and explicit in ('titles','labels') and
                      (not selected or explicit == 'labels'))
         permission = Permission(True,cloud,bool(title),bool(selected))
         record = next(project((row,), lambda _:permission), None)
@@ -180,11 +193,13 @@ def scoped(rows, *, action, today, saved, provider, references, plan, analyze, a
             answers.remember_match(stats,r)
             stats.setdefault('first_row',r)
         stats['sources'].add(r.kind)
-        eligible = r.model and (provider == 'ollama' or (provider in HOSTED and r.cloud_allowed))
-        reason = ('yes' if eligible else 'app only' if not r.model else
+        local_filename = raw.get('local_filename', False)
+        eligible = r.model and not local_filename and (
+            provider == 'ollama' or (provider in HOSTED and r.cloud_allowed))
+        reason = ('local search only' if local_filename else 'yes' if eligible else 'app only' if not r.model else
                   'individual grant required' if provider in HOSTED else 'reasoning or sharing off')
         if len(stats['access']) < 17:
-            stats['access'][(raw['app'],r.kind)] = reason
+            stats['access'][(raw['app'], 'filename' if local_filename else r.kind)] = reason
         if eligible:
             if len(origins) >= 512:
                 prune_origins()
@@ -239,7 +254,7 @@ def trace(c, result, answer, decision, duration):
     if result.retrieval == 'lexical' and not c['scope'][-2][0]:
         details.append('Local embeddings disabled')
     if not result.hits and not duration:
-        details.append('No eligible matches')
+        details.append('Choose visits under Why?' if c.get('choose_group') else 'No eligible matches')
     if result.retrieval != 'direct':
         details.append('Selected matches only · up to four observations')
     metrics = c.get('metrics', {})
@@ -486,13 +501,19 @@ class Hybrid:
                     c['undo'] = deepcopy(c['resolution'])
                     ref = c['order'][index]
                     subject = c['resolution']
-                    if ref in subject.accepted:
+                    if data.get('keepSeparate') is True:
+                        require(ref in subject.possible)
+                        subject.possible.remove(ref)
+                        subject.excluded.add(ref)
+                        subject.reasons[ref] = 'kept separate by you'
+                    elif ref in subject.accepted:
                         subject.excluded.add(ref)
                     else:
                         # Restoring a previously counted direct visit is always
                         # safe in the same revision, even across distinct sessions.
-                        if ref in subject.possible or ref in subject.manual:
+                        if ref not in subject.seeds:
                             require(compatible([r for r in c['corpus'] if r.ref in subject.accepted | {ref}]))
+                        if ref in subject.possible or ref in subject.manual or subject.reasons[ref]=='kept separate by you':
                             subject.possible.discard(ref)
                             subject.manual.discard(ref)
                             subject.reasons[ref] = 'included by you'
@@ -580,6 +601,7 @@ class Hybrid:
                           not words & {'daily','total','today','yesterday','morning','evening','afternoon'})
             previous_ref = action in ('after','previous') and explicit_ref and not (query.topic - {'before', 'previous', 'came'})
             trace_prior = (query.intent=='interruptions' and valid_prior and
+                           (prior.get('resolved') or not prior['ambiguous']) and
                            (not query.topic or prior.get('identity')==query.identity))
             if (action == 'search' and words & {'yesterday','today'} and
                     not (words - {'what','about','and','how','today','yesterday','it','that'})):
@@ -871,7 +893,8 @@ class Hybrid:
             stats['embedded'] = value.get('embedded',0)
             stats['truncated'] = value.get('truncated',0)
             c['decision'] = value.get('decision')
-            if value.get('decision') and c['query'].broad and not value['decision']['groups'] and not result.hits:
+            if (value.get('decision') and c['query'].broad and not value['decision']['groups']
+                    and not result.hits and result.retrieval != 'local-bge'):
                 c['warning'] += ' Insufficient evidence for a group. Name a topic or rephrase in English.'
             if result.retrieval in ('local-minilm','local-bge') and stats['embedded'] < stats['distinct']:
                 result = replace(result,warning=f"Partial semantic coverage · {stats['embedded']} of {stats['distinct']} distinct labels.")
@@ -928,8 +951,26 @@ class Hybrid:
             result = replace(result,hits=tuple(sorted(stats['examples'],key=lambda r:r.at)))
             c['member_count'] = sum(g['visits'] for g in stats['overview']['groups'])
         elif query.intent == 'relationship' or (query.broad and (signals or decision)):
+            if (query.language == 'en' and not result.hits and query.broad and
+                    len(rows)>=3 and all(r.model and len((r.content or r.label).split())==1 for r in rows)):
+                c['choice'] = 'Which titles belong together? Name a topic or select two under Choose observations.'
+                return self.show(result)
             subject = intel.resolve(rows,signals,decision=decision)
-            if subject.ambiguous or len(subject.accepted) >= 2:
+            # An uncertain broad search must still be repairable locally.
+            # Manual rows carry zero weight and are never added to review.
+            if (query.broad and query.language == 'en' and c['action']=='search'
+                    and result.retrieval=='local-bge' and not subject.ambiguous
+                    and not query.exclusions and 2 < len(rows) <= 16):
+                core = [r for r in rows if r.ref in subject.accepted]
+                if not core and not subject.reasons and all(r.model for r in rows) and compatible(rows):
+                    c['choose_group'] = True
+                    review = None  # No inferred group to review. Keep the picker local.
+                if core or c.get('choose_group'):
+                    for r in rows:
+                        if r.model and r.ref not in subject.reasons and compatible(core+[r]):
+                            subject.reasons[r.ref] = 'other observation · unconfirmed'
+                            subject.manual.add(r.ref)
+            if subject.ambiguous or len(subject.accepted) >= 2 or c.get('choose_group'):
                 c['resolution'] = subject
                 c['partial'] = stats['candidates'] > len(rows) or bool(c['semantic'] and stats.get('embedded',0)<stats['distinct'])
                 return self.present_subject(result,review)
@@ -941,9 +982,14 @@ class Hybrid:
                 # unrelated titles is insufficient to choose a task.
                 if (len(query.topic)==1 and len(core)>=3 and len(core)*2>len(rows)
                         and not any(r.marked or r.group for r in core)
-                        and not shared(core,set(),rows) and not (decision or {}).get('groups')):
-                    subject.ambiguous=True
-                elif core and not query.exclusions:
+                        and not shared(core,set(),rows)):
+                    # A high pair score can come entirely from that one word.
+                    # Distinct bare modifiers offer no independent corroboration.
+                    modifiers = [terms(r.content or r.label)-query.topic for r in core]
+                    bare = (all(r.direct for r in core) and all(len(m)==1 for m in modifiers)
+                            and len(set.union(*modifiers))==len(core))
+                    subject.ambiguous = bare or not (decision or {}).get('groups')
+                if core and not subject.ambiguous and not query.exclusions:
                     # Offer nearby candidates for manual repair without
                     # granting them inferred membership or possible seconds.
                     for r in rows:
@@ -1032,6 +1078,10 @@ class Hybrid:
         if 'measurement' not in c:
             return answer
         m,sub = c['measurement'],c['resolution']
+        if c.get('choose_group') and len(sub.accepted) < 2:
+            prompt = ('Which visits belong together? Open Why? and include two or more visits.'
+                      if not sub.accepted else 'One visit selected. Include another under Why? or undo your selection.')
+            return replace(answer,fact=prompt,interpretation='',suggestion='')
         inferred = bool(sub.accepted-sub.seeds)
         fact = answer.fact
         if prose:
@@ -1056,14 +1106,19 @@ class Hybrid:
             fact=intel.elapsed(m['seconds'])+' recorded. '+fact
         if sub.possible and not sub.accepted:
             fact = 'Only possible matches. Choose which to include under Why?'
-        if sub.possible:
+        if (len(sub.possible)==1 and sub.accepted and c['query'].broad
+                and c['action']=='search' and not prose):
+            item = next(r for r in c['corpus'] if r.ref in sub.possible)
+            fact += f" Does “{item.label}” belong here? It could add {intel.elapsed(m['possible'])}. See Why?"
+        elif sub.possible:
             fact += f" {len(sub.possible)} possible visits could add {intel.elapsed(m['possible'])}. Check under Why?"
         if len(c.get('groups',[]))>1:
             fact += '\nOther possible groups\n'+'\n'.join(c['groups'][1:])
         if c['query'].broad and sub.accepted and not prose and c['action'] not in ('duration','when'):
             group = [r for r in c['corpus'] if r.ref in sub.accepted]
             summary = ' · '.join(dict.fromkeys((r.content or r.label) for r in group[:3]))
-            fact = 'Possibly related · '+summary+'\n'+fact
+            heading = 'Selected by you' if c.get('choose_group') else 'Possibly related'
+            fact = heading+' · '+summary+'\n'+fact
             latest = c['stats'].get('latest')
             if latest and latest.ref not in sub.accepted:
                 fact += '\nLast switch · '+latest.label
@@ -1096,7 +1151,8 @@ class Hybrid:
         retrieval = {'direct':'Local history','lexical':'Keyword search','local-minilm':'Local MiniLM','local-bge':'Local BGE Small English'}[result.retrieval]
         reasoning = cfg.PROVIDERS[provider] if decision and decision.evidence else 'Local'
         status = ' '.join(filter(None, ['Fictional test.' if c['demo'] else '', result.retrieval,
-                      warning, '' if result.hits or duration else 'No matching permitted observations.']))
+                      warning, '' if result.hits or duration or c.get('choose_group')
+                      else 'No matching permitted observations.']))
         elapsed = int((time.monotonic()-c['started'])*1000)
         answer = answers.compose(result.hits,c['action'],c['question'],None if prose else decision,c.get('note',''),
                                  c.get('corpus',()), retrieval=retrieval, reasoning=reasoning,

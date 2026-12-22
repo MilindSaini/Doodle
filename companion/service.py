@@ -215,6 +215,8 @@ class Service:
                 self.sources.start(view['mode'], self.timeline.policy)
             elif op == 'off':
                 self.sources.stop()
+            if self.sources.active and op in ('invalidate', 'gap', 'focus'):
+                self.sources.media_boundary(resume=op == 'focus' and view['active'])
             if self.sources.active:
                 view['signals'] = list(self.sources.events.values())
             if self.sources.unavailable:
@@ -225,7 +227,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '5.8.1'
+        view['build'] = '5.8.5'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

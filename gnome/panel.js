@@ -27,9 +27,11 @@ class Panel {
         });
         this.settings = extension.getSettings('org.gnome.shell.extensions.where-was-i.privacy');
         this.matches = [];
+        this.accessRevision = 0;
         const reload = () => {
             if (this.writing)
                 return;
+            this.accessRevision++;
             this.permissions = new Permissions(this.saved(), this.settings.get_boolean('all-apps'));
             if (this.owner._owner && this.activityItem) {
                 this.owner._character?.conversation?.clear(true);
@@ -513,7 +515,9 @@ class Panel {
         const state = !o._owner || o._failed ? 'Service unavailable' : o._starting ? 'Connecting' :
             !running ? 'Paused' : !connected ? 'Reconnecting focus listener' :
             o._idle ? 'Idle' : view.mode === 'titles' ? 'Running · titles allowed' : 'Running · app names only';
+        const ready = !view && o._mode === 'off' && !o._needsReset && o._canStart();
         return {state, connected, running, ...this.counts, ...this.backendHealth,
+            startRevision: ready ? this.accessRevision : null,
             hint: running ? this.status(view.mode) : o._pauseReason || 'Start fresh from the panel',
             historyEnabled: this.recording(), saveTitles: this.settings.get_boolean('history-titles')};
     }
@@ -687,6 +691,18 @@ class Panel {
                 this.refreshHealth();
             return;
         }
+        if (op === 'start-saved') {
+            const o = this.owner;
+            if (this.appPage && session === null && o._live && !o._view && o._mode === 'off' &&
+                !o._needsReset && o._canStart() && data?.revision === this.accessRevision &&
+                ['apps', 'titles'].includes(data.mode)) {
+                // The panel can contain unsaved grants from an earlier session.
+                // A Settings start can only use the scope shown in Settings.
+                this.permissions = new Permissions(this.saved(), this.settings.get_boolean('all-apps'));
+                o._setMode(data.mode);
+            }
+            return;
+        }
         if (op === 'observation-health') {
             this.refreshHealth();
             return;
@@ -746,7 +762,7 @@ class Panel {
             return;
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
-            shellBuild: '5.8.1',
+            shellBuild: '5.8.5',
             observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
@@ -789,6 +805,7 @@ class Panel {
     save(values) {
         // The service stops its writer whenever saved permissions change.
         // Mirror that boundary even when our own settings callback is muted.
+        this.accessRevision++;
         this.owner._pauseReason = 'Saved app access changed';
         this.pause();
         this.writing = true;
@@ -870,6 +887,7 @@ class Panel {
     }
 
     clear() {
+        this.accessRevision++;
         this.counts = {focus: 0, stable: 0, approved: 0, dispatched: 0,
             acknowledged: 0, filtered: 0, recovered: 0};
         this.backendHealth = null;

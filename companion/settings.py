@@ -525,6 +525,8 @@ class Settings(Adw.PreferencesWindow):
             change = (f"Exclude · {round(m['seconds'])} s included" if m['included']
                       else f"Include · adds {m['additional']} s")
             add(f"{change} · {m['label']} · {m['reason']}",'adjust',index=i)
+            if m.get('possible'):
+                add('Keep separate · '+m['label'], 'adjust', index=i, keepSeparate=True)
 
     def show_hybrid_review(self, packet=None):
         # Shell and GTK share the service ticket. No provider code runs in this view.
@@ -900,8 +902,8 @@ class Settings(Adw.PreferencesWindow):
                 self.display_activities(message['activities'])
             shell = message.get('shellBuild') or 'unknown'
             service = (message.get('view') or {}).get('build') or 'unverified'
-            versions = f'Settings 5.8.1 · Shell {shell} · service {service}'
-            if shell != '5.8.1' or (message.get('view') and service != '5.8.1'):
+            versions = f'Settings 5.8.5 · Shell {shell} · service {service}'
+            if shell != '5.8.5' or (message.get('view') and service != '5.8.5'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -985,10 +987,18 @@ class Settings(Adw.PreferencesWindow):
             health.add(self.observation_events)
             health.add(self.observation_storage)
             actions(health, [('Refresh health', lambda: self.send('observation-health', {}))])
+            self.start_saved = group(page, 'Start with saved app access',
+                'Uses the saved scope below. Titles can reveal documents. History settings apply immediately.')
+            self.start_saved.set_visible(False)
+            def start(mode):
+                self.start_saved.set_visible(False)
+                self.send('start-saved', dict(mode=mode, revision=self.start_revision))
+            actions(self.start_saved, [('Start · app names', lambda: start('apps')),
+                                       ('Start · include titles', lambda: start('titles'))])
         scope = group(page, 'Observation scope',
             'Browser privacy cannot be verified. Browsers show at most app names. Unknown apps leave gaps, even with title access. '
             'Choose Ignore to hide app presence. All apps includes new verified apps. '
-            'Reducing access removes affected saved history. Changes pause recall. Start fresh from the panel.')
+            'Reducing access removes affected saved history. Changes pause recall. Restart here or from the panel.')
         self.temporary_scope = Adw.ActionRow(title='All apps this session',
             subtitle='Permitted titles are included. Exclusions still apply. Pause to return to your saved scope.',
             visible=False)
@@ -1031,10 +1041,12 @@ class Settings(Adw.PreferencesWindow):
         def age(key):
             seconds = h.get(key)
             return f'{seconds} s ago' if type(seconds) is int else 'none this session'
+        self.start_revision = h.get('startRevision')
+        self.start_saved.set_visible(type(self.start_revision) is int and not h.get('running'))
         running = h.get('running')
         hint = h.get('hint', '')
         if not running:
-            hint += '\nPanel → Observation & app access → Start fresh after changing permissions.'
+            hint += '\nStart here after changing permissions, or use Observation & app access in the panel.'
         self.observation_status.set_subtitle(h.get('state', 'Unavailable')+' · '+hint)
         self.observation_events.set_title('Focus listener · '+('Connected' if h.get('connected') else 'Disconnected'))
         self.observation_events.set_subtitle(

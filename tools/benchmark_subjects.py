@@ -8,7 +8,7 @@ import tempfile
 from time import perf_counter
 from unittest.mock import patch
 
-import doodle_phase5_probe as probe
+from tools import phase5_probe as probe
 
 
 def measure(real=False):

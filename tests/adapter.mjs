@@ -920,3 +920,30 @@ ext._keep.activate();
 reply('off');
 assert.equal(windowTracker.handlers.size, 0);
 ext.disable();
+
+// Settings may start only the paused session it displayed. A stale click must
+// never grant access after pause, a lock, or a permissions change.
+ext.enable();
+watcher.appear(':1.97');
+reply('off');
+const panel = ext._phase;
+panel.appPage = true;
+panel.permissions.set('temporary.desktop', 'titles');
+const startSaved = panel.observationHealth(null).startRevision;
+assert(Number.isInteger(startSaved));
+const command = {op:'start-saved', data:{revision:startSaved, mode:'titles'}, session:null};
+panel.command(command);
+const savedStart = reply('start');
+assert.equal(savedStart.permissions['later.desktop'],'titles');
+assert(!savedStart.all_apps);
+assert(!('temporary.desktop' in savedStart.permissions));
+reply('invalidate');
+panel.command(command);
+assert.equal(events.length,0);
+ext._keep.activate();
+reply('off');
+panel.command(command);
+assert.equal(ext._mode, 'off');
+assert.equal(events.length,0);
+ext.disable();
+console.log('PASS  Settings starts saved access only while paused and rejects stale requests');

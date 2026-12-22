@@ -64,6 +64,21 @@ class Sources:
                 continue
         self.unavailable = len(paths) - len(self.monitors)
 
+    def media_boundary(self, resume=False):
+        # Invalidate outstanding property reads before another window can
+        # inherit them. Never request metadata during an anonymous gap.
+        for player in self.players:
+            player.suspended = not resume
+            if resume:
+                if player.owner and player.subscription and not player.delay:
+                    player.changed(None, player.owner)
+            else:
+                player.serial += 1
+                self.events.pop(player.name, None)
+                if player.delay:
+                    GLib.source_remove(player.delay)
+                    player.delay = 0
+
     def record(self, key, source, label, kind, previous=None):
         prior = self.events.pop(key, None) or previous
         now = local_time()
@@ -126,10 +141,13 @@ class Playback:
         self.bus = sources.bus
         self.serial = self.subscription = self.delay = 0
         self.owner = None
+        self.binding = 0
+        self.suspended = False
         self.watch = Gio.bus_watch_name_on_connection(self.bus, name, Gio.BusNameWatcherFlags.NONE,
                                                        self.appeared, self.disconnected)
 
     def disconnected(self, *_):
+        self.binding += 1
         self.serial += 1
         self.source.events.pop(self.name, None)
         self.owner = None
@@ -146,9 +164,10 @@ class Playback:
         self.watch = 0
 
     def get(self, interface, prop, receive):
-        serial = self.serial
+        serial, binding = self.serial, self.binding
         def completed(bus, result):
-            if serial != self.serial or not self.owner:
+            if (not self.owner or binding != self.binding or
+                    (interface == PLAYER and (self.suspended or serial != self.serial))):
                 return
             try:
                 value = bus.call_finish(result).get_child_value(0).get_variant()
@@ -181,14 +200,15 @@ class Playback:
         self.read()
 
     def changed(self, bus, sender, *_):
-        if sender != self.owner or self.delay:
+        if self.suspended or sender != self.owner or self.delay:
             return
         self.serial += 1
         self.delay = GLib.timeout_add(350, self.read)
 
     def read(self):
         self.delay = 0
-        self.get(PLAYER, 'PlaybackStatus', self.status)
+        if not self.suspended:
+            self.get(PLAYER, 'PlaybackStatus', self.status)
         return False
 
     def status(self, value):

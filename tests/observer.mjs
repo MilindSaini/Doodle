@@ -45,6 +45,10 @@ assert.equal(api.filterTitle('task-authentication-tests'), 'task-authentication-
 assert.equal(api.filterTitle('Hello\ue000World'), 'Hello World');
 w.get_title = () => 'Doc https://example.org/q?key=test /home/test';
 assert.equal(take().title, 'Doc [link] [link]');
+w.get_title = () => 'River postcard.txt (~/Sample Folder) - Éditeur';
+assert.equal(take().title, 'River postcard.txt [link] - Éditeur');
+assert.equal(take().pid, undefined);
+assert.equal(api.filterTitle('River postcard.txt (~/Private browsing) - Éditeur'), null);
 policy.set(id, 'titles');
 assert.equal(take().pid, undefined);
 policy.set(id, 'ignore');

@@ -17,6 +17,8 @@ def filtered(text):
     text = ' '.join(''.join(c if c.isprintable() else ' ' for c in text).split())
     if BLOCK.search(text):
         return None
+    # Match Shell's grouped folder redaction before masking single tokens.
+    text = re.sub(r'(^| )\((?:~?/|[a-z]:\\|\\\\).*\)(?= [-–—|·] |$)', r'\1[link]', text, flags=re.I)
     return re.sub(r'\S*(?:/|\\|\?|www\.|@)\S*', '[link]', text, flags=re.I)[:120].rstrip()
 
 

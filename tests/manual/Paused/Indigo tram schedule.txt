@@ -1,0 +1,6 @@
+Indigo tram schedule
+--------------------
+
+Open this only while paused. Close it before you resume.
+
+Fictional test document. Leave the file unchanged.
