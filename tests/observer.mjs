@@ -141,3 +141,27 @@ for (const privateFlag of [true, false, undefined]) {
 }
 assert.equal(deniedReads, 0);
 console.log('PASS  Browser identity, unknown metadata, custom launchers and localized canary');
+
+{
+    const grants = new api.Permissions();
+    grants.sessionAll = true;
+    const win = windowFor('test-browser.desktop');
+    win.get_workspace = () => null;
+    win.get_monitor = () => 0;
+    const read = () => api.sample(win,tracker,grants,'titles');
+    assert.equal(read().title,'');
+    grants.broad = true;
+    win.get_title = () => 'Visible page';
+    assert.equal(read().title,'Visible page');
+    assert(!('pid' in read()));
+    win.is_private = () => true;
+    assert.equal(read(),null);
+    win.is_private = () => false;
+    win.get_title = () => 'Incognito';
+    assert.equal(read(),null);
+    grants.set('test-browser.desktop','apps');
+    assert.equal(read().title,'');
+    grants.set('test-browser.desktop','ignore');
+    assert.equal(read(),null);
+    console.log('PASS  Broader observation respects protected and explicitly restricted windows');
+}

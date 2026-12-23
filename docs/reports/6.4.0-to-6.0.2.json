@@ -1,0 +1,392 @@
+{
+ "gnome/metadata.json": {
+  "from": "9d5f71a882939ec0fbbca24895fed6814e1411a0dc04d5292b75fdc085c83e97",
+  "to": "04a54c7d1adda47eb9c63ffae987dc8d8471ed1a6ca599a99400f531e4fef04f",
+  "changes": [
+   [
+    7,
+    8,
+    "    \"version\": 24\n"
+   ]
+  ]
+ },
+ "gnome/panel.js": {
+  "from": "3f6a69229b723ed7a4fc42b94c46068f4282f767b0d7c05600d95343091c20c5",
+  "to": "933d1a799fccd0e4004a6c1ce775395efdb885cc30498f06c888cf821770644d",
+  "changes": [
+   [
+    134,
+    143,
+    ""
+   ],
+   [
+    155,
+    160,
+    ""
+   ],
+   [
+    333,
+    335,
+    ""
+   ],
+   [
+    473,
+    474,
+    "        if (!stats?.quick || this.assistance() === 'off')\n"
+   ],
+   [
+    481,
+    487,
+    "        const away = stats.reason === 'away';\n        const timed = stats.active && (away || stats.reason === 'returning');\n        const target = away ? stats.awayTarget : stats.stableTarget;\n        const elapsed = away ? stats.awayMs : stats.stableMs;\n"
+   ],
+   [
+    493,
+    494,
+    "                text = away ? 'Return now' : 'Checking';\n"
+   ],
+   [
+    495,
+    496,
+    "                    text = (away ? 'Away ' : 'Back ') + Math.floor(ms / 1000) + '/' + target / 1000 + 's';\n"
+   ],
+   [
+    499,
+    509,
+    ""
+   ],
+   [
+    528,
+    531,
+    ""
+   ],
+   [
+    535,
+    541,
+    "        if (r.quick)\n            this.setReturnStats({...this.reminderStats, reason:'shown', stableMs:this.reminderStats.stableTarget});\n"
+   ],
+   [
+    562,
+    573,
+    "            this.settings.set_string('return-assistance','off');\n"
+   ],
+   [
+    615,
+    713,
+    "    assistance() {\n"
+   ],
+   [
+    722,
+    730,
+    "        if (this.reminderStats?.quick && (hard || r || this.progressTimer))\n            this.setReturnStats({...this.reminderStats, active:false, reason});\n"
+   ],
+   [
+    736,
+    737,
+    "        if (hard && o._view?.build === '6.0.2' && this.assistance() !== 'off')\n"
+   ],
+   [
+    754,
+    755,
+    "            v.build !== '6.0.2' || v.session !== r.request.session ||\n"
+   ],
+   [
+    756,
+    757,
+    "            !o._window || o._window !== focused() || this.assistance() !== r.mode)\n"
+   ],
+   [
+    795,
+    796,
+    "            if (!fresh || (!fresh.pid && !(this.broad && r.window && fresh.pid === undefined)) ||\n"
+   ],
+   [
+    819,
+    822,
+    "        const mode = this.assistance();\n        if (stats && stats.mode === mode && view.build === '6.0.2')\n"
+   ],
+   [
+    823,
+    824,
+    "        if (!hint || !this.owner._character || mode === 'off' || view.build !== '6.0.2')\n"
+   ],
+   [
+    825,
+    827,
+    "        const r = this.returning = {mode, window:hint.window === true, quick:Boolean(stats?.quick), revision:this.owner._character.conversation.revision,\n            request:{op:'reminder', session:view.session, generation:view.generation,\n"
+   ],
+   [
+    828,
+    832,
+    ""
+   ],
+   [
+    847,
+    849,
+    ""
+   ],
+   [
+    855,
+    857,
+    ""
+   ],
+   [
+    902,
+    903,
+    "        return this.assistance() !== 'off' && this.lastDisplay &&\n"
+   ],
+   [
+    1223,
+    1225,
+    "            if (!v || v.build !== '6.0.2' || v.mode !== 'titles' || this.assistance() === 'off')\n                return show({reason:!v ? 'paused' : v.build !== '6.0.2' ? 'unavailable' :\n"
+   ],
+   [
+    1292,
+    1294,
+    "            reminderStats: this.reminderStats,\n            shellBuild: '6.0.2',\n"
+   ],
+   [
+    1437,
+    1441,
+    ""
+   ]
+  ]
+ },
+ "gnome/extension.js": {
+  "from": "97fd26b8fa5fa4f2f915508f6f52fd997c8d86f9d529603fabaa7bd4eca9d643",
+  "to": "615722f677e4edb424502e42eb34a6f011e1c549db675bf6da3bb7b1004c22cf",
+  "changes": [
+   [
+    173,
+    175,
+    ""
+   ]
+  ]
+ },
+ "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+  "from": "a4036aecf5c1da051237c6595fa7f09c5e29adaaf03459954e9d5a2b4a799f0a",
+  "to": "c54523d8da30c500f63fcae4a24269e292d9df2aa981a93feec771832d437440",
+  "changes": [
+   [
+    2,
+    6,
+    ""
+   ]
+  ]
+ },
+ "gnome/character/conversation.js": {
+  "from": "69cdce079301a80c989aaa881b234935040c33a7ed67ae9ae9c54debc20d1403",
+  "to": "827b8423d29da57d92884f0ba1d30ecf7846d14c83d458a5f5a423c836a30579",
+  "changes": [
+   [
+    296,
+    316,
+    ""
+   ]
+  ]
+ },
+ "companion/service.py": {
+  "from": "299201f64e9411995d641e845c575a6171ee8cb1ca27cbc55a7f49a7c597ce73",
+  "to": "9f50502528d120f85e51a554e40f4db064a486dc1ff91ee1e1d56d44d6a02972",
+  "changes": [
+   [
+    48,
+    49,
+    "    def __init__(self, bus):\n"
+   ],
+   [
+    60,
+    61,
+    "        self.archive = Archive(self)\n"
+   ],
+   [
+    164,
+    171,
+    ""
+   ],
+   [
+    257,
+    258,
+    "        view['build'] = '6.0.2'\n"
+   ]
+  ]
+ },
+ "companion/settings.py": {
+  "from": "fdcc14b891524c08afb20166fbebed14a6fe18cb4d66fe3144c15c5a7dde47a7",
+  "to": "1cdeceff4855d24fdb3c61b3a8a2a4ce142e19f4a5d233f37c7c70eb8025a6e0",
+  "changes": [
+   [
+    909,
+    913,
+    "            versions = f'Settings 6.0.2 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.0.2' or (message.get('view') and service != '6.0.2'):\n"
+   ],
+   [
+    1034,
+    1046,
+    ""
+   ],
+   [
+    1096,
+    1109,
+    ""
+   ]
+  ]
+ },
+ "companion/history.py": {
+  "from": "ab5a473de5b2eb2e38adaf40bacafd89384a0d3588cace2f8ff6a2f683fab05a",
+  "to": "8823cb7aec76a4c9827e6a9c80ec176208d0d9c2e6d0af8ad2ed94b1c500cc09",
+  "changes": [
+   [
+    15,
+    16,
+    "from .proactive import Returns\n"
+   ],
+   [
+    56,
+    58,
+    "    def __init__(self, service):\n"
+   ],
+   [
+    60,
+    62,
+    ""
+   ],
+   [
+    80,
+    82,
+    ""
+   ],
+   [
+    89,
+    92,
+    ""
+   ],
+   [
+    102,
+    104,
+    ""
+   ],
+   [
+    107,
+    109,
+    ""
+   ],
+   [
+    114,
+    128,
+    ""
+   ],
+   [
+    132,
+    137,
+    "        if r.setting == 'off' or op == 'recall':\n"
+   ],
+   [
+    143,
+    158,
+    "        r.accept(self.service.timeline, op, self.book)\n"
+   ],
+   [
+    160,
+    161,
+    "        if op in ('goal','notes','mark') and r.anchor and goal:\n"
+   ],
+   [
+    162,
+    165,
+    "        if not r.key:\n"
+   ],
+   [
+    174,
+    182,
+    ""
+   ],
+   [
+    191,
+    195,
+    ""
+   ],
+   [
+    210,
+    212,
+    ""
+   ],
+   [
+    214,
+    215,
+    "                    r.setting in ('evaluate','cue') and not self.pending())\n"
+   ],
+   [
+    216,
+    218,
+    ""
+   ],
+   [
+    239,
+    240,
+    "                if r.real.finish(now,key,shown) or (shown and r.setting == 'off'):\n"
+   ],
+   [
+    242,
+    243,
+    "                    if r.setting == 'off':\n"
+   ],
+   [
+    250,
+    251,
+    "        if not self.candidate or key != self.candidate[0] or not t.key() or data['event'] != t.key()[-1]:\n"
+   ],
+   [
+    333,
+    439,
+    ""
+   ],
+   [
+    493,
+    494,
+    "            if not self.writer and (self.enabled or self.pending() or (default_root()/'history.sqlite3').exists()):\n"
+   ],
+   [
+    495,
+    499,
+    "                self.writer = Writer(registry=registry) if registry else Writer()\n"
+   ],
+   [
+    628,
+    629,
+    "                activity in ('idle','unknown','gap') and self.returns.setting != 'off'):\n"
+   ],
+   [
+    999,
+    1000,
+    "                if r.setting != 'off' and not r.real.reserve(r.clock(), reservation):\n"
+   ]
+  ]
+ },
+ "companion/proactive.py": {
+  "from": "c5ac1622883182aeede289e9c84fa6d98848b8fe06ee4c97632a2482d1180754",
+  "to": "296a68b4ff04206f52d9ccb6019d86840cbab9a4f29c539c75432ddcbd6dee4a",
+  "changes": [
+   [
+    278,
+    465,
+    ""
+   ]
+  ]
+ },
+ "doodle_memory/store.py": {
+  "from": "ee3c449055b267de42dcd1289d731a6039a5e7d0098f045b7042f956defd71e2",
+  "to": "35a306a06caa59ebdb274c737349e81228b59e4913e529b9eca1540099b9acb8",
+  "changes": [
+   [
+    156,
+    173,
+    ""
+   ],
+   [
+    179,
+    180,
+    ""
+   ]
+  ]
+ }
+}

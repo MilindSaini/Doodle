@@ -18,6 +18,7 @@ class Timeline:
 
     def reset(self):
         self.timing = True
+        self.broad = False
         self.mode = 'off'
         self.policy = {}
         self.session = self.since = self.lookup = self.mark = None
@@ -49,7 +50,7 @@ class Timeline:
 
     def focus(self, data):
         try:
-            row, self.lookup = normalize(data, self.policy, self.mode, self.wall())
+            row, self.lookup = normalize(data, self.policy, self.mode, self.wall(), broad=self.broad)
         except (KeyError, TypeError, ValueError):
             self.close()
             self.segment += 1
@@ -114,14 +115,23 @@ class Timeline:
                    selection='observed' if ref or kind != 'tab' else 'tab unknown')
         return True
 
-    def view(self):
+    def view(self, *, restricted=False):
         recent = [dict(r) for r in reversed(self.spans)]
         if self.since is not None and self.timing:
             recent[0]['seconds'] += max(0, self.clock() - self.since)
         self.corrections = {r['event_id']: self.corrections[r['event_id']] for r in recent
                             if r['event_id'] in self.corrections}
         before = 0 if self.gap else 1
-        links = related(self.mark, recent, self.corrections)
+        mark = self.mark
+        if restricted and self.broad:
+            # Session-only titles must not enter activity storage or model evidence.
+            def limit(row):
+                if row and row['category'] in ('WebBrowser', 'TerminalEmulator'):
+                    return dict(row, title='', source='app only')
+                return row
+            recent = [limit(row) for row in recent]
+            mark = limit(mark)
+        links = related(mark, recent, self.corrections)
         suggestions = links if self.mark else related(recent[0] if recent else None, recent, {})
         suggestion = ''
         if suggestions:
@@ -136,7 +146,7 @@ class Timeline:
                     generation=self.generation, active=self.since is not None,
                     current=None if self.gap or not recent else recent[0],
                     previous=recent[before] if len(recent) > before else None,
-                    mark=self.mark, recent=recent, corrections=self.corrections.copy(),
+                    mark=mark, recent=recent, corrections=self.corrections.copy(),
                     links=links, suggestions=suggestions, suggestion=suggestion)
 
     def dispatch(self, request, extra=None):
@@ -150,6 +160,7 @@ class Timeline:
             mode, policy = begin(request)
             self.reset()
             self.session, self.mode, self.policy = token(), mode, policy
+            self.broad = request.get('broad', False)
         else:
             data = envelope(request, self.session, self.seq, self.generation)
             if op == 'invalidate' and not data:
@@ -167,6 +178,13 @@ class Timeline:
                 if not self.mark or self.mark['event_id'] != data['event_id']:
                     self.corrections.clear()
                     self.mark = dict(self.view()['current'], marked_at=self.wall(), goal='', note='')
+                elif (self.key() and self.mark['selection'] == 'tab unknown'
+                      and self.current['object_kind'] == 'tab' and self.current['selection'] == 'observed'
+                      and self.current['tab_ref'] and all(self.mark[k] == self.current[k]
+                          for k in ('app_id', 'window_ref', 'title', 'tab_label'))):
+                    # Only an explicit re-mark can confirm a previously label-only
+                    # selection. Keep the user's notes and original mark time.
+                    self.mark.update(tab_ref=self.current['tab_ref'], selection='observed')
             elif op == 'unmark':
                 # Older clients send an empty object.
                 require(not data or (self.mark and data == {'event_id': self.mark['event_id']}))

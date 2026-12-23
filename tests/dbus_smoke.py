@@ -173,7 +173,7 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), s
     denied(lambda: command(actor, 'titles'))
     from uuid import uuid4
     state = dispatch(actor, dict(start,all_apps=True))
-    assert state['build']=='5.8.5'
+    assert state['build']=='6.4.0'
     canary = uuid4().hex
     visit(sample('Viewer',canary,app_id='test.viewer.desktop',category='Office'))
     assert not state['current'] and canary not in json.dumps(state)
@@ -283,6 +283,10 @@ configure_history()
 with service():
     boot()
     denied(lambda: archive(outsider,op='resume'))
+    denied(lambda: archive(outsider,op='reminder',action='stats'))
+    denied(lambda: archive(actor,op='reminder',action='stats',extra=True))
+    denied(lambda: archive(actor,op='reminder',action='stats',extra='x'*4096))
+    assert 'reason' in archive(actor,op='reminder',action='stats')
     denied(lambda: archive(actor,op='forget',scope={'everything':True},confirm=False))
     state = dispatch(actor, start)
     visit(sample('code','Synthetic work'))

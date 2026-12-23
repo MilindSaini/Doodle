@@ -67,6 +67,7 @@ export class Permissions {
     constructor(saved = {}, all = false) {
         this.savedAll = all;
         this.sessionAll = false;
+        this.broad = false;
         this.entries = new Map(Object.entries(saved).filter(([id, level]) =>
             desktopId(id) && levels.includes(level)).slice(0, 128));
     }
@@ -95,8 +96,10 @@ export class Permissions {
         const level = this.entries.get(app.id) ?? (this.all ? 'titles' : 'ignore');
         if (level === 'ignore' || ceiling(app) === 'ignore')
             return 'ignore';
-        if (mode === 'apps' || ceiling(app) === 'apps')
+        if (mode === 'apps' || level === 'apps')
             return 'apps';
+        if (ceiling(app) === 'apps')
+            return this.broad && this.sessionAll ? 'titles' : 'apps';
         return level;
     }
 }

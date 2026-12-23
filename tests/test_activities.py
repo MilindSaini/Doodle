@@ -197,3 +197,14 @@ if __name__ == '__main__':
         samples.append((time.perf_counter()-start)*1000)
     print('Positive, negative, missed, false', replay())
     print('30 items, ms median / p95',statistics.median(samples),sorted(samples)[949])
+
+class Presentation(unittest.TestCase):
+    def test_deferred_budget(self):
+        book = Activities()
+        queue = []
+        rows = items('Other idea','Other plan')
+        self.assertTrue(book.review(rows,0,True,queue))
+        self.assertFalse(book.asked or book.count)
+        queue.pop()()
+        self.assertEqual(book.count,1)
+        self.assertFalse(book.review(rows,0,True,queue))

@@ -12,7 +12,8 @@ import time
 from gi.repository import Gio, GLib
 from doodle_memory import FocusTracker, GLibHeartbeat, Writer, default_root, RETENTION
 from doodle_memory.store import _ref
-from .events import ID, require, token
+from .events import ID, require, token, TOKEN, integer
+from .proactive import Returns, Away
 
 SCHEMA = 'org.gnome.shell.extensions.where-was-i.privacy'
 KEYS = ('history', 'history-titles', 'history-notes', 'permissions', 'all-apps')
@@ -53,8 +54,13 @@ def project(row):
 
 
 class Archive:
-    def __init__(self, service):
+    def __init__(self, service, *, history_root=None):
+        self.history_root = history_root
         self.service = service
+        self.returns = Returns(lambda: time.monotonic_ns() // 1000000)
+        self.away = Away(self.returns)
+        self.away_token = self.choice = None
+        self.candidate = self.prompt = None
         self.clear_activities()
         self.settings = preferences()
         self.writer = self.tracker = self.timer = self.session = self.marker = None
@@ -69,9 +75,367 @@ class Archive:
         self.live = self.last = None
         self.reset_health()
         if self.settings:
+            if self.settings.props.settings_schema.has_key('return-assistance'):
+                self.settings.connect('changed::return-assistance', self.return_mode)
+                self.settings.connect('changed::mute-suggestions', self.return_mode)
+                if self.settings.props.settings_schema.has_key('away-assistance'):
+                    self.settings.connect('changed::away-assistance', self.return_mode)
+                self.return_mode()
             for key in KEYS:
                 self.settings.connect('changed::' + key, self.configure)
             self.configure()
+
+    def reset_returns(self):
+        self.cancel_return()
+        self.away.break_until = 0
+        self.away.mode(self.away.setting)
+        self.away.shadow = type(self.away.shadow)()
+        self.returns.set_quick(False)
+        self.returns.real.count = 0
+        self.returns.shadow.count = 0
+        self.returns.shadow.last = -1800000
+        self.returns.snooze = None
+
+    def cancel_return(self, reason='context_changed'):
+        self.candidate = self.prompt = None
+        self.returns.real.hold = None
+        self.returns.reset(reason)
+        self.away.reset(reason)
+        self.choice = self.away_token = None
+
+    def return_mode(self, *_):
+        self.cancel_return('muted' if self.settings.get_boolean('mute-suggestions') else 'no_anchor')
+        if self.settings.props.settings_schema.has_key('away-assistance'):
+            self.away.mode(self.settings.get_string('away-assistance'))
+        mode = self.settings.get_string('return-assistance')
+        if self.returns.quick:
+            self.returns.set_quick(False)
+        self.returns.mode(mode if mode in ('evaluate','cue') else 'off')
+
+    def reminders_on(self):
+        return self.returns.setting != 'off' or self.away.setting != 'off'
+
+    def arm_away(self,view):
+        a = self.away
+        if a.deadline is not None and a.key:
+            if not self.candidate:
+                self.away_token = token()
+                self.candidate = self.away_token,'waiting',a.deadline+self.returns.cue_limit
+            view['reminder'] = dict(kind='away',candidate=self.away_token,window=True,
+                delay=max(1,a.deadline-self.returns.clock()),limit=self.returns.cue_limit)
+        elif self.candidate and self.away_token:
+            view['returnActive'] = self.away_token
+
+    def accept_return(self, op, view):
+        r = self.returns
+        if op in ('start','off'):
+            self.reset_returns()
+        if not self.reminders_on() or op == 'recall':
+            return
+        if op == 'gap':
+            self.cancel_return('gap')
+            view['returnStats'] = self.return_stats()
+            return
+        if op not in ('invalidate','focus','enrich','mark','notes','unmark','goal','correct'):
+            self.cancel_return()
+            return
+        if op != 'enrich':
+            self.release_candidate()
+        t,a = self.service.timeline,self.away
+        old = a.key
+        r.accept(t, op, self.book)
+        a.accept(t,op,self.book)
+        if old != a.key or op != 'enrich':
+            self.choice = token() if a.key else None
+            if self.away_token:
+                self.release_candidate()
+        if a.breaking():
+            r.pending = None
+            r.away = 0
+            r.since = None
+            r.reason = 'break'
+        if self.settings and self.settings.get_boolean('mute-suggestions'):
+            self.cancel_return('muted')
+        view['returnStats'] = self.return_stats()
+        goal = self.book.current()
+        if op in ('goal','notes','mark') and (r.anchor or a.anchor) and goal:
+            r.goal_expiry = min(goal['saved'], goal['note_saved'] if goal['note'] else goal['saved']) + RETENTION
+        if a.deadline is not None or self.away_token:
+            self.arm_away(view)
+        elif not r.key:
+            self.release_candidate()
+        elif self.candidate and not r.pending:
+            view['returnActive'] = self.candidate[0]
+        elif r.pending:
+            if not self.candidate:
+                self.candidate = token(), 'waiting', r.pending + 5000
+            view['reminder'] = dict(candidate=self.candidate[0], window=r.window_match, delay=max(1,r.pending-r.clock()))
+
+    def release_candidate(self):
+        if self.away_token:
+            if self.candidate and self.candidate[1]=='shown':
+                self.away.counts['ignored'] += 1
+            self.away_token = None
+            if self.candidate:
+                self.returns.real.finish(self.returns.clock(),self.candidate[0],False)
+                self.candidate = None
+            return
+        if self.candidate:
+            self.returns.real.finish(self.returns.clock(), self.candidate[0], False)
+            if self.candidate[1] == 'shown':
+                self.returns.stats['ignored'] += 1
+            self.candidate = None
+
+    def return_stats(self):
+        r = self.returns
+        stats = r.snapshot(self.service.timeline)
+        if self.away.setting != 'off' or self.away.breaking():
+            stats['away'] = self.away.snapshot()
+            stats['choice'] = self.choice
+            stats['undo'] = bool(self.away.undo)
+        if self.settings and self.settings.get_boolean('mute-suggestions') and r.setting != 'off':
+            stats['reason'] = 'muted'
+        return stats
+
+    def reminder(self, data):
+        action = data['action']
+        fields = {'op','action'}
+        r, t = self.returns, self.service.timeline
+        now = r.clock()
+        if action == 'stats':
+            require(set(data) == fields)
+            return self.return_stats()
+        fields.update(('session','generation'))
+        require(integer(data['generation']) and data['generation'] == t.generation and
+                data['session'] == t.session)
+        if data.get('kind') == 'away':
+            return self.away_action(data)
+        if action in ('quick-start','quick-stop'):
+            require(set(data) == fields and t.session and t.mode == 'titles' and
+                    self.reminders_on() and not self.pending())
+            self.release_candidate()
+            self.away.mode(self.away.setting)
+            self.choice = None
+            r.set_quick(action == 'quick-start')
+            return self.return_stats()
+        if action in ('cancel','abort') and 'reason' in data:
+            fields.add('reason')
+            require(data['reason'] in ('focus_changed','idle','overview','fullscreen','sharing',
+                    'hidden','busy','dnd','muted','no_monitor','context_changed','cooldown',
+                    'no_indicator','menu','check_failed','cue_expired','closed','selection_changed'))
+        if action == 'cancel':
+            require(set(data) == fields)
+            self.cancel_return(data.get('reason','context_changed'))
+            return {}
+        fields.add('candidate')
+        key = data['candidate']
+        require(type(key) is str and TOKEN.fullmatch(key))
+        if action in ('commit-prompt','abort-prompt'):
+            require(set(data) == fields)
+            if self.prompt and key == self.prompt[0]:
+                _, deferred, scope, expiry, revision = self.prompt
+                self.prompt = None
+                shown = (action == 'commit-prompt' and now < expiry and revision == self.book.revision
+                         and scope == (t.session,t.generation))
+                if r.real.finish(now,key,shown) or (shown and not self.reminders_on()):
+                    for commit in deferred:
+                        commit()
+                    if not self.reminders_on():
+                        r.real.last = now
+                        r.real.last_test = False
+                        r.real.count += 1
+            return {}
+        fields.add('event')
+        require(set(data) == fields and action in ('check','shown','abort','review','later','dismiss','open')
+                and type(data['event']) is str and TOKEN.fullmatch(data['event']))
+        if self.away_token or not self.candidate or key != self.candidate[0] or not t.key() or data['event'] != t.key()[-1]:
+            return {}
+        _, stage, expiry = self.candidate
+        s = self.service
+        goal = self.book.current()
+        remaining = (r.goal_expiry - self.book.wall()) if r.goal_expiry else 120
+        registry = getattr(s, 'registry', None)
+        row = t.current
+        reason = None
+        allowed = (t.policy.get(row['app_id'], t.policy.get('*')) in ('titles', 'labels')
+                   if r.window_match and t.broad else t.policy.get(row['app_id']) == 'labels')
+        if now >= expiry:
+            reason = 'cue_expired' if stage in ('shown','reviewed') else 'expired'
+        elif not allowed or (registry and registry(row['app_id'],row['app']) != (
+                'apps' if r.window_match and t.broad and row['category'] in
+                ('WebBrowser','TerminalEmulator') else 'titles')):
+            reason = 'permission'
+        elif r.key != t.key() or s.pending:
+            reason = 'selection_changed'
+        elif self.pending() or self.saving or self.cleaning or self.failed:
+            reason = 'storage_busy'
+        elif not self.settings or self.settings.get_boolean('mute-suggestions'):
+            reason = 'muted'
+        elif (s.summaries.ticket or self.model.ticket or self.waiting or
+              getattr(getattr(s,'hybrid',None),'context',None)):
+            reason = 'review_busy'
+        elif remaining <= 0 or (goal and min(goal['saved'], goal['note_saved'] if goal['note']
+                                             else goal['saved']) + RETENTION <= self.book.wall()):
+            reason = 'goal_expired'
+        if reason:
+            if stage in ('waiting','reserved'):
+                r.stats['unsafe'] += 1
+            self.release_candidate()
+            r.reset(reason)
+            return dict(stats=self.return_stats()) if action == 'check' and r.quick else {}
+        r.accept(t,'enrich',self.book)
+        if not r.key:
+            self.release_candidate()
+            return {}
+        if action == 'abort':
+            if stage in ('waiting','reserved'):
+                r.stats['unsafe'] += 1
+            r.reason = data.get('reason','focus_changed')
+            self.release_candidate()
+            r.cancel()
+        elif action == 'check' and stage == 'waiting':
+            if r.pending and now < r.pending:
+                return dict(delay=r.pending-now)
+            if remaining < r.cue_limit / 1000 + 6:
+                self.release_candidate()
+                r.reset('goal_expired')
+                return {}
+            if r.check() and r.real.reserve(now,key,r.quick):
+                self.candidate = key,'reserved',now+5000
+                return dict(offer=True, lifetime=r.cue_limit, quick=r.quick)
+            self.candidate = None
+            return dict(stats=self.return_stats()) if r.quick else {}
+        elif action == 'shown' and stage == 'reserved' and r.real.finish(now,key,True,r.quick):
+            r.reason = 'shown'
+            self.candidate = key,'shown',now+r.cue_limit
+            r.stats['shown'] += 1
+            return dict(ok=True)
+        elif stage in ('shown','reviewed'):
+            if action == 'open':
+                return dict(ok=True)
+            if action == 'review':
+                if stage == 'shown':
+                    r.stats['reviewed'] += 1
+                self.candidate = key,'reviewed',expiry
+                r.reason = 'reviewed'
+                if r.window_match:
+                    return dict(quick=r.quick, marked=True, window=True, place=t.mark['title'],
+                                note=t.mark['note'])
+                return dict(quick=r.quick, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',
+                            note=(t.mark or goal)['note'])
+            if action in ('later','dismiss'):
+                if action == 'later':
+                    r.snooze = r.anchor, now+(30000 if r.quick else 1800000)
+                r.reason = action
+                r.stats[action] += 1
+                self.candidate = None
+        return {}
+
+    def away_action(self,data):
+        a,r,t = self.away,self.returns,self.service.timeline
+        now = r.clock()
+        action = data['action']
+        fields = {'op','action','kind','generation','session'}
+        require(t.session and data['op']=='reminder')
+        if action=='end-break':
+            require(set(data)==fields)
+            if a.break_until:
+                a.break_until = 0
+                self.cancel_return('break_ended')
+            return dict(stats=self.return_stats())
+        fields.update(('candidate','event'))
+        if action=='abort' and 'reason' in data:
+            fields.add('reason')
+            require(data['reason'] in ('focus_changed','idle','overview','fullscreen','sharing','hidden',
+                'busy','dnd','muted','no_monitor','context_changed','cooldown','no_indicator','menu',
+                'check_failed','cue_expired','closed','selection_changed','waiting_pause','idle_unknown'))
+        require(set(data)==fields and action in ('separate','related','undo','check','abort',
+                'shown','open','review','working','break','dismiss') and
+                all(type(data[k]) is str and TOKEN.fullmatch(data[k]) for k in ('event','candidate')))
+        key = data['candidate']
+        choosing = action in ('separate','related','undo')
+        if (not t.key() or t.key()!=a.key or data['event']!=a.key[-1] or
+                key != (self.choice if choosing else self.away_token)):
+            return {}
+        registry = getattr(self.service,'registry',None)
+        def allowed(row):
+            if not row:
+                return False
+            app = row['app_id']
+            level = t.policy.get(app,t.policy.get('*'))
+            cap = 'apps' if row['category'] in ('WebBrowser','TerminalEmulator') else 'titles'
+            return (level in ('labels','titles') and (not row['tab_ref'] or level=='labels')
+                    and (cap=='titles' or t.broad) and (not registry or registry(app,row['app'])==cap))
+        base = t.mark or next((x for x in t.spans if x['event_id']==a.anchor),None)
+        goal = self.book.current()
+        if (not allowed(base) or not allowed(t.current) or self.service.pending or
+                self.pending() or self.failed or self.saving or self.cleaning or
+                self.settings.get_boolean('mute-suggestions') or self.service.summaries.ticket or
+                self.model.ticket or self.waiting or getattr(getattr(self.service,'hybrid',None),'context',None)
+                or (goal and min(goal['saved'],goal['note_saved'] if goal['note'] else goal['saved'])
+                    + RETENTION <= self.book.wall()+r.cue_limit/1000+5)):
+            self.cancel_return('unsafe')
+            return dict(stats=self.return_stats())
+        a.accept(t,'enrich',self.book)
+        if not a.key or a.breaking():
+            self.release_candidate()
+            return {}
+        if choosing:
+            a.choose(t,self.book,action)
+            self.release_candidate()
+            self.choice = token()
+            result = dict(stats=self.return_stats())
+            self.arm_away(result)
+            return result
+        _,stage,expiry = self.candidate
+        if (action=='abort' and stage=='waiting' and data.get('reason')=='focus_changed'
+                and now < a.deadline):
+            # Shell cancels its timer just before sending invalidate. Suspend
+            # the interval once, preserving only explicit pair continuity.
+            a.accept(t,'invalidate',self.book)
+            self.choice = None
+            self.release_candidate()
+        elif now >= expiry or action=='abort':
+            reason = 'expired' if now>=expiry else data.get('reason','closed')
+            if reason in ('idle','no_monitor','idle_unknown','overview'):
+                self.cancel_return(reason)
+                return dict(stats=self.return_stats())
+            a.finish(reason)
+            self.release_candidate()
+        elif action=='check' and stage=='waiting':
+            if now < a.deadline:
+                return dict(delay=a.deadline-now)
+            if a.check() and r.real.reserve(now,key,r.quick):
+                self.candidate = key,'reserved',now+5000
+                return dict(offer=True,lifetime=r.cue_limit)
+            self.release_candidate()
+        elif action=='shown' and stage=='reserved' and r.real.finish(now,key,True,r.quick):
+            self.candidate = key,'shown',now+r.cue_limit
+            a.consumed = True
+            a.finish('shown')
+            return dict(ok=True)
+        elif stage in ('shown','reviewed'):
+            if action=='open':
+                return dict(ok=True,away=True,quick=r.quick)
+            if action=='review':
+                if stage=='shown':
+                    a.counts['reviewed'] += 1
+                self.candidate = key,'reviewed',expiry
+                return dict(away=True,quick=r.quick,seconds=a.elapsed//1000,window=a.window,
+                    marked=bool(t.mark),place='' if a.window or not t.mark else base['tab_label'],
+                    note=(t.mark or goal)['note'])
+            if action not in ('working','break','dismiss'):
+                return {}
+            if action=='working':
+                a.choose(t,self.book,action)
+            if action=='break':
+                a.break_until = now+(30000 if r.quick else 1800000)
+                r.reset('break')
+            a.finish(action)
+            self.away_token = self.candidate = None
+        else:
+            return {}
+        return dict(stats=self.return_stats())
 
     def pending(self):
         return self.settings.get_string('pending-erase') if self.settings else ''
@@ -127,9 +491,12 @@ class Archive:
             if self.writer and self.writer.done.done():
                 self.writer = None
                 self.failed = False
-            if not self.writer and (self.enabled or self.pending() or (default_root()/'history.sqlite3').exists()):
+            if not self.writer and (self.enabled or self.pending() or ((self.history_root or default_root())/'history.sqlite3').exists()):
                 registry = getattr(self.service, 'registry', None)
-                self.writer = Writer(registry=registry) if registry else Writer()
+                options = {'registry':registry} if registry else {}
+                if self.history_root is not None:
+                    options['root'] = self.history_root
+                self.writer = Writer(**options)
                 listen(self.writer.done, self.ended)
             if self.writer:
                 self.cleaning = True
@@ -177,6 +544,7 @@ class Archive:
 
     def fail(self):
         self.failed = True
+        self.cancel_return()
         self.stop()
 
     def gap(self):
@@ -257,6 +625,9 @@ class Archive:
         activity = data['activity']
         require(activity in ('foreground', 'idle', 'unknown', 'boundary', 'gap'))
         require(type(data['stamp']) is int and type(data['generation']) is int)
+        if (data['session'] == t.session and data['generation'] == t.generation and
+                activity in ('idle','unknown','gap') and self.reminders_on()):
+            self.cancel_return('idle' if activity == 'idle' else 'gap')
         if (not self.live or self.live != t.session or self.live != data['session']
                 or t.generation != data['generation'] or self.failed):
             return
@@ -430,6 +801,13 @@ class Archive:
     def request(self, data, reply):
         op = data['op']
         require(not self.closing)
+        if op == 'presentation':
+            require(data.get('action') in ('commit-prompt','abort-prompt'))
+            reply(self.reminder(data))
+            return
+        if op == 'reminder':
+            reply(self.reminder(data))
+            return
         if op == 'observation-health':
             # Passive and independent of reads, model approvals and retention.
             require(set(data) == {'op', 'session'} and data['session'] and
@@ -550,6 +928,7 @@ class Archive:
         listen(list(jobs.values())[-1], complete)
 
     def clear_activities(self):
+        self.cancel_return()
         self.book = Activities()
         self.span_ids = {}
         self.loaded = self.saving = False
@@ -594,7 +973,7 @@ class Archive:
             return
 
         sources = getattr(self.service, 'sources', None)
-        view = t.view()
+        view = t.view(restricted=True) if t.broad else t.view()
         items = recent(view, sources.events.values() if sources else [])
         # Only the picker is limited to the last 15 active minutes. Preserve
         # existing assignments for the rest of this bounded live timeline.
@@ -608,7 +987,20 @@ class Archive:
             if not fresh():
                 unavailable()
                 return
-            state = book.review(items, t.segment, action == 'check')
+            deferred = []
+            automatic = data.get('automatic') if action in ('list','check') else None
+            state = book.review(items, t.segment, action == 'check', deferred if automatic else None)
+            if state and automatic:
+                if (automatic != ('login' if action == 'list' else 'guess') or not self.settings or
+                        self.settings.get_boolean('mute-suggestions') or
+                        (action == 'list' and not self.settings.get_boolean('daily-check-in'))):
+                    return reply({})
+                r = self.returns
+                reservation = token()
+                if self.reminders_on() and not r.real.reserve(r.clock(), reservation):
+                    return reply({})
+                self.prompt = (reservation, deferred, scope, r.clock()+5000, book.revision)
+                state['reservation'] = reservation
             if state:
                 self.reviewed = {item['event_id']: stamp(item) for item in items}
                 state['persistent'] = persistent
@@ -629,13 +1021,18 @@ class Archive:
                 if item['event_id'] in data.get('items', []):
                     require(self.reviewed.get(item['event_id']) == stamp(item))
             book.change(data, items, self.session or self.manual_session)
+            self.cancel_return()
             if data.get('action') == 'detach':
                 for event in data['items']:
                     book.links.pop(self.span_ids.get(event), None)
         except (ValueError, KeyError, TypeError):
             unavailable()
             return
+        def rebind():
+            if fresh() and action in ('assign','create','split','merge') and t.key() and t.key()[-1] in data.get('items', []):
+                self.accept_return('goal', {})
         if not persistent or action in ('later', 'separate'):
+            rebind()
             show()
             return
         links = {e:key for e,key in book.links.items() if len(e) == 32}
@@ -651,10 +1048,12 @@ class Archive:
                 else:
                     _, stored, self.places = job.result()
                     book.links = {**stored, **{e:k for e,k in book.links.items() if e in live}}
+                    rebind()
             show()
         listen(self.writer.request('save_goals', goals=deepcopy(book.goals), links=links), saved)
 
     def shutdown(self, done, confirmed=False):
+        self.reset_returns()
         self.closing = True
         self.cancel_preview()
         self.epoch += 1

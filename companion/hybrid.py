@@ -33,7 +33,7 @@ def conversation_scope(snapshot):
 
 
 def live_rows(timeline, book, goal, marked, event):
-    view = timeline.view()
+    view = (timeline.view(restricted=True) if getattr(timeline, 'broad', False) else timeline.view())
     marker = (view.get('mark') or {}).get('event_id')
     rows = view['recent']
     if marked and marker and all(r['event_id'] != marker for r in rows):

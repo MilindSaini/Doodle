@@ -106,7 +106,10 @@ export class Bubble {
         const focus = global.stage.get_key_focus();
         // Explicit activation only for opening Review. St owns Send once.
         // Never activate an actor replaced by an asynchronous reply.
-        if (focus && focus === this.buttons.get('review-question') &&
+        if (this.card.page === 'resume' && focus && focus === this.buttons.get('review') &&
+            [Clutter.KEY_space, Clutter.KEY_Return, Clutter.KEY_KP_Enter].includes(key))
+            this.action('review');
+        else if (focus && focus === this.buttons.get('review-question') &&
             [Clutter.KEY_space, Clutter.KEY_Return, Clutter.KEY_KP_Enter].includes(key))
             this.action('review-question');
         else if (key === Clutter.KEY_Escape)

@@ -894,7 +894,9 @@ class Settings(Adw.PreferencesWindow):
             if 'apps' in message:
                 self.show_apps(message['apps'])
             if hasattr(self, 'temporary_scope'):
-                self.temporary_scope.set_visible(bool(message.get('sessionAll')))
+                self.temporary_scope.set_visible(bool(message.get('sessionAll') and not message.get('broad')))
+                if self.connected:
+                    self.sync_broad(message)
             self.update_session(message['view'])
             if hasattr(self, 'observation_status'):
                 self.display_health(message.get('observationHealth') or {})
@@ -902,8 +904,13 @@ class Settings(Adw.PreferencesWindow):
                 self.display_activities(message['activities'])
             shell = message.get('shellBuild') or 'unknown'
             service = (message.get('view') or {}).get('build') or 'unverified'
-            versions = f'Settings 5.8.5 · Shell {shell} · service {service}'
-            if shell != '5.8.5' or (message.get('view') and service != '5.8.5'):
+            if hasattr(self, 'resume_stats'):
+                self.display_returns(message.get('reminderStats') or
+                    dict(reason='no_anchor' if self.session else 'paused'))
+            if hasattr(self,'away_choice'):
+                self.away_choice.set_visible(shell == '6.4.0' and service == '6.4.0')
+            versions = f'Settings 6.4.0 · Shell {shell} · service {service}'
+            if shell != '6.4.0' or (message.get('view') and service != '6.4.0'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -932,6 +939,112 @@ class Settings(Adw.PreferencesWindow):
             if message['present']:
                 self.present()
         return True
+
+    def sync_broad(self, message):
+        self.broad_revision = message.get('accessRevision')
+        self.broad_switch.handler_block(self.broad_handler)
+        self.broad_switch.set_active(bool(message.get('broad')))
+        self.broad_switch.handler_unblock(self.broad_handler)
+        self.broad_switch.set_sensitive(type(self.broad_revision) is int)
+
+    def change_broad(self, row, *_):
+        self.send('broad', dict(enabled=row.get_active(), revision=self.broad_revision))
+
+    def display_returns(self, stats):
+        mode = self.permissions.get_string('return-assistance')
+        muted = self.permissions.get_boolean('mute-suggestions')
+        quick = bool(stats.get('quick') and mode != 'off')
+        reason = stats.get('reason','no_anchor')
+        if mode == 'off':
+            reason = 'off'
+        elif muted:
+            reason = 'muted'
+        messages = {
+            'window_ready':'Window ready. Mark this window. The exact tab cannot be verified.',
+            'off':'Off. Select Test quietly for counts or Show a quiet reminder for a dot.',
+            'muted':'Mute proactive questions is on. No reminder will appear.',
+            'paused':'Start observation with titles first.',
+            'titles_required':'Start observation with titles first.',
+            'no_anchor':'Wait for a verified tab, then mark it as work.',
+            'mark_again':'Return to the tab and mark it once the selection is verified.',
+            'at_anchor':'Marked or linked tab confirmed. Switch to another approved task.',
+            'note_saved':'Note saved. Switch to another approved task.',
+            'away':'Counting active time in another permitted item.',
+            'returning':'Back on the same tab. Keep it focused and leave menus closed.',
+            'too_short':'Returned too early. Start a new absence.',
+            'would_show':'Passed in Test quietly. Select Show a quiet reminder to see the dot.',
+            'shown':'Dot displayed. Click it or choose Review return reminder.',
+            'reviewed':'You opened local Review.',
+            'later':'Snoozed. A fresh departure and return are required.',
+            'dismiss':'Dismissed for this return.',
+            'snoozed':'This marker is snoozed.',
+            'related':'Linked work continues the same task. Away time cleared.',
+            'session_limit':'Three prompts reached in this session.',
+            'cooldown':'A recent prompt or reservation blocked this return.',
+            'gap':'Private, excluded or unidentified window. Mark again in an approved app.',
+            'idle':'Idle detection interrupted the run. Mark again.',
+            'overview':'The overview interrupted the run. Mark again.',
+            'no_monitor':'Idle information unavailable. Use manual recall.',
+            'no_indicator':'Sharing status unavailable. Use manual recall.',
+            'no_focus':'No verified foreground window.',
+            'pending':'Waiting for the selected tab.',
+            'app_only':'App name alone cannot identify a tab.',
+            'masked':'A filtered title cannot identify a tab.',
+            'permission':'Selected-label access is required in a permitted native app.',
+            'inaccessible':'Accessibility lookup failed. Try a supported native editor.',
+            'no_selection':'No unique selection found. Try a single tab group.',
+            'no_tab_id':'Selected tab has no stable identifier. Use Where was I?',
+            'weak_identity':'No stable tab identifier. Use Where was I?',
+            'document_only':'A document or file label alone cannot identify a tab.',
+            'focus_changed':'Focus changed before the reminder completed.',
+            'selection_changed':'Selection changed or could not be verified.',
+            'anchor_changed':'The marked or linked item changed. Mark again.',
+            'content_changed':'The tab label or title changed. Verify it and mark again.',
+            'correction':'A correction cleared the previous match.',
+            'fullscreen':'Fullscreen prevented display.',
+            'hidden':'Show Doodle and enable speech bubbles.',
+            'sharing':'Sharing or recording prevented display.',
+            'dnd':'Do Not Disturb or busy notifications prevented display.',
+            'menu':'A menu was open during the check.',
+            'busy':'Doodle was busy. Close other conversations before returning.',
+            'review_busy':'Another review is pending.',
+            'storage_busy':'History is changing or unavailable.',
+            'cue_expired':'The reminder expired without an action.',
+            'expired':'The response arrived too late.',
+            'goal_expired':'Goal or note expired or near expiry.',
+            'closed':'Reminder closed.',
+            'clock_changed':'Timing changed. Mark again.',
+            'check_failed':'Unable to confirm safe display.',
+            'unavailable':'Check the service and extension versions, then refresh.',
+        }
+        self.resume_stats.set_title('Quick test · this session' if quick else 'Return diagnostics')
+        lines = [messages.get(reason,'Context changed. Verify the selected tab and mark again.')]
+        if mode != 'off' and stats.get('mode') == mode:
+            identity = stats.get('identity')
+            if identity and identity != 'no_focus':
+                detail = 'Verified tab' if identity == 'verified' else messages.get(identity,'Unverified')
+                lines.append(('Current item · ' if stats.get('active') else 'Last item · ') + detail)
+            lines.append('Anchor · ' + ('confirmed' if stats.get('anchor') else 'none'))
+            lines.append('Away %.1f / %d s · Stable %.1f / %d s' % (
+                stats['awayMs']/1000, stats['awayTarget']//1000,
+                stats['stableMs']/1000, stats['stableTarget']//1000))
+            counts = {'unsafe':'safety checks failed'}
+            lines.append(' · '.join(f'{counts.get(k, k.replace("_"," "))} {stats.get(k,0)}'
+                         for k in ('eligible','would_show','shown','blocked','reviewed','unsupported',
+                                   'unsafe','ignored','dismiss','later')))
+        away = stats.get('away')
+        if away:
+            if mode == 'off':
+                lines = ['Return reminders off']
+            if muted:
+                lines.append('Muted · automatic reminders are off.')
+            lines.append('Away check-in · %s · %s · %s' % (
+                away['identity'],away['relationship'],away['reason'].replace('_',' ')))
+            lines.append('Eligible %.1f / %d s' % (away['eligibleMs']/1000,away['threshold']//1000))
+            if away.get('lastAttempt'):
+                lines.append('Last attempt · ' + away['lastAttempt'].replace('_',' '))
+            lines.append(' · '.join(k.replace('_',' ')+' '+str(v) for k,v in away['counts'].items()))
+        self.resume_stats.set_subtitle('\n'.join(lines))
 
     def desktop(self, schemas):
         page = Adw.PreferencesPage(title='Desktop', icon_name='preferences-desktop-symbolic')
@@ -972,6 +1085,46 @@ class Settings(Adw.PreferencesWindow):
                 row = Adw.SwitchRow(title=label)
                 self.permissions.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT)
                 prompts.add(row)
+            if grants.has_key('return-assistance'):
+                return_modes = ('off', 'evaluate', 'cue')
+                self.return_choice = combo('Help me resume',
+                    ['Off', 'Test quietly', 'Show a quiet reminder'])
+                self.return_choice.set_subtitle('Test quietly counts returns without showing the dot.')
+                self.return_choice.set_selected(return_modes.index(self.permissions.get_string('return-assistance')))
+                self.return_choice.connect('notify::selected', lambda row, *_:
+                    self.permissions.set_string('return-assistance', return_modes[row.get_selected()]))
+                prompts.add(self.return_choice)
+                if self.connected and grants.has_key('away-assistance'):
+                    self.away_choice = combo('Check in while away',
+                        ['Off','Test quietly','Show a quiet reminder'])
+                    self.away_choice.set_visible(False)
+                    self.away_choice.set_subtitle('Mark work, then choose Separate from this goal in the panel. '
+                        'A break pauses reminders only. End it in the panel.')
+                    def sync_away(settings, *_):
+                        self.away_choice.set_selected(return_modes.index(settings.get_string('away-assistance')))
+                    sync_away(self.permissions)
+                    self.permissions.connect('changed::away-assistance', sync_away)
+                    self.away_choice.connect('notify::selected', lambda row, *_:
+                        self.permissions.set_string('away-assistance', return_modes[row.get_selected()]))
+                    prompts.add(self.away_choice)
+                self.resume_stats = Adw.ActionRow(use_markup=False)
+                prompts.add(self.resume_stats)
+
+                def reset_resume(settings, *_):
+                    self.return_choice.set_selected(return_modes.index(settings.get_string('return-assistance')))
+                    self.display_returns(dict(reason='paused' if not getattr(self,'session',None) else 'no_anchor'))
+
+                for key in ('return-assistance','mute-suggestions'):
+                    self.permissions.connect('changed::' + key, reset_resume)
+                reset_resume(self.permissions)
+                if self.connected:
+                    prompts.add(Adw.ActionRow(title='Quick test', use_markup=False,
+                        subtitle='Start observation with titles first. Start the test, then mark a verified tab. '
+                                 'Watch the panel for 15 s away and 3 s back. Stop or pause to restore normal timing. '
+                                 'Starting or stopping clears test progress, not saved work.'))
+                    actions(prompts, [('Start / reset test', lambda: self.send('quick-start', {})),
+                                      ('Refresh counts', lambda: self.send('reminder-stats', {})),
+                                      ('Stop test', lambda: self.send('quick-stop', {}))])
         page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')
         self.observation_page = page
         self.add(page)
@@ -996,9 +1149,17 @@ class Settings(Adw.PreferencesWindow):
             actions(self.start_saved, [('Start · app names', lambda: start('apps')),
                                        ('Start · include titles', lambda: start('titles'))])
         scope = group(page, 'Observation scope',
-            'Browser privacy cannot be verified. Browsers show at most app names. Unknown apps leave gaps, even with title access. '
+            'Ordinary sessions hide browser and terminal titles. Unknown apps leave gaps. '
             'Choose Ignore to hide app presence. All apps includes new verified apps. '
             'Reducing access removes affected saved history. Changes pause recall. Restart here or from the panel.')
+        if self.connected:
+            self.broad_switch = Adw.SwitchRow(title='Broader observation · this session', sensitive=False,
+                subtitle='Starts fresh and clears live visits and your marker. Includes browser and terminal titles. '
+                         'Private windows may be indistinguishable and sensitive titles may appear. '
+                         'Allows window reminders without tab IDs. Ignore and App only still apply. '
+                         'Off pauses and clears live data.')
+            self.broad_handler = self.broad_switch.connect('notify::active', self.change_broad)
+            scope.add(self.broad_switch)
         self.temporary_scope = Adw.ActionRow(title='All apps this session',
             subtitle='Permitted titles are included. Exclusions still apply. Pause to return to your saved scope.',
             visible=False)

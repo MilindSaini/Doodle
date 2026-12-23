@@ -1,5 +1,13 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.where-was-i.privacy" path="/org/gnome/shell/extensions/where-was-i/privacy/">
+    <key name="away-assistance" type="s">
+      <choices><choice value="off"/><choice value="evaluate"/><choice value="cue"/></choices>
+      <default>'off'</default>
+    </key>
+    <key name="return-assistance" type="s">
+      <choices><choice value="off"/><choice value="evaluate"/><choice value="cue"/></choices>
+      <default>'off'</default>
+    </key>
     <key name="permissions" type="a{ss}">
       <default>{}</default>
       <summary>Explicitly saved desktop IDs and access levels</summary>

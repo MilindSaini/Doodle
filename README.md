@@ -2,7 +2,54 @@
 
 Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
-**Doodle 5.8.5 · version 21.** Short titles now get a second check against competing groups. When the evidence is unclear, open **Why?** and use **Include** on the relevant visits. Ask “How long did I spend on it?” or “When did I first see it?” in the same scope. Browser titles remain restricted. [Read the test results and update instructions](docs/reports/phase-5-8-5.md).
+**Doodle 6.4.0 · extension 25** adds optional check-ins while you are still away from marked work. [Test results, update and rollback](docs/reports/phase-6-4-away-check-in.md) · [Return reminders](#help-me-resume)
+
+## Check in while away
+
+This option starts **Off**. It works without history or AI. Doodle only starts counting after you explicitly identify separate work. Unknown and linked work stay quiet.
+
+1. Start an approved title session. Keep Broader observation off. Open **Settings → Desktop → Check-in and suggestions** with matching Shell and service builds. Set **Check in while away** to **Test quietly**. Leave **Help me resume** off to test the new behavior alone. Press **Start / reset test**.
+2. In a permitted native editor with **Titles and selected labels**, wait for **Tab ready**. Mark the tab as work. Optionally save a next step.
+3. Switch to another approved task. In the Doodle panel choose **Separate from this goal**. Check the scope shown on the button. A visit applies only here. Linked activities cover explicit members of that pair while the anchor and links remain valid. **Related to this goal** and **Undo** let you correct a choice.
+4. Stay in the separate task for 15 active seconds. Pause input for three seconds near the end. Then check **Refresh counts** in Desktop. Expect one **would show** with no dot. Opening Settings early can interrupt the test.
+5. Select **Show a quiet reminder**, start a fresh Quick test and repeat from the mark. Stay away. Click the stationary dot or use **Review check-in** in the panel. **Review** shows the permitted place and any saved next step. **Why?** explains the timing. You can also choose **Still working on this**, **Taking a break** or **Dismiss**. A break leaves observation unchanged. Use **End break** in the panel to end it early.
+6. Stop Quick test. Normal timing is ten active minutes. The input pause can occur at the threshold or within the next minute (15 seconds in Quick test). A break and the shared cooldown each last 30 minutes (30 seconds in Quick test). At most three automatic displays are allowed per observation session. A displayed check-in suppresses a second automatic reminder on that return.
+
+If the option is missing, check the active title session and both build numbers. If the dot is missing, check the last attempt, mute, Do Not Disturb, fullscreen, character and bubble visibility, and the shared budget. Manual **Where was I?** remains available.
+
+## Broader observation
+
+Open Settings from the Doodle panel. Under **Observation → Observation scope**, turn on **Broader observation · this session**. This starts a fresh session immediately and clears live visits and your marker. It includes permitted titles for newly opened eligible apps. Existing Ignore and app-only limits still apply. **Browser and terminal titles become visible in live recall.** GNOME can miss private windows. Pause before sensitive work. The extra titles are excluded from model evidence, activity groups and saved history. Selected labels still require a separate grant. History, AI sharing and login settings do not change.
+
+Without a stable tab ID, Quick test can now say **Window ready**. Mark the window, switch to a different window, then return to the original window with the same unmasked title. Review identifies a window match. Two tabs with identical titles in that window may be indistinguishable. A different window with the same title cannot stand in for it.
+
+Turn the switch off to pause and clear the live session. The next ordinary start uses your previous scope. Choose **Approved only** under Saved app scope if you want future starts limited to approved apps. The switch resets on pause and does not delete saved history.
+
+## Help me resume
+
+Choose **Settings → Desktop → Check-in and suggestions → Help me resume**. Off is the default. Test quietly counts opportunities in memory. Show a quiet reminder enables a static dot. The setting grants no observation, history or AI access. Mute proactive questions overrides reminders.
+
+1. Use a permitted native app with selected-label access and a verified tab identifier. Mark that tab after selection settles. Optionally save a next step in Session.
+2. Spend at least ten active minutes in other permitted work. Return to the same tab for five stable seconds. Idle, uncertain selections and sensitive gaps can invalidate the run. A title by itself cannot qualify.
+3. In Test quietly, use **Refresh counts** in Desktop. In cue mode, click the dot or choose **Review return reminder** in the panel. Only **Review** reveals the approved place and optional note. **Why?** explains the match. **Later** snoozes the anchor for 30 minutes. **Dismiss** closes this return. Both require a fresh departure to qualify again.
+
+### Quick test
+
+After starting title observation with the necessary app grants, open **Settings → Desktop → Help me resume**. Choose **Test quietly** to check eligibility or **Show a quiet reminder** to test the dot. Press **Start / reset test**. Return to a permitted tab and watch the top panel.
+
+| Panel | What to do |
+| --- | --- |
+| Window ready | In broader observation, mark this window and leave its title unchanged. |
+| Tab ready | Mark this tab as work now, even if you marked it before starting the test. |
+| Marked | Switch directly to a different approved, unrelated window with an allowed title. |
+| Away | Keep using that window until **Return now** appears at 15 active seconds. |
+| Back | Stay on the original tab for 3 seconds with menus closed. |
+| Passed or Dot ready | Quiet mode records one would-show. Visible mode shows a dot for up to 15 seconds. Click it and select **Review**. |
+| No tab ID or Check access | Open Desktop and press **Refresh counts** for the last observation and reason. An app can expose a label without a stable ID. |
+
+Use **Stop test** to restore normal timing. Quick test resets the temporary match and counters. Your work marker, saved history, access rules and the actual prompt budget are retained. Pausing or changing the reminder mode ends the test. See [timing and safety checks](docs/verification.md#quick-test).
+
+Manual **Where was I?** still works without stable identifiers. Keep observation paused before private browsing. [Run the verification sequence](docs/verification.md#return-assistance).
 
 Ask Doodle can find approved documents when an editor adds a masked folder to the window title. Search uses only the recognized filename locally. The folder stays hidden and the recovered filename stays out of chat requests.
 
@@ -248,7 +295,7 @@ The panel shows status, the recall answer, a contextual mark or remove action, *
 
 ## Choose what to observe
 
-**Browser detail is disabled.** GNOME does not give Doodle a trusted indication that a browser window is ordinary. A permitted browser can show its app name and location even during private browsing. Choose **Ignore** to hide its presence. A stronger grant, All apps, a manual title match or a marker cannot unlock its titles, tabs or media metadata. Missing or ambiguous application metadata can leave a gap. Use a verified native editor or office application for title tests. Use caution with launchers that misrepresent their identity.
+**Browser detail is disabled in ordinary sessions.** GNOME does not give Doodle a trusted indication that a browser window is ordinary. A permitted browser can show its app name and location even during private browsing. Choose **Ignore** to hide its presence. Only the explicit Broader observation switch allows filtered browser window titles. It cannot enumerate tabs or read page content. Missing or ambiguous application metadata can leave a gap. Use a verified native editor or office application for title tests. Use caution with launchers that misrepresent their identity.
 
 **Earlier records.** The updated reader suppresses unsafe details. The original rows may still exist. **Pause · keep saved history** preserves the database. To remove records deliberately, open **Settings → History**, choose a date, load the day and review **Delete session**, **Delete app** (all dates) or **Delete day**. The app picker also offers saved permission IDs. A day can be deleted even when hidden records have no visible entry. Review the scope before confirming. Ordinary records in that scope are also removed and forensic erasure cannot be guaranteed. Reducing saved permissions also invokes the existing deletion policy.
 
@@ -549,6 +596,6 @@ To remove an identified installation, run `bash uninstall.sh` from this director
 
 Character preferences persist locally through GSettings and can survive removal. They include visibility, size, motion, walking interval, bubble and fullscreen choices, and position. They never store observation permission, titles, activity or answers. Optional proactive questions can display topic words or a prior goal on screen. Leave them off on shared displays. Other people looking at the display may see that text.
 
-New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Terminal and browser entries are limited to identity and location. An approved non-browser title can still contain private information. Use app-only mode or pause before sensitive work.
+New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Ordinary sessions limit terminal and browser entries to identity and location. An approved non-browser title can still contain private information. Use app-only mode or pause before sensitive work.
 
 The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. Doodle never reads clipboard data, captures pixels, records keystrokes, reads document content or operates applications. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](#seven-day-history).

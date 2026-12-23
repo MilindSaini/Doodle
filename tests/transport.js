@@ -38,7 +38,7 @@ adapter._clearView = () => {
     if (!adapter._phase && !steps.length) {
         adapter._mode = 'titles';
         adapter._seq = adapter._generation = 0;
-        adapter._phase = {counts: {dispatched: 0, acknowledged: 0}, pulse() {}, suggest() {}, matches: [], valid: () => true, permissions: {all: true, snapshot: () =>
+        adapter._phase = {counts: {dispatched: 0, acknowledged: 0}, pulse() {}, suggest() {}, acceptedReturn() {}, assistance: () => 'off', cancelReturn() {}, matches: [], valid: () => true, permissions: {all: true, snapshot: () =>
             ({'code.desktop': 'titles'})}};
         const window = (id, title) => ({app_id: id + '.desktop', app: id, title,
             monitor: 1, workspace: 1, category: 'TextEditor', window_ref: GLib.uuid_string_random()});

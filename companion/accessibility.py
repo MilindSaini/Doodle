@@ -93,7 +93,21 @@ def lookup(root, pid, title, nonce, limit=80, seconds=.25, api=None, bound=None)
     if len(found) != 1:
         return app, None
     strip = found[0]
-    tabs = [n for n in children(strip) if role(n, 'PAGE_TAB')]
+
+    # Some toolkits group tab headers inside presentation containers. Use
+    # the same node/time budget and never descend into a tab or its content.
+    def headers(parent, depth=0):
+        if depth > 3:
+            raise TimeoutError
+        for child in children(parent):
+            if role(child, 'PAGE_TAB'):
+                yield child
+            elif role(child, 'PANEL', 'FILLER', 'GROUPING'):
+                yield from headers(child, depth+1)
+            elif role(child, 'PAGE_TAB_LIST'):
+                raise ValueError('Ambiguous tab group')
+
+    tabs = list(headers(strip))
     selected = [n for n in tabs if state(n, 'SELECTED')]
     if len(selected) != 1 or not state(top, 'ACTIVE'):
         return app, None

@@ -24,7 +24,7 @@ def integer(n, maximum=2**31 - 1):
 
 def begin(request):
     require({'version', 'op', 'mode', 'permissions'} <= request.keys()
-            <= {'version', 'op', 'mode', 'permissions', 'all_apps', 'matches'})
+            <= {'version', 'op', 'mode', 'permissions', 'all_apps', 'matches', 'broad'})
     all_apps = request.get('all_apps', False)
     matches = request.get('matches', [])
     require(type(all_apps) is bool and type(matches) is list and len(matches) <= 16)
@@ -33,6 +33,8 @@ def begin(request):
     for key, level in policy.items():
         require(ID.fullmatch(key) and level in ('ignore', 'apps', 'titles', 'labels'))
     policy = policy.copy()
+    broad = request.get('broad', False)
+    require(type(broad) is bool and (not broad or (all_apps and mode == 'titles' and not matches)))
     if all_apps:
         policy['*'] = 'titles'
     for match in matches:
@@ -54,7 +56,7 @@ def envelope(request, session, seq, generation):
     return {key: value for key, value in request.items() if key not in BASE}
 
 
-def normalize(data, policy, mode, now):
+def normalize(data, policy, mode, now, *, broad=False):
     fields = {'app_id', 'app', 'window_ref', 'title', 'category', 'monitor', 'workspace'}
     require(data.keys() in (fields, fields | {'pid'}))
     app_id, name, category = data['app_id'], data['app'], data['category']
@@ -71,8 +73,10 @@ def normalize(data, policy, mode, now):
             and app_id.startswith('window-') and TOKEN.fullmatch(app_id[7:-8])):
         cap = 'apps'
     require(cap != 'ignore')
-    titles = mode == 'titles' and level != 'apps' and cap == 'titles'
-    labels = titles and level == 'labels'
+    temporary = (broad and policy.get('*') == 'titles' and
+                 category in ('WebBrowser', 'TerminalEmulator') and cap == 'apps')
+    titles = mode == 'titles' and level != 'apps' and (cap == 'titles' or temporary)
+    labels = titles and level == 'labels' and not temporary
     title = data['title']
     require(type(title) is str and (titles or not title) and title == filtered(title))
     require('pid' not in data or (labels and integer(data['pid'])))

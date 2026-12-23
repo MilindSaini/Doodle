@@ -24,6 +24,13 @@ def stage(root):
     adapter = layout.files['companion/inference.py']
     with adapter.open('a') as staged:
         staged.write((manage.ROOT / 'tests/shell_transport.py').read_text())
+    # Only the disposable fixture supplies fake selected-tab references. Use real timers.
+    layout.files['companion/accessibility.py'].write_text("""
+import json, sys, time
+title = json.loads(sys.stdin.readline())['title']
+print(json.dumps(dict(label=title,ref=('b' if title=='Away item' else 'a')*32)),flush=True)
+time.sleep(60)
+""")
     entry = layout.addon / 'extension.js'
     entry.rename(layout.addon / 'production.js')
     entry.write_bytes((manage.ROOT / 'tests/shell_smoke.js').read_bytes())
@@ -32,10 +39,12 @@ def stage(root):
                         b'Exec=/usr/bin/python3\nCategories=TextEditor;Utility;\n')
 
 
-def run(capture=False, switch=False):
+def run(capture=False, switch=False, away=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         stage(root)
+        if away:
+            (root/'away-test').touch()
         if capture:
             report = manage.ROOT / 'tests/fixtures/desktop-2026-12-21.json'
             labels = list(dict.fromkeys(row['name'] for row in json.loads(report.read_text())['windows']
@@ -46,6 +55,7 @@ def run(capture=False, switch=False):
             (root/'capture.json').write_text(json.dumps(labels))
         (root / 'run').mkdir(mode=0o700)
         env = dict(PATH='/usr/bin:/bin', LANG='C.UTF-8', HOME=directory,
+                   DOODLE_ISOLATED='1', DOODLE_TEST_ROOT_DIR=directory, TMPDIR=directory,
                    XDG_CONFIG_HOME=str(root / 'config'), XDG_DATA_HOME=str(root / 'data'),
                    XDG_STATE_HOME=str(root / 'state'), XDG_CACHE_HOME=str(root / 'cache'),
                    XDG_RUNTIME_DIR=str(root / 'run'), XDG_SESSION_TYPE='wayland',
@@ -57,7 +67,7 @@ def run(capture=False, switch=False):
                         str([manage.UUID])], env=env, check=True)
         command = ['dbus-run-session', '--', sys.executable, '-B', '-m', 'tests.shell_smoke', 'desktop']
         with (root / 'session.log').open('w+') as log:
-            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 60)
+            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 95)
             # The private document portal may still be unmounting after the bus exits.
             # Wait for its own cleanup before TemporaryDirectory walks the profile.
             portal = root / 'run/doc'
@@ -73,6 +83,9 @@ def run(capture=False, switch=False):
                 time.sleep(.05)
             if (root/'resources').exists():
                 print((root/'resources').read_text().strip())
+            log.seek(0)
+            if 'JS ERROR:' in log.read():
+                raise SystemExit('Unexpected JavaScript exception in disposable Shell')
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
@@ -84,7 +97,10 @@ def run(capture=False, switch=False):
             assert all(3 <= seconds <= 5 for _,seconds in rows), rows
             print('PASS ', len(rows), 'distinct foreground titles in order, seconds', round(sum(d for _,d in rows),3))
             return
-    print('PASS  Headless GNOME input after lost release, drag, click, check-in, goals, observation, marking, pause and GTK settings')
+    if away:
+        print('PASS  Headless GNOME away check-in, keyboard Review, Why, no duplicate return')
+        return
+    print('PASS  Headless GNOME input after lost release, drag, click, check-in, goals, observation, marking, pause, GTK settings and synthetic tab return Review')
 
 
 @contextmanager
@@ -108,7 +124,10 @@ def desktop():
     with (running(service, cwd=root / '.local/share/where-was-i-starter') as worker,
           running(shell) as compositor):
         capture = root/'capture.json'
-        for _ in range(3300 if capture.exists() else 300):
+        # Leave room for compositor startup and the real 15 s + 3 s
+        # departure/return. Each individual UI assertion has its own deadline.
+        started = time.monotonic()
+        for _ in range(3300 if capture.exists() else 700):
             if (root / 'passed').exists():
                 break
             if (root / 'failed').exists():
@@ -117,7 +136,9 @@ def desktop():
                 raise SystemExit('Test desktop or service exited early')
             time.sleep(0.1)
         else:
-            raise SystemExit('Timed out waiting for the Doodle extension')
+            stage_file = root / 'stage'
+            last = stage_file.read_text() if stage_file.exists() else 'extension startup'
+            raise SystemExit('Timed out waiting for the Doodle extension at ' + last)
         if capture.exists():
             # The extension has finished and paused. Sample the staged service
             # only, excluding compositor startup and GTK test rendering.
@@ -133,7 +154,7 @@ def desktop():
             (root/'resources').write_text(f'Paused service CPU over 5 s {percent:.2f}% · {rss}')
             return
         # Only the two disposable child processes. Includes compositor and software rendering.
-        snapshots = []
+        snapshots = [f'GNOME scenario wall time {time.monotonic() - started:.2f} s']
         for name, child in [('GNOME Shell',compositor),('Service',worker)]:
             proc = Path('/proc', str(child.pid))
             if (proc/'status').is_file():
@@ -166,6 +187,10 @@ def editor():
         window = Gtk.ApplicationWindow(application=app, title='Synthetic document')
         window.present()
         def update():
+            second = Path.home() / 'second-window'
+            if second.exists():
+                second.unlink()
+                Gtk.ApplicationWindow(application=app, title='Second window').present()
             flag = Path.home() / 'fixture-title'
             if flag.exists():
                 window.set_title(flag.read_text())
@@ -180,6 +205,8 @@ def editor():
 if __name__ == '__main__':
     if len(sys.argv) == 1:
         run()
+    elif sys.argv[1]=='--away':
+        run(away=True)
     elif sys.argv[1] in ('--capture','--switch'):
         run(capture=True, switch=sys.argv[1] == '--switch')
     elif os.getenv('DOODLE_TEST_DISPLAY') != '1':

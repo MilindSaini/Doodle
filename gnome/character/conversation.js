@@ -293,7 +293,49 @@ export class Conversation {
         return card;
     }
 
+    resumeCard(data, why) {
+        if (data.away) {
+            const time = data.seconds >= 60 ? Math.floor(data.seconds/60) + ' active minutes' :
+                data.seconds + ' active seconds';
+            this.resume = data.ok ? {
+                page:'resume', heading:'Want to see where you left off?', immediate:true,
+                rows:[['review','Review','document-open-symbolic'],['working','Still working on this','emblem-ok-symbolic'],['break','Taking a break · ' + (data.quick ? '30 s' : '30 min'),'alarm-symbolic'],
+                    ['dismiss','Dismiss','window-close-symbolic']],
+                footer:[['disable','Check in while away → Off']],
+            } : {
+                page:'resume', heading:'Where you left off', immediate:true,
+                intro:data.window ? 'Your marked window.' : data.marked ? 'You marked ' + data.place + '.' :
+                    'You linked this item to your current goal.',
+                note:data.note || null,
+                meta:why ? (data.window ? 'You marked a window' : data.marked ? 'You marked a tab' :
+                    'You linked a tab') + ' and identified this activity as separate. ' + time +
+                    ' away' + (data.quick ? ' in Quick test.' : '.') : null,
+                footer:[['why','Why?'],['close','Close']],
+            };
+            return this.go('resume');
+        }
+        this.resume = data.ok ? {
+            page:'resume', heading:'Want to see where you left off?', immediate:true,
+            rows:[['review','Review','document-open-symbolic'],['later','Later','alarm-symbolic'],
+                ['dismiss','Dismiss','window-close-symbolic']],
+            footer:[['disable','Help me resume → Off']],
+        } : {
+            page:'resume', heading:'Where you left off', immediate:true,
+            intro:data.window ? 'Marked window · ' + data.place : data.marked ? 'You marked ' + data.place + '.' : 'You linked this item to your current goal.',
+            note:data.note || null,
+            meta:why ? (data.window ? 'You returned to the same window and title (tab unverified)' : data.marked ? 'You marked this tab earlier' : 'You linked this tab earlier') +
+                (data.quick ? ' and returned after at least 15 active seconds elsewhere in Quick test.' :
+                    ' and returned after at least 10 active minutes elsewhere.') : null,
+            footer:[['why','Why?'],['close','Close']],
+        };
+        this.go('resume');
+    }
+
     clear(cancel = false, animate = false) {
+        if (this.resume) {
+            this.resume = this.page = null;
+            this.owner._phase?.cancelReturn?.();
+        }
         if (this.question)
             this.owner._phase?.stopQuestion();
         this.question = null;
@@ -341,6 +383,10 @@ export class Conversation {
         const owner = this.owner;
         if (key === 'close')
             return this.clear(true, true);
+        if (this.page === 'resume' && key === 'back')
+            return this.clear();
+        if (this.page === 'resume')
+            return this.owner._phase.returnAction(key);
         if (key === 'ask' || key === 'edit-question')
             return owner._phase.askDoodle();
         if (this.question) {
@@ -464,7 +510,7 @@ export class Conversation {
     }
 
     invalidate() {
-        if (this.question || this.state || this.promptTimer)
+        if (this.resume || this.question || this.state || this.promptTimer)
             return this.clear();
         this.work = this.history = null;
         this.owner._cancelEarlier?.();
@@ -478,6 +524,8 @@ export class Conversation {
     refresh() {
         if (!this.page)
             return;
+        if (this.resume)
+            return this.bubble.show(this.resume);
         if (this.question)
             return this.bubble.show(this.questionCard());
         if (this.state)

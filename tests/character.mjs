@@ -592,3 +592,26 @@ console.log('PASS  Brief evidence, natural provider prose and opt-in rating once
 daily.destroy();
 assert.equal(chrome.size + timers.size, 0);
 console.log('PASS  Check-in, quiet timeout, skip, supporting clues and late result cancellation');
+
+const local = new Character(owner,menu,()=>{});
+local.start();
+assert(!local.dot.visible && !local.dot.reactive && !local.dot.can_focus);
+local.conversation.resumeCard({ok:true},false);
+assert(local.bubble.buttons.has('review') && !local.bubble.buttons.has('send-question'));
+local.conversation.resumeCard({marked:true,place:'Poster',note:'Check date'},true);
+tick(14000);
+assert(local.bubble.visible && local.bubble.card.note === 'Check date');
+local.bubble.buttons.get('close').grab_key_focus();
+keypress(shell.Clutter.KEY_Escape);
+assert(!local.bubble.visible && !local.conversation.resume);
+local.conversation.resumeCard({ok:true,away:true},false);
+for (const key of ['working','break','review','dismiss'])
+    assert(local.bubble.buttons.has(key));
+local.conversation.resumeCard({away:true,marked:true,window:true,seconds:15,quick:true},true);
+assert(local.bubble.card.intro.includes('window') && local.bubble.card.meta.includes('15 active seconds'));
+local.bubble.buttons.get('close').grab_key_focus();
+keypress(shell.Clutter.KEY_Escape);
+assert(!local.bubble.visible);
+local.destroy();
+assert.equal(chrome.size + timers.size,0);
+console.log('PASS  Static reminder, intentional Review, Escape and teardown');

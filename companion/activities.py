@@ -164,7 +164,7 @@ class Activities:
                         else 'Is this part of your current goal?')
         return dict(question=question, topic=topic, ids=ids, resume=paused[0] if paused else None)
 
-    def review(self, items, segment, proactive=False):
+    def review(self, items, segment, proactive=False, defer=None):
         self.prune()
         guess = self.propose(items, segment)
         if proactive:
@@ -180,10 +180,15 @@ class Activities:
             if (any(len(key & asked) >= 2 for asked in self.asked) or
                     any(len(labels & asked) >= 2 for asked in self.asked_labels)):
                 return {}
-            self.asked.add(key)
-            self.asked_labels.add(labels)
-            self.last_prompt = self.clock()
-            self.count += 1
+            def commit():
+                self.asked.add(key)
+                self.asked_labels.add(labels)
+                self.last_prompt = self.clock()
+                self.count += 1
+            if defer is None:
+                commit()
+            else:
+                defer.append(commit)
         return dict(revision=self.revision, goals=sorted(self.goals.values(),
                     key=lambda g: -g['selected']), candidate=guess, undo=bool(self.undo),
                     items=[dict(i, activity=self.links.get(i['event_id'])) for i in items])

@@ -46,7 +46,7 @@ class Service:
     challenge = None
     preference_timer = 0
 
-    def __init__(self, bus):
+    def __init__(self, bus, *, history_root=None):
         from .adapters import registered
         self.registry = registered
         self.bus = bus
@@ -58,7 +58,7 @@ class Service:
         self.registration2 = bus.register_object(PATH, self.info.interfaces[1],
                                                  self.request, None, None)
         self.reset()
-        self.archive = Archive(self)
+        self.archive = Archive(self, history_root=history_root)
         self.hybrid = Hybrid(self)
         self.sources = Sources(self.archive.settings, bus)
         self.monitor = None
@@ -113,6 +113,7 @@ class Service:
         if hasattr(self, 'sources'):
             self.sources.stop()
         if hasattr(self, 'archive'):
+            self.archive.reset_returns()
             self.archive.stop()
             self.archive.clear_activities()
         self.stop_monitor()
@@ -161,11 +162,33 @@ class Service:
             key, result = self.pending
             require(data == {'event_id': key[-1]} and key == self.timeline.key())
             self.pending = None
-            self.timeline.enrich(key, result)
+            if (hasattr(self,'archive') and self.archive.away.key == key
+                    and (self.timeline.current.get('tab_ref') != result.get('ref') or
+                         self.timeline.current.get('tab_label') != result.get('label'))):
+                self.archive.away.reset('selection_changed')
+                self.archive.choice = None
+                if self.archive.away_token:
+                    self.archive.release_candidate()
+            if (hasattr(self,'archive') and self.archive.returns.anchor == key[-1] and
+                    self.timeline.current.get('tab_ref') == result.get('ref') and
+                    self.timeline.current.get('tab_label') != result.get('label')):
+                self.archive.cancel_return('selection_changed')
+            if (not self.timeline.enrich(key, result) and hasattr(self, 'archive')
+                    and not self.timeline.broad):
+                self.archive.cancel_return('inaccessible' if result.get('status') == 'inaccessible'
+                                           else 'no_selection')
             return True
         return self.summaries.handle(op, data, self.timeline, self.notify)
 
     def dispatch(self, request):
+        try:
+            return self._dispatch(request)
+        except Exception:
+            if hasattr(self, 'archive'):
+                self.archive.cancel_return()
+            raise
+
+    def _dispatch(self, request):
         registry = getattr(self, 'registry', None)
         observing = isinstance(request, dict) and request.get('op') == 'focus'
         if registry and isinstance(request, dict):
@@ -178,7 +201,11 @@ class Service:
                              and app.startswith('window-') and request.get('app') == 'Unregistered window')
                 if not anonymous:
                     cap = registry(app, request.get('app'))
-                    if cap == 'ignore' or (cap != 'titles' and (request.get('title') or 'pid' in request)):
+                    temporary = (self.timeline.broad and cap == 'apps' and
+                                 request.get('category') in ('WebBrowser', 'TerminalEmulator')
+                                 and 'pid' not in request)
+                    if cap == 'ignore' or (cap != 'titles' and not temporary and
+                                           (request.get('title') or 'pid' in request)):
                         request = {k: v for k,v in request.items() if k in ('version','session','generation','seq')}
                         request['op'] = 'gap'
         try:
@@ -202,6 +229,7 @@ class Service:
             self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
+            self.archive.accept_return(op, view)
             if observing:
                 self.archive.observed(op == 'focus' and view['active'])
         if op in ('off', 'start', 'invalidate', 'gap'):
@@ -227,7 +255,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '5.8.5'
+        view['build'] = '6.4.0'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

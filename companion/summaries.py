@@ -92,7 +92,7 @@ class Summaries:
         if not demo and provider != 'ollama':
             self.state = {'status': 'Local rules · session topics require local Ollama'}
             return
-        view = None if demo else timeline.view()
+        view = None if demo else (timeline.view(restricted=True) if getattr(timeline, 'broad', False) else timeline.view())
         automatic = bool(view and not view['mark'])
         if automatic:
             if not view['suggestions']:

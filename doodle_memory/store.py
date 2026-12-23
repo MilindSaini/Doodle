@@ -154,12 +154,30 @@ _VISIBLE = '''permitted(app_id,app,category,
     OR filename IS NOT NULL OR next_step IS NOT NULL OR goal IS NOT NULL)'''
 
 
+_TEST = os.getenv('DOODLE_ISOLATED') == '1' or 'DOODLE_TEST_ROOT_DIR' in os.environ
+_ROOT = os.getenv('DOODLE_TEST_ROOT_DIR')
+
+
+def check_test_path(root):
+    if not _TEST:
+        return
+    base = Path(_ROOT or '.')
+    data = Path(os.getenv('XDG_DATA_HOME', ''))
+    if (not base.is_absolute() or base != base.resolve() or base.stat().st_mode & 0o077
+            or base.stat().st_uid != os.getuid() or os.getenv('DOODLE_TEST_ROOT_DIR') != _ROOT
+            or os.getenv('DOODLE_ISOLATED') != '1' or not data.is_absolute()
+            or not data.resolve().is_relative_to(base)
+            or not (root/'history.sqlite3').resolve().is_relative_to(base)):
+        raise PermissionError('History outside isolated profile')
+
+
 class History:
     """Single-threaded SQLite repository. Use inside the backend worker only."""
     def __init__(self, root=None, *, clock=time.time, registry=None):
         self.clock = clock
         self.pending_links = {}
         root = Path(root) if root is not None else default_root()
+        check_test_path(root)
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
         if root.is_symlink() or root.stat().st_uid!=os.getuid() or root.stat().st_mode & 0o077:
             raise PermissionError('History requires its own private directory (0700)')

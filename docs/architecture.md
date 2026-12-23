@@ -123,7 +123,7 @@ The privacy policy below remains in force for all later query routes. The packag
 
 Apply the first applicable restriction, then intersect it with the current session, per-app settings, field grants and disk or provider permissions. GJS and Python exercise the same [fixture](../tests/privacy-cases.json).
 
-| Surface | Maximum observation |
+| Surface | Maximum observation in ordinary sessions |
 |---|---|
 | Off, locked, sleeping, ignored, confirmed private, password or denied surface | End timing and cancel affected work. At most an anonymous gap. |
 | Unverified identity, missing usable metadata, ambiguous or denied web launcher | Gap. An explicitly chosen unregistered window can carry a temporary opaque identity only. |
@@ -132,7 +132,7 @@ Apply the first applicable restriction, then intersect it with the current sessi
 | Terminal or app-only permission | App identity and placement only. |
 | Eligible native desktop app | Only the granted title or selected label after filtering. Label access is separate and explicit. |
 
-Shell verifies the registered ID, static display name, executable, categories, launcher and web-handler hints before reading a title. Browser and sensitive signals only reduce access. A negative title pattern or a matching PID cannot establish normal browsing. The 450 ms settle timer, inventory, manual exact-title shortcut, refresh and legacy interface obey this ceiling. Browser title changes do not authorize a new sample. A focused app can be recognized later when its desktop entry becomes available.
+Shell verifies the registered ID, static display name, executable, categories, launcher and web-handler hints before reading a title. Browser and sensitive signals only reduce access. A negative title pattern or a matching PID cannot establish normal browsing. The 450 ms settle timer, inventory, manual exact-title shortcut, refresh and legacy interface obey this ceiling. Browser title changes trigger samples only during explicit broader observation. A focused app can be recognized later when its desktop entry becomes available.
 
 Python resolves the desktop file independently, checks the versioned envelope and rejects unexpected fields. A rejected sample closes the old timing interval. Session, owner, generation, window and event checks protect late AT-SPI messages. Media metadata requires its own eligible native player. Folder events have their own explicit directory grants and cannot establish which browser window caused a change. No browser add-on, page inspection, clipboard or notification reader is involved.
 
@@ -407,7 +407,7 @@ For Fedora or Debian running GNOME, test the Shell version and packaging first. 
 
 ### Phase 5.8.4 maintenance
 
-Shell still waits 450 ms for stable focus. Identity, capability and user permission checks precede title access. Recognized browser windows have an app-only ceiling and positive private signals cause a gap. Window privacy notifications trigger resampling. Invalidation suspends media reads, advances their serial and clears pending labels. A service-side settings signal retires the active timeline immediately, so a queued accessibility callback cannot attach to the next permission revision. The Shell pause remains in place.
+Shell still waits 450 ms for stable focus. Identity, capability and user permission checks precede title access. In ordinary sessions recognized browser windows have an app-only ceiling and positive private signals cause a gap. Window privacy notifications trigger resampling. Invalidation suspends media reads, advances their serial and clears pending labels. A service-side settings signal retires the active timeline immediately, so a queued accessibility callback cannot attach to the next permission revision. The Shell pause remains in place.
 
 A service-acknowledged visit has a monotonic origin and wall anchor. Boundary messages share GLib monotonic microseconds. The tracker subtracts measured delivery delay at millisecond resolution, rounds inward and writes only confirmed time. A checkpoint replaces the end of its own span after identity checks. The schema-3 spans table retains the legacy projection. An optional child row in span_clock holds exact integer bounds and the gap segment, with cascading deletion in the same database. The temporary timed view reads both generations. Old rows retain original precision. Daily and app totals sweep eligible intervals in start order, prioritizing unknown time, then idle time, then earliest foreground. Ask Doodle unions the selected foreground intervals and subtracts blocked time before rounding. Live timing remains volatile.
 
@@ -422,3 +422,46 @@ BGE still supplies one bounded similarity matrix per short search. The service n
 In an English broad search with at most 16 distinct, fully scored visits, the ranker may reconsider one rival per group. It checks for a unique compact run with retained endpoints, independent semantic support, compatible membership and a close group score. It leaves the displaced observation under Possible. It skips repeated labels, tied timestamps and already marked or goal-linked groups. Time alone cannot establish membership. Named and literal searches keep their own paths. Calibration profiles now require grouping revision 4. Previous profiles stay on disk.
 
 When a small, compatible set of permitted observations has no clear winner, the service can populate the existing Why? controls with unconfirmed visits. This state offers no hosted review. Unselected rows contribute zero seconds. Every edit validates the answer revision. Follow-ups recheck scope, identity and permissions before using the selected references. No new database fields, services or dependencies are needed.
+
+## Phase 6.1–6.3 · Local return assistance
+
+The privacy schema stores only the mode. The mode change handler is independent of history grants and clears temporary decisions. The existing registration filter, timeline and AT-SPI worker determine what evidence exists. The current window and verified selected tab must agree with the mark or the single explicitly assigned live goal item. The event ID of a new visit can differ. An unchanged accessible ID with changed content is uncertain. Identifiers are session evidence and cannot establish file identity across restarts.
+
+Service dispatch projects each accepted change into Archive. The pure Returns object in companion/proactive.py holds identifiers, counters and monotonic millisecond boundaries. Invalidation closes an interval once. A sensitive gap clears the run. Pending selection earns no time. Confirmed related activity clears the departure. Repeated equivalent enrichment keeps the deadline. Backing evidence is limited to the live timeline of at most 100 spans. A dropped anchor requires fresh confirmation.
+
+A hint in the accepted reply arms a single Shell timeout. The existing owner-only Companion2 History method carries scoped reminder actions and a separate automatic presentation acknowledgement. The service checks session, generation, surviving event, token, access, goal revision and expiry. Shell verifies actual focus, UI readiness, DND, idle status and sharing indicators. Cancellations remove transient handlers and timers. The same source slot handles the displayed cue lifetime. The character's normal hit actor routes a click within the dot. Review uses an independent conversation page with plain text and no AI ticket.
+
+Automatic login, grouping and resume share one reservation when assistance is active. Successful display commits the real budget of one per 30 minutes and three per observation session. The separate evaluation budget also respects actual displays. Manual actions remain independent. A real prompt can preempt a pending evaluation. The date of an automatic check-in advances only after display. No return decision reads seven-day history, embeds text, calls a provider or writes personal analytics. No database migration is required.
+
+### Return diagnostics and quick timing
+
+Settings uses the existing private panel pipe. The Shell sends quick-start or quick-stop through the owner-only reminder method with session and generation. The service requires title mode, active assistance and no pending erase. It accepts no caller-provided duration. Changing mode, muting, pausing or replacing the session clears quick timing. Settings keeps the chosen assistance mode in GSettings. Quick timing lives only in the running service.
+
+| Timing | Ordinary | Quick test |
+| --- | --- | --- |
+| Active departure | 600 s | 15 s |
+| Stable return | 5 s | 3 s |
+| Cue lifetime | 60 s | 15 s |
+| Later | 30 min | 30 s |
+
+Only consecutive quick presentations have a 30-second cooldown. Ordinary prompts retain the shared 30-minute limit. Quick resets cannot replenish the real budget. The Shell receives coded capability, reason, elapsed time and counters with accepted events. A bounded one-second local timer updates only the test panel while counting. It never requests observations or authorizes a cue. Settings takes focus, so diagnostics distinguish the last accepted capability from an active item. Counters and diagnostics contain no app names, labels, IDs or text from work.
+
+The AT-SPI worker recognizes tab headers inside up to three presentation wrappers under a single tab list within the original time and node budget. It skips tab contents. A unique accessible ID and live paths are still required. For a verified tab switch without a window-title change, the reducer closes the departure on the selection event if an ordinary focus invalidation did not already close it. Content changes on the same reference still veto a match.
+
+### Temporary broader observation
+
+The Observation switch sends a panel command with the displayed session and access revision. Shell starts a fresh all-apps title session with an explicit broad flag. The service rejects the flag on narrower starts. The flag lives on Timeline and resets on pause or session replacement. Explicit Ignore and App only limits, storage rules and AI consent still apply. A normal All apps session does not enable window reminders.
+
+When explicitly marking an eligible window without a verified tab, the decision engine can bind its live window reference, application and unmasked title. It checks any available selection label and kind on return. It never converts a verified tab marker to a window marker. Goal-only matches still require a verified tab. A different permitted foreground window can establish departure even at app-only access. No title is read from an explicitly app-only app. The Shell accepts a missing PID only for title-only window reminders with the original focused window, matching app, window reference and title. Review explains the weaker evidence.
+
+Broader observation is the only exception to the ordinary browser and terminal app-name ceiling. Shell and service permit filtered foreground titles for these verified categories without a PID or accessibility lookup. Known private surfaces and blocked title patterns still cause gaps. A private window without a detectable signal can expose its title. The restricted timeline projection removes these titles from recent rows and the marker before computing relationships for model requests and activity groups. The independent history ceiling still limits these apps to app identity and placement.
+
+## Phase 6.4 · Check in while away
+
+The existing foreground pipeline supplies permission-filtered timeline events. The activity book supplies explicit links and a revision. The `Away` reducer in `companion/proactive.py` binds a permitted mark or unambiguous linked goal to a session. A visit choice uses the current event and generation. A pair choice uses two explicit activity IDs. A changed anchor, revision or privacy boundary invalidates continuity. Up to 100 choices live in memory. Similarity scores and search exclusions never authorize interruptions.
+
+Python measures monotonic eligible milliseconds. Invalidation suspends accumulation before a focus change. Only another verified member of the same declared pair can continue the run. The service sends a deadline hint over the existing History operation. Shell owns one cancellable deadline and, if needed, a temporary aggregate idle watch. Shell checks focus, availability and safety before requesting a decision and again before rendering. Normal operation adds no periodic scan.
+
+Archive validates session, generation, event, opaque candidate, permissions and action. The existing return operation keeps its original wire format. Away messages add `kind=away`. A live offer reserves the existing shared budget until acknowledged or cancelled. Evaluation uses a shadow budget. Settings shows current progress, aggregate counts and the last completed outcome without saving an activity log. The panel and existing character own the passive dot, explicit card, accessible actions and dismissal. Review rechecks access before requesting details. No new database, model job or daemon is involved.
+
+See the [6.4 release report](reports/phase-6-4-away-check-in.md) for coverage and limitations.

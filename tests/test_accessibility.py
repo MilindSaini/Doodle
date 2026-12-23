@@ -107,3 +107,17 @@ class Trees(unittest.TestCase):
         self.assertEqual(self.read()['kind'], 'file')
         self.frame.children = (Node('LIST', item), Node('DOCUMENT_EMAIL'))
         self.assertIsNone(self.read())
+
+    def test_tab_wrappers_keep_unique_identity_and_bounds(self):
+        strip = self.frame.children[-1]
+        other = strip.children[0]
+        expected = self.read()
+        strip.children = (Node('GROUPING', other, Node('PANEL', self.tab)),)
+        self.assertEqual(self.read(), expected)
+        other.ref = self.tab.ref
+        self.assertIsNone(self.read()['ref'])
+        other.states = ['SELECTED']
+        self.assertIsNone(self.read())
+        self.assertEqual(other.reads, 0)
+        strip.children = (Node('DOCUMENT_WEB', self.tab),)
+        self.assertIsNone(self.read())

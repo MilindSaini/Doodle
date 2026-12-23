@@ -2,9 +2,10 @@
 
 **Pending for the updated build.** Use harmless sample titles and a disposable account for failure and removal tests. Save work before signing out or rebooting. Follow the [README](../README.md) for update, diagnosis and recovery. Record pass, fail or unavailable per row. Do not share raw window titles or unredacted journals.
 
-## Phase 5.8.5 release checks · version 21
+## Phase 6.4.0 release checks · version 25
 
-- [ ] Follow the [rollout guide](verification.md). Doctor should show source comparison matches. Confirm Settings, Shell and the active service show 5.8.5. Keep AI off while checking privacy.
+- [ ] Follow the [rollout guide](verification.md). Doctor should show source comparison matches. Confirm Settings, Shell and the active service show 6.4.0. Keep AI off while checking privacy.
+- [ ] Check [Quick test](verification.md#quick-test) with and without a stable tab identifier. Verify both silent and visible modes, cancellation, progress, expiry and restoration of ordinary timing.
 - [ ] In a disposable account, use harmless, unique, ordinary-looking local titles. Compare two browser windows with the same synthetic title, one ordinary and one private. Include a localized title and a web launcher. Only app presence or gaps are expected. Repeat with All apps, old grants, Ignore, two monitors and a rapid switch to a native app. Verify the manual match is unavailable for browsers. Verify a permitted native title works.
 - [ ] With only synthetic data, check Recent, marks, History search, local context and restart. A single browser canary outside the browser blocks release. Use the automated storage and request tests before authorizing a separate model check. Do not expose personal history or send browser canaries.
 - [ ] Check [fixtures A and B](../tests/fixtures/phase-5-7.json) with approved native titles. Record actual active seconds independently. Confirm the last switch, first literal and first related visits, duration after editing, Undo and selection of two visits with another window open.

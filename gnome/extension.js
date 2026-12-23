@@ -172,6 +172,8 @@ export default class WhereWasI extends Extension {
             startupChecked = true;
         menu.connect('open-state-changed', (_menu, open) => {
             if (open)
+                this._phase?.captureChoice();
+            if (open)
                 this._character?.conversation?.clear(true);
             if (open && this._view && !this._busy)
                 this._call('recall');
@@ -297,7 +299,7 @@ export default class WhereWasI extends Extension {
             this._call('recall');
     }
 
-    _setMode(mode, retry = false, matches = [], sessionAll = false) {
+    _setMode(mode, retry = false, matches = [], sessionAll = false, broad = false) {
         if (!this._owner || (mode !== 'off' && !this._canStart()) ||
             (mode === 'off' && this._starting && this._mode === 'off' && this._owner === this._resetOwner))
             return;
@@ -312,6 +314,7 @@ export default class WhereWasI extends Extension {
         if (this._phase) {
             this._phase.matches = matches;
             this._phase.permissions.sessionAll = sessionAll && mode === 'titles' && !matches.length;
+            this._phase.permissions.broad = broad && this._phase.permissions.sessionAll;
         }
         this._mode = mode;
         this._resetOwner = mode === 'off' ? this._owner : null;
@@ -411,6 +414,11 @@ export default class WhereWasI extends Extension {
                     }
                     return;
                 }
+                // Hide the old evidence as soon as the worker signals a change.
+                // The service will validate the surviving selection before any action.
+                if (this._phase.returning?.shown && key[0] === this._view.session &&
+                    key[1] === this._generation)
+                    this._phase.cancelReturn(false, 'selection_changed');
                 this._ready = key;
                 this._applyReady();
             });
@@ -419,6 +427,7 @@ export default class WhereWasI extends Extension {
         if (this._idleMonitor) {
             this._idleWatch = this._idleMonitor.add_idle_watch(60000, () => {
                 this._idle = true;
+                this._phase.cancelReturn(true, 'idle');
                 if (this._phase?.recording())
                     this._phase.pulse();
                 else
@@ -465,6 +474,8 @@ export default class WhereWasI extends Extension {
     }
 
     _invalidate(uncertain = false) {
+        this._phase.cancelReturn(uncertain || Main.overview.visible || !this._idleWatch,
+            Main.overview.visible ? 'overview' : !this._idleWatch ? 'no_monitor' : 'focus_changed');
         this._phase.pulse(uncertain || Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
         if (this._phase.settingsOnly)
@@ -648,6 +659,8 @@ export default class WhereWasI extends Extension {
                     permissions: this._phase.permissions.snapshot()});
                 if (this._phase.permissions.all)
                     message.all_apps = true;
+                if (this._phase.broad)
+                    message.broad = true;
                 if (this._phase.matches.length) {
                     for (const match of this._phase.matches)
                         if (match.anonymous) {
@@ -745,6 +758,9 @@ export default class WhereWasI extends Extension {
         const previous = this._view;
         this._busy = false;
         this._view = view;
+        if (['focus', 'gap'].includes(action) && !this._timer)
+            this._pending = false;
+        this._phase?.acceptedReturn(action, view);
         if (action === 'focus' && this._phase && view.active && view.current)
             this._phase.counts.acknowledged++;
         if (!this._phase)
@@ -756,7 +772,7 @@ export default class WhereWasI extends Extension {
         else if (action === 'mark' && view.mark && (!this._phase ||
             (previous?.mark?.event_id !== view.mark.event_id && previous?.current?.event_id === view.mark.event_id)))
             this._character?.play('celebrate');
-        else if (this._phase && ['focus', 'enrich'].includes(action) && view.mark && view.current &&
+        else if (this._phase && this._phase.assistance() === 'off' && ['focus', 'enrich'].includes(action) && view.mark && view.current &&
             !this._timer && view.mark.window_ref === view.current.window_ref &&
             (view.mark.tab_ref ? view.mark.tab_ref === view.current.tab_ref :
                 view.mark.title === view.current.title) && !this._returned)
@@ -786,8 +802,6 @@ export default class WhereWasI extends Extension {
                 return;
             }
         }
-        if (['focus', 'gap'].includes(action) && !this._timer)
-            this._pending = false;
         if (['focus', 'enrich', 'mark', 'unmark', 'notes'].includes(action))
             this._phase?.pulse();
         this._render();
@@ -884,7 +898,8 @@ export default class WhereWasI extends Extension {
         const ready = this._canStart();
         if (this._phase) {
             this._phase.monitorAll.setSensitive(ready && !this._phase.permissions.sessionAll);
-            this._mark.visible = Boolean(this._view?.current && !this._view.mark);
+            this._mark.visible = Boolean(this._view?.current &&
+                (!this._view.mark || this._phase.reminderStats?.quick));
             this._unmark.visible = Boolean(this._view?.mark);
             this._keep.visible = this._mode !== 'off';
             this._pause.visible = this._mode !== 'off' || this._failed;
@@ -912,7 +927,7 @@ export default class WhereWasI extends Extension {
             (model.stage ?? 'Preview · not sent') + '\n' + model.status :
             'Offline · ' + (view.suggestion || 'Mark work or visit related places.');
         this._phase?.render(view);
-        this._face.text = view.mark ? '(•ᴗ•)★' : '(•ᴗ•)';
+        this._face.text = this._phase?.progressText || (view.mark ? '(•ᴗ•)★' : '(•ᴗ•)');
         this._status.text = view.mode === 'titles' ? 'Observing apps and titles' : 'Observing apps only';
         if (this._phase)
             this._status.text = this._phase.status(view.mode) + (this._phase.storage ? ' · ' + this._phase.storage : '');

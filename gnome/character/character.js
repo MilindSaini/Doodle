@@ -44,6 +44,9 @@ export class Character {
         this.addChrome(this.stage);
         this.sprites = new Sprites(this.stage, this.directory, () => this._failed());
         this.input = new Interaction(this.stage, this);
+        this.dot = new St.Widget({visible:false, reactive:false, can_focus:false,
+            style:'background-color: #bba7ff; border: 2px solid #272139; border-radius: 99px;'});
+        this.stage.add_child(this.dot);
         this.bubble = new Bubble(this, (key, target) => this.conversation.action(key, target));
         this.conversation = new Conversation(this.owner, this, this.bubble);
         if (!this.compact)
@@ -146,6 +149,9 @@ export class Character {
         this.box = geometry(this.area, SIZES[this.settings.get_int('size')], this.scale);
         this.stage.set_size(this.box.width, this.box.height);
         this.input.resize(this.box.width, this.box.height);
+        const size = Math.round(12 * this.scale);
+        this.dot.set_size(size,size);
+        this.dot.set_position(Math.round(this.box.width * .8)-size, Math.round(this.box.height * .16));
     }
 
     _home() {
@@ -187,6 +193,8 @@ export class Character {
         this.switches?.get('wander').setSensitive(this.animated);
         for (const item of this.previews ?? [])
             item.setSensitive(this.active);
+        if (!this.active || this.fullscreen || !this.settings.get_boolean('bubbles'))
+            this.owner._phase?.cancelReturn?.();
         if (!this.active || !this.settings.get_boolean('bubbles'))
             this.conversation.clear(true);
         else if (this.conversation.page && this.bubble.card)
@@ -278,6 +286,7 @@ export class Character {
     }
 
     drag(x, y, dx, dy) {
+        this.owner._phase?.cancelReturn?.();
         const index = monitorAt(Main.layoutManager.monitors, x, y, this.index);
         if (index !== this.index) {
             if (global.display.get_monitor_in_fullscreen(index) && this.settings.get_boolean('hide-fullscreen'))
@@ -326,7 +335,7 @@ export class Character {
             this.path = null;
             this._move(this.home);
         }
-        if (this.animated && time >= this.nextWalk && this.settings.get_boolean('wander') &&
+        if (!this.dot.visible && this.animated && time >= this.nextWalk && this.settings.get_boolean('wander') &&
             !this.player.shot && !this.player.thinking && !this.bubble.visible &&
             this.player.mood !== 'sleep' && !this.menu.isOpen) {
             this.play('walk');

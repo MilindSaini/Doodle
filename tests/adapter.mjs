@@ -929,6 +929,13 @@ reply('off');
 const panel = ext._phase;
 panel.appPage = true;
 panel.permissions.set('temporary.desktop', 'titles');
+panel.command({op:'broad',session:null,data:{enabled:true,revision:panel.accessRevision}});
+const broadStart = reply('start');
+assert(broadStart.broad && broadStart.all_apps && panel.broad);
+reply('invalidate');
+panel.command({op:'broad',session:ext._view.session,data:{enabled:false}});
+reply('off');
+assert(!panel.broad && !panel.permissions.sessionAll);
 const startSaved = panel.observationHealth(null).startRevision;
 assert(Number.isInteger(startSaved));
 const command = {op:'start-saved', data:{revision:startSaved, mode:'titles'}, session:null};
@@ -947,3 +954,158 @@ assert.equal(ext._mode, 'off');
 assert.equal(events.length,0);
 ext.disable();
 console.log('PASS  Settings starts saved access only while paused and rejects stale requests');
+
+// Exercise the actual Panel deadline, acknowledgement and teardown with fake actors.
+{
+    const p = Object.create(Object.getPrototypeOf(panel));
+    const menu = new Signals();
+    const icons = [new Signals(), new Signals(), new Signals()];
+    context.Main.panel.statusArea = {screenSharing:icons[0],screenRecording:icons[1],
+        quickSettings:{_remoteAccess:{_indicator:icons[2]}}};
+    const dot = {visible:false, mapped:true};
+    const pet = {active:true, menu, stage:{mapped:true}, dot, settings:{get_boolean:()=>true},
+        conversation:{revision:1}, bubble:{visible:false}};
+    const current = {app_id:'random.desktop',event_id:'event',window_ref:'window',title:'Fixture'};
+    win = {is_fullscreen:()=>false};
+    const v = {active:true,mode:'titles',session:'s',build:'6.4.0',generation:1,current};
+    const o = p.owner = {_view:v,_window:win,_generation:1,_live:true,_idleWatch:1,_pid:1,
+        _idleMonitor:{get_idletime:()=>0},_character:pet,_canStart:()=>true};
+    p.returnItem = {};
+    p.sample = () => ({...current,pid:1});
+    p.notifications = Object.assign(new Signals(),{get_boolean:()=>true});
+    p.settings = {get_boolean:()=>false,get_string:()=>'cue'};
+    context.global.backend = {get_core_idle_monitor:()=>o._idleMonitor};
+    GLib.get_monotonic_time = ()=>1;
+    let shown = 0;
+    p.history = (data, cb) => {
+        if (data.action === 'shown') shown++;
+        cb({offer:true,ok:true});
+    };
+    const start = () => p.acceptedReturn('enrich',{...v,reminder:{candidate:'r',delay:5000}});
+    const initial = timers.size;
+    const progress = {quick:true, active:true, mode:'cue', reason:'away', anchor:true,
+        awayMs:2500, awayTarget:15000, stableMs:0, stableTarget:3000};
+    o._face = {};
+    p.setReturnStats(progress);
+    assert.equal(o._face.text,'Test · Away 2/15s');
+    assert.equal(timers.size,initial+1);
+    GLib.get_monotonic_time = () => 12500001;
+    flush();
+    assert.equal(o._face.text,'Test · Return now');
+    assert.equal(timers.size,initial);
+    p.setReturnStats({...progress,reason:'returning'});
+    assert.equal(o._face.text,'Test · Back 0/3s');
+    p.cancelReturn(true,'idle');
+    assert.equal(timers.size,initial);
+    assert.equal(p.reminderStats.reason,'idle');
+    p.setReturnStats(null);
+    assert.equal(o._face.text,'(•ᴗ•)');
+    const oldHistory = p.history;
+    let send;
+    p.history = (data,cb) => { send = cb; };
+    p.command({op:'quick-start',session:'old'});
+    assert(!send);
+    p.command({op:'quick-start',session:v.session});
+    o._generation++;
+    send(progress);
+    assert.equal(p.reminderStats,null);
+    o._generation--;
+    p.history = oldHistory;
+    for (const key of ['_busy','_pending','_locked','_sleeping','_idle','_blank']) {
+        o[key] = true;
+        start();
+        assert(!p.returning);
+        o[key] = false;
+    }
+    for (let i=0; i<1000; i++) {
+        start();
+        start();
+        assert.equal(timers.size,initial+1);
+        p.cancelReturn();
+    }
+    assert.equal(timers.size,initial);
+    assert.equal(icons[0].handlers.size + menu.handlers.size + p.notifications.handlers.size,0);
+    start();
+    flush();
+    assert(dot.visible && shown === 1);
+    icons[0].visible = true;
+    icons[0].emit('notify::visible');
+    assert(!dot.visible && !p.returning && timers.size === initial);
+    assert(p.cooldown(true));
+    p.lastTestDisplay = true;
+    GLib.get_monotonic_time = () => 42500001;
+    assert(!p.cooldown(true) && p.cooldown(false));
+    // A07, A08, A20, A24. The idle signal is aggregate time only.
+    icons[0].visible = false;
+    p.settings.settings_schema = {has_key:()=>true};
+    let idle = 2999, wake = null;
+    o._idleMonitor = {
+        get_idletime:()=>idle,
+        add_idle_watch(ms,fn) { assert.equal(ms,3000); assert(!wake); wake=fn; return 7; },
+        remove_watch(id) { assert.equal(id,7); wake=null; },
+    };
+    const away = () => {
+        p.lastDisplay = null;
+        p.acceptedReturn('focus',{...v,reminder:{kind:'away',candidate:'a',delay:15000,limit:15000}});
+        flush();
+    };
+    const before = shown;
+    away();
+    assert(wake && !dot.visible && timers.size===initial+1);
+    idle=4000;
+    wake();
+    flush();
+    assert(dot.visible && shown===before+1 && !wake);
+    p.cancelReturn();
+    idle=3000;
+    away();
+    assert(dot.visible && shown===before+2);
+    p.cancelReturn();
+    for (idle of [-1,60000]) {
+        away();
+        assert(!dot.visible && !p.returning);
+    }
+    idle=2999;
+    away();
+    flush();
+    assert(!wake && !dot.visible && !p.returning);
+    for (let i=0;i<1000;i++) {
+        away();
+        assert(wake);
+        p.cancelReturn();
+        assert(!wake && timers.size===initial);
+    }
+    assert.equal(icons[0].handlers.size + menu.handlers.size + p.notifications.handlers.size,0);
+    for (const k of ['_locked','_sleeping','_blank','_busy','_idle','_pending']) {
+        o[k]=true;
+        away();
+        assert(!p.returning);
+        o[k]=false;
+    }
+    const monitor=o._idleMonitor;
+    o._idleMonitor=null;
+    away();
+    assert(!p.returning);
+    o._idleMonitor=monitor;
+    idle=3000;
+    for (const k of ['held','fullscreen']) {
+        pet[k]=true;
+        away();
+        assert(!dot.visible);
+        pet[k]=false;
+    }
+    p.notifications.get_boolean=()=>false;
+    away();
+    assert(!dot.visible);
+    p.notifications.get_boolean=()=>true;
+    pet.active=false;
+    away();
+    assert(!dot.visible);
+    pet.active=true;
+    p.acceptedReturn('focus',{...v,build:'6.0.2',reminder:{kind:'away',candidate:'old',delay:1}});
+    assert(!p.returning && !dot.visible);
+    assert.equal(shown,before+2);
+    console.log('PASS  A07 A08 A20 A24 A26 away idle gate, deadlines, vetoes, cleanup and version mismatch');
+    console.log('PASS  Quick progress, stale controls, callback cleanup and regular cooldown');
+    console.log('PASS  Return deadline, 1000 cancellations, single display and sharing veto');
+}

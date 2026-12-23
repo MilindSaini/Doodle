@@ -7,6 +7,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import WhereWasI from './production.js';
 
 async function waitFor(description, ready, attempts = 50) {
+    GLib.file_set_contents(GLib.get_home_dir() + '/stage', description);
     for (let attempt = 0; attempt < attempts; attempt++) {
         if (ready())
             return;
@@ -140,14 +141,16 @@ export default class SmokeTest extends WhereWasI {
                 .find(w => w.get_title() === label);
             const switching = labels.length === 2;
             if (switching)
-                await waitFor('both documents', () => labels.every(find));
+                await waitFor('both documents', () => labels.every(name => find(name)?.get_compositor_private()?.mapped));
             else
                 Main.activateWindow(find('Synthetic document'));
             for (const [index, label] of labels.entries()) {
                 mouse.notify_absolute_motion(GLib.get_monotonic_time(), 600 + index, 400);
-                if (switching)
-                    Main.activateWindow(find(label));
-                else
+                if (switching) {
+                    const target = find(label);
+                    target.activate(global.get_current_time());
+                    await waitFor('fixture focus ' + index, () => global.display.get_focus_window() === target);
+                } else
                     GLib.file_set_contents(root + '/fixture-title', label);
                 if (!index) {
                     this._phase.appPage = true;
@@ -188,7 +191,12 @@ export default class SmokeTest extends WhereWasI {
         pet.bubble.buttons.get('skip').emit('clicked', 1);
         if (this._view || this._mode !== 'off')
             throw Error('Unexpected observation');
-        const activity = data => new Promise(resolve => this._phase.activity(data, resolve));
+        const activity = async data => {
+            let reply;
+            this._phase.activity(data, value => { reply = value; });
+            await waitFor('activity ' + data.action, () => reply);
+            return reply;
+        };
         const empty = await activity({action: 'list'});
         await activity({action: 'create', revision: empty.revision, name: 'Synthetic offline goal'});
         this._phase.showActivities('activity');
@@ -268,7 +276,7 @@ export default class SmokeTest extends WhereWasI {
             const ticket = this._phase.questionResult.ticket;
             review.grab_key_focus();
             await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
-            if (pet.bubble.card.preview || !ticket || this._view.build !== '5.8.5')
+            if (pet.bubble.card.preview || !ticket || this._view.build !== '6.4.0')
                 throw Error('Unexpected review or build');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
             const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -298,6 +306,93 @@ export default class SmokeTest extends WhereWasI {
             await waitFor('mark confirmation', () => this._view?.mark && pet.conversation.page === 'saved');
             this._setMode('off');
             await waitFor('pause', () => this._canStart() && !this._view && !pet.bubble.visible);
+            const settings = this._phase.settings;
+            if (settings.get_string('return-assistance') !== 'off')
+                throw Error('Unexpected return opt-in');
+            this._phase.appPage = true;
+            this._phase.permissions.set(id,'titles');
+            settings.set_string('return-assistance','evaluate');
+            Gio.Settings.sync();
+            this._phase.command({op:'broad',session:null,
+                data:{enabled:true,revision:this._phase.accessRevision}});
+            await waitFor('broad window', () => this._phase.broad &&
+                this._phase.reminderStats?.identity === 'window_ready');
+            this._phase.command({op:'quick-start', data:{}, session:this._view.session});
+            await waitFor('window capability', () => this._face.text.includes('Window ready'));
+            this._workAction('mark',this._view.current.event_id);
+            await waitFor('window mark', () => this._phase.reminderStats?.anchor);
+            GLib.file_set_contents(GLib.get_home_dir() + '/second-window','1');
+            await waitFor('second window', () => global.get_window_actors().some(a =>
+                a.meta_window.get_title() === 'Second window'));
+            Main.activateWindow(global.get_window_actors().find(a =>
+                a.meta_window.get_title() === 'Second window').meta_window);
+            await waitFor('window away', () => this._face.text.includes('Return now'), 200);
+            Main.activateWindow(window);
+            await waitFor('window return', () => this._face.text.includes('Passed'), 70);
+            if (pet.dot.visible)
+                throw Error('Unexpected dot during evaluation');
+            this._phase.command({op:'broad',session:this._view.session,data:{enabled:false}});
+            await waitFor('broad stopped', () => this._canStart() && !this._view &&
+                !this._phase.broad && !this._phase.permissions.sessionAll);
+            this._phase.appPage = false;
+            const awayCheck = GLib.file_test(GLib.get_home_dir() + '/away-test', GLib.FileTest.EXISTS);
+            if (settings.get_string('away-assistance') !== 'off')
+                throw Error('Unexpected check-in opt-in');
+            if (awayCheck)
+                settings.set_string('away-assistance','cue');
+            settings.set_string('return-assistance','cue');
+            Gio.Settings.sync();
+            const fixture = name => GLib.file_set_contents(GLib.get_home_dir() + '/fixture-title', name);
+            fixture('Community poster');
+            await waitFor('fixture ready', () => window.get_title() === 'Community poster');
+            this._phase.permissions.set(id,'labels');
+            this._setMode('titles');
+            await waitFor('strong anchor', () => this._view?.current?.tab_label === 'Community poster');
+            this._phase.command({op:'quick-start', data:{}, session:this._view.session});
+            await waitFor('quick timing', () => this._phase.reminderStats?.quick);
+            await waitFor('verified tab', () => this._face.text.includes('Tab ready'));
+            this._workAction('mark',this._view.current.event_id);
+            await waitFor('anchor marked', () => this._view?.mark);
+            fixture('Away item');
+            await waitFor('away tab', () => this._view?.current?.tab_label === 'Away item');
+            if (awayCheck) {
+                this._button.menu.open();
+                await waitFor('visit action', () => this._phase.relationshipItems.get('separate').visible);
+                this._phase.relationshipItems.get('separate').activate(null);
+                await waitFor('confirmed separation', () => this._phase.returning?.away);
+                await waitFor('automatic away check-in', () => pet.dot.mapped, 200);
+                if (this._view.current.tab_label !== 'Away item')
+                    throw Error('Unexpected return');
+            } else {
+                await waitFor('away progress', () => this._face.text.includes('Return now'), 190);
+                fixture('Community poster');
+                await waitFor('returned tab', () => this._view?.current?.tab_label === 'Community poster');
+            }
+            await waitFor('passive return dot', () => pet.dot.mapped, 80);
+            if (pet.bubble.visible || global.display.get_focus_window() !== window)
+                throw Error('Return cue interrupted work');
+            this._phase.returnItem.activate(null);
+            await waitFor('local offer', () => pet.bubble.buttons?.has('review'));
+            if (awayCheck && !['working','break','dismiss','disable'].every(k => pet.bubble.buttons.has(k)))
+                throw Error('Incomplete away actions');
+            const reminderReview = pet.bubble.buttons.get('review');
+            reminderReview.grab_key_focus();
+            await waitFor('reminder keyboard focus', () => global.stage.get_key_focus() === reminderReview);
+            for (const key of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED])
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Return, key);
+            await waitFor('local evidence', () => pet.bubble.card?.intro === 'You marked Community poster.');
+            pet.bubble.buttons.get('why').emit('clicked', 1);
+            await waitFor('quick explanation', () => pet.bubble.card?.meta?.includes('15 active seconds'));
+            if (awayCheck) {
+                fixture('Community poster');
+                await waitFor('returned without duplicate', () => this._view?.current?.tab_label === 'Community poster'
+                    && !pet.dot.visible && !this._phase.returning && !pet.bubble.visible);
+                settings.set_string('away-assistance','off');
+            }
+            settings.set_string('return-assistance','off');
+            await waitFor('cancelled review', () => !pet.dot.visible && !pet.bubble.visible);
+            this._setMode('off');
+            await waitFor('final pause', () => this._canStart() && !this._view);
             GLib.file_set_contents(GLib.get_home_dir() + '/passed', 'ok');
         } finally {
             editor.force_exit();

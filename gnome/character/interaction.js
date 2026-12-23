@@ -37,6 +37,11 @@ export class Interaction {
         // stage grab would also capture unrelated desktop input on a lost release.
         const [x, y] = event.get_coords();
         this.start = {x, y, dx: x - this.owner.point.x, dy: y - this.owner.point.y};
+        const dot = this.owner.dot;
+        this.start.returnDot = dot?.visible && this.start.dx >= dot.x && this.start.dx <= dot.x + dot.width &&
+            this.start.dy >= dot.y && this.start.dy <= dot.y + dot.height;
+        if (!this.start.returnDot)
+            this.owner.owner?._phase?.cancelReturn?.();
         this.deadline = GLib.get_monotonic_time() + GESTURE_IDLE_MS * 1000;
         this._armTimeout();
         this.owner.hold();
@@ -84,10 +89,13 @@ export class Interaction {
             return Clutter.EVENT_PROPAGATE;
         // A quick flick can end before the last motion event is delivered.
         this._move(event);
+        const returnDot = this.start.returnDot;
         const moved = this.dragging;
         this._drop();
         this.owner.release(moved);
-        if (!moved)
+        if (!moved && returnDot)
+            this.owner.owner._phase.returnAction('open');
+        else if (!moved)
             this.owner.recall();
         return Clutter.EVENT_STOP;
     }

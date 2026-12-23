@@ -44,6 +44,16 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.reasoning.set_selected(2)
     assert privacy.get_string('hybrid-reasoning') == 'nvidia'
     window.reasoning.set_selected(0)
+    assert window.permissions.get_string('return-assistance') == 'off'
+    assert window.return_choice.get_model().get_n_items() == 3
+    for index, mode in ((1,'evaluate'),(2,'cue'),(0,'off')):
+        window.return_choice.set_selected(index)
+        assert window.permissions.get_string('return-assistance') == mode
+    window.permissions.set_string('return-assistance','cue')
+    assert window.return_choice.get_selected() == 2
+    window.display_returns(dict(reason='no_tab_id', quick=True, anchor=False))
+    assert 'stable' in window.resume_stats.get_subtitle()
+    window.permissions.set_string('return-assistance','off')
     assert window.scope.get_selected() == window.startup.get_selected() == 0
     window.scope.set_selected(1)
     window.startup.set_selected(2)
@@ -197,6 +207,30 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     assert not window.clue_rows and not window.goal_ids
     assert not privacy.get_boolean('history') and not privacy.get_boolean('history-notes')
     with patch.object(window, 'send') as sent:
+        assert window.away_choice.get_selected()==0
+        for index,value in ((1,'evaluate'),(2,'cue'),(0,'off')):
+            window.away_choice.set_selected(index)
+            assert window.permissions.get_string('away-assistance') == value
+            assert window.permissions.get_string('return-assistance') == 'off'
+        window.sync_broad(dict(broad=False,accessRevision=4))
+        window.broad_switch.set_active(True)
+        sent.assert_called_with('broad',dict(enabled=True,revision=4))
+        window.sync_broad(dict(broad=True,accessRevision=5))
+        window.broad_switch.set_active(False)
+        sent.assert_called_with('broad',dict(enabled=False,revision=5))
+        def buttons(widget):
+            child = widget.get_first_child()
+            while child:
+                if hasattr(child, 'get_label') and hasattr(child, 'set_action_name'):
+                    yield child
+                yield from buttons(child)
+                child = child.get_next_sibling()
+
+        controls = {button.get_label():button for button in buttons(window)}
+        for label, action in [('Start / reset test', 'quick-start'), ('Refresh counts', 'reminder-stats'),
+                              ('Stop test', 'quick-stop')]:
+            controls[label].emit('clicked')
+            sent.assert_called_with(action, {})
         window.question.set_text('Synthetic')
         window.ask('search')
         sent.assert_called_with('hybrid', {'action':'search', 'question':'Synthetic'})

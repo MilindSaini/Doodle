@@ -205,7 +205,50 @@ class PackagingTests(unittest.TestCase):
                         modules = [node.module] if node.module else [a.name for a in node.names]
                         for dependency in modules:
                             self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
-        self.assertEqual(len(files), 58)
+        self.assertEqual(len(manage.V21), 58)
+        self.assertEqual(set(files)-set(manage.V21), {'companion/proactive.py'})
+        self.assertEqual(len(files), 59)
+
+    def test_reverse_v21_preserves_extras(self):
+        layout = self.layout
+        layout.apply('install')
+        extra = layout.app / 'unrelated'
+        extra.write_text('keep')
+        sources = {k:v for k,v in manage.package().items() if k in manage.V21}
+        with patch('manage.package',return_value=sources):
+            layout.apply('rollback-v21')
+        self.assertEqual(set(layout.validate()), set(manage.V21))
+        self.assertFalse(layout.files['companion/proactive.py'].exists())
+        self.assertEqual(extra.read_text(),'keep')
+
+    def test_A26_upgrade_and_reverse_v24(self):
+        layout = self.layout
+        prior = manage.package(v24=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'],24)
+        self.assertNotIn(b'away-assistance',prior[manage.PRIVACY])
+        with patch('manage.package',return_value=prior):
+            layout.apply('install')
+        extra = layout.app/'unowned'
+        extra.write_text('sentinel')
+        layout.apply('update')
+        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],25)
+        layout.apply('rollback-v24')
+        self.assertEqual(set(layout.validate()),set(prior))
+        for name,raw in prior.items():
+            self.assertEqual(layout.files[name].read_bytes(),raw)
+        self.assertEqual(extra.read_text(),'sentinel')
+
+    def test_upgrade_v21(self):
+        layout = self.layout
+        layout.apply('install')
+        manifest = layout.validate()
+        name = 'companion/proactive.py'
+        layout.files[name].unlink()
+        del manifest[name]
+        layout.manifest.write_text(json.dumps(manifest))
+        self.assertEqual(set(layout.validate()),set(manage.V21))
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()),set(manage.RUNTIME))
 
     def test_upgrade_version_fifteen(self):
         layout = self.layout
