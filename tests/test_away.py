@@ -67,12 +67,23 @@ class Cases(Session):
         self.assertFalse(self.a.decisions)
 
     def test_A04(self):
-        self.r.away_target=600000
+        self.r.checkin_target=600000
         self.ms=480000
         self.choose()
         self.ms+=120000
         self.assertEqual(self.a.duration(),120000)
         self.assertFalse(self.a.check())
+
+    def test_distinct_away_deadline(self):
+        from companion.reminder_preferences import Preferences
+        self.r.set_quick(False)
+        self.r.timing(Preferences(20,45))
+        self.choose()
+        self.assertEqual(self.a.snapshot()['threshold'], 2700000)
+        self.ms=2699999
+        self.assertFalse(self.a.check())
+        self.ms+=1
+        self.assertTrue(self.a.check())
 
     def test_A05(self):
         self.r.set_quick(False)
@@ -310,13 +321,74 @@ class Transport(Session):
 
     def test_A22(self):
         self.show()
-        self.assertEqual(self.act('open'),{'ok':True,'away':True,'quick':True})
+        self.assertEqual(self.act('open'),{'ok':True,'away':True,'quick':True,'scope':'mark','longer':None})
         review=self.act('review')
         self.assertEqual(review['note'],'Saved step')
         self.assertEqual(review['seconds'],15)
         self.assertNotIn('Separate item',str(review))
         self.act('abort')
         self.assertFalse(self.act('review'))
+
+    def test_mute_covers_both_directions_and_expires_on_unmark(self):
+        self.show()
+        result = self.act('mute-work')['stats']
+        self.assertEqual(result['workMute'],'mark')
+        self.assertFalse(self.act('mute-work'))
+        self.ms+=1800001
+        self.goto(self.home)
+        self.assertIsNone(self.r.pending)
+        self.goto(self.other)
+        self.assertFalse(self.store.choice)
+        self.assertIsNone(self.a.deadline)
+        self.h.step('unmark')
+        self.assertNotIn('workMute',self.store.return_stats())
+        self.assertIsNone(self.store.work_mute)
+
+    def test_work_mute_expires_on_session_change(self):
+        self.show()
+        self.act('mute-work')
+        self.assertIsNotNone(self.store.work_mute)
+        self.begin()
+        self.assertIsNone(self.store.work_mute)
+        self.assertNotIn('workMute', self.store.return_stats())
+
+    def test_away_boundary_invalidates_offer_without_budget_charge(self):
+        from datetime import datetime
+        from companion.reminder_preferences import Preferences
+        self.assertTrue(self.act('check')['offer'])
+        self.store.timing=Preferences(quiet=True)
+        self.store.local_time=lambda:datetime(2026,12,24,22)
+        self.assertFalse(self.act('shown'))
+        self.assertFalse(self.act('review'))
+        self.assertFalse(self.r.real.hold)
+        self.assertEqual(self.r.real.count,0)
+        self.assertEqual(self.store.return_stats()['quiet'],'quiet_hours')
+        self.store.local_time=lambda:datetime(2026,12,25,7)
+        self.assertFalse(self.act('check'))
+        self.assertIsNone(self.a.deadline)
+
+    def test_away_longer_changes_only_checkin(self):
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        self.control('quick-stop')
+        settings = settings_for(self)
+        self.store.settings = settings
+        settings.connect('changed::' + timing.KEY, self.store.timing_changed)
+        self.store.timing_changed()
+        self.goto(self.home)
+        self.h.step('unmark')
+        self.h.step('mark',event_id=self.t.key()[-1])
+        self.goto(self.other)
+        scope = dict(kind='away',event=self.t.key()[-1],candidate=self.store.choice)
+        hint = self.control('separate',**scope)['reminder']
+        self.offer = dict(scope,candidate=hint['candidate'])
+        self.ms += 600000
+        self.show()
+        self.assertEqual(self.act('open')['longer'],15)
+        self.assertEqual(self.act('longer')['stats']['away']['threshold'],900000)
+        self.assertEqual(timing.read_preferences(settings),timing.Preferences(10,15))
+        self.assertEqual(self.r.real.count,1)
+        self.assertFalse(self.act('longer'))
 
     def test_A23(self):
         self.control('quick-stop')

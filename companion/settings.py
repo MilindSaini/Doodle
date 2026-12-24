@@ -15,6 +15,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from . import configuration as cfg, credentials
 from .adapters import filtered
+from . import reminder_preferences as timing
 from .inference import RequestError, adapter
 
 NAMES = {'rules': 'Local rules · offline', **cfg.PROVIDERS}
@@ -908,9 +909,9 @@ class Settings(Adw.PreferencesWindow):
                 self.display_returns(message.get('reminderStats') or
                     dict(reason='no_anchor' if self.session else 'paused'))
             if hasattr(self,'away_choice'):
-                self.away_choice.set_visible(shell == '6.4.0' and service == '6.4.0')
-            versions = f'Settings 6.4.0 · Shell {shell} · service {service}'
-            if shell != '6.4.0' or (message.get('view') and service != '6.4.0'):
+                self.away_choice.set_visible(shell == '6.5.0' and service == '6.5.0')
+            versions = f'Settings 6.5.0 · Shell {shell} · service {service}'
+            if shell != '6.5.0' or (message.get('view') and service != '6.5.0'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -950,7 +951,79 @@ class Settings(Adw.PreferencesWindow):
     def change_broad(self, row, *_):
         self.send('broad', dict(enabled=row.get_active(), revision=self.broad_revision))
 
+    def reminder_settings(self, page):
+        section = group(page, 'Reminder timing',
+            'Delays count active minutes. Quiet hours silence automatic questions and reminders '
+            'in local time. You can still open Doodle. Quick test uses 15 seconds and respects quiet hours.')
+        values = [f'{minutes} min' for minutes in timing.DELAYS]
+        self.return_delay = combo('Minimum time away before a return reminder', values)
+        self.checkin_delay = combo('Check in after separate activity', values)
+        self.quiet_switch = Adw.SwitchRow(title='Quiet hours', subtitle='An end before the start means overnight.')
+        self.quiet_start = Adw.EntryRow(title='Start · HH:MM')
+        self.quiet_end = Adw.EntryRow(title='End · HH:MM')
+        self.timing_status = Adw.ActionRow(title='Saved on this device', use_markup=False)
+        for row in (self.return_delay, self.checkin_delay, self.quiet_switch,
+                    self.quiet_start, self.quiet_end, self.timing_status):
+            section.add(row)
+        actions(section, [('Save timing', self.save_reminder_timing),
+                          ('Reset timing only', self.reset_reminder_timing)])
+        self.permissions.connect('changed::' + timing.KEY, self.load_reminder_timing)
+        self.load_reminder_timing()
+        if self.connected:
+            self.mute_revision = None
+            self.work_mute = Adw.ActionRow(title='Current work · session only', use_markup=False)
+            self.allow_work = Gtk.Button(label='Unmute', valign=Gtk.Align.CENTER, sensitive=False)
+            self.allow_work.connect('clicked', lambda *_: self.send('unmute-work',
+                dict(revision=self.mute_revision)) if self.mute_revision else None)
+            self.work_mute.add_suffix(self.allow_work)
+            section.add(self.work_mute)
+            self.show_work_mute({})
+
+    def show_work_mute(self, stats):
+        self.mute_revision = stats.get('muteRevision')
+        scope = stats.get('workMute')
+        text = 'No active work mute reported. Use Refresh counts to check.'
+        if scope in ('mark','goal') and self.mute_revision:
+            text = f'Return and away reminders muted for this {scope} until it changes or the session ends.'
+        self.work_mute.set_subtitle(text)
+        self.allow_work.set_sensitive(bool(self.mute_revision))
+
+    def load_reminder_timing(self, *_):
+        saved = timing.read_preferences(self.permissions)
+        p = saved or timing.DEFAULT
+        self.return_delay.set_selected(timing.DELAYS.index(p.return_minutes))
+        self.checkin_delay.set_selected(timing.DELAYS.index(p.away_minutes))
+        self.quiet_switch.set_active(p.quiet)
+        start, end = map(timing.format_time, (p.start, p.end))
+        self.quiet_start.set_text(start)
+        self.quiet_end.set_text(end)
+        quiet = f'{start}–{end} local time' if p.quiet else 'Off'
+        self.timing_status.set_subtitle(
+            f'Return {p.return_minutes} min · Away {p.away_minutes} min · Quiet hours {quiet}'
+            if saved else 'Saved timing is invalid. Automatic prompts are paused. Reset or save new times.')
+
+    def save_reminder_timing(self):
+        try:
+            p = timing.Preferences(timing.DELAYS[self.return_delay.get_selected()],
+                timing.DELAYS[self.checkin_delay.get_selected()], self.quiet_switch.get_active(),
+                timing.parse_time(self.quiet_start.get_text()), timing.parse_time(self.quiet_end.get_text()))
+        except ValueError as error:
+            self.timing_status.set_subtitle(str(error) + ' Changes were not saved.')
+            return
+        if timing.apply_preferences(self.permissions, p):
+            self.load_reminder_timing()
+        else:
+            self.timing_status.set_subtitle('Save failed. Check whether this setting is writable.')
+
+    def reset_reminder_timing(self):
+        if timing.reset_preferences(self.permissions):
+            self.load_reminder_timing()
+        else:
+            self.timing_status.set_subtitle('Reset failed. Check whether this setting is writable.')
+
     def display_returns(self, stats):
+        if hasattr(self, 'work_mute'):
+            self.show_work_mute(stats)
         mode = self.permissions.get_string('return-assistance')
         muted = self.permissions.get_boolean('mute-suggestions')
         quick = bool(stats.get('quick') and mode != 'off')
@@ -961,6 +1034,11 @@ class Settings(Adw.PreferencesWindow):
             reason = 'muted'
         messages = {
             'window_ready':'Window ready. Mark this window. The exact tab cannot be verified.',
+            'work_muted':'Reminders muted for this work. See Reminder timing to unmute.',
+            'quiet_ended':'Quiet hours ended. Start a fresh departure from marked work.',
+            'quiet_hours':'Quiet hours are active. Automatic prompts are paused.',
+            'invalid_timing':'Reset or save valid reminder timing to enable automatic prompts.',
+            'timing_changed':'Timing updated. Start a fresh departure from marked work.',
             'off':'Off. Select Test quietly for counts or Show a quiet reminder for a dot.',
             'muted':'Mute proactive questions is on. No reminder will appear.',
             'paused':'Start observation with titles first.',
@@ -1044,6 +1122,8 @@ class Settings(Adw.PreferencesWindow):
             if away.get('lastAttempt'):
                 lines.append('Last attempt · ' + away['lastAttempt'].replace('_',' '))
             lines.append(' · '.join(k.replace('_',' ')+' '+str(v) for k,v in away['counts'].items()))
+        if stats.get('quiet') in ('quiet_hours', 'invalid_timing'):
+            lines = [messages[stats['quiet']]] + [line for line in lines if line != messages[stats['quiet']]]
         self.resume_stats.set_subtitle('\n'.join(lines))
 
     def desktop(self, schemas):
@@ -1125,6 +1205,8 @@ class Settings(Adw.PreferencesWindow):
                     actions(prompts, [('Start / reset test', lambda: self.send('quick-start', {})),
                                       ('Refresh counts', lambda: self.send('reminder-stats', {})),
                                       ('Stop test', lambda: self.send('quick-stop', {}))])
+            if grants.has_key(timing.KEY):
+                self.reminder_settings(page)
         page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')
         self.observation_page = page
         self.add(page)

@@ -1,4 +1,4 @@
-# Doodle 6.4.0 · owner checklist
+# Doodle 6.5.0 · owner checklist
 
 Complete the [installed desktop checks](#installed-desktop-checks) after updating.
 
@@ -52,7 +52,7 @@ gnome-extensions info where-was-i@companion.local
 systemctl --user is-active where-was-i.service
 ```
 
-Look for extension version 25, an active extension and service, and matching files. If the extension is disabled, use `gnome-extensions enable where-was-i@companion.local`. After starting observation, check that Settings, Shell and service all show 6.4.0.
+Look for extension version 26, an active extension and service, and matching files. If the extension is disabled, use `gnome-extensions enable where-was-i@companion.local`. After starting observation, check that Settings, Shell and service all show 6.5.0.
 
 ## 3. Confirm long and short visits
 
@@ -121,7 +121,7 @@ bash doctor.sh
 bash update.sh
 ```
 
-2. Sign out and back in. Run `bash doctor.sh`, `gnome-extensions info where-was-i@companion.local` and `systemctl --user status where-was-i.service --no-pager`. Confirm one service instance and version 25. Verify the configured startup preference.
+2. Sign out and back in. Run `bash doctor.sh`, `gnome-extensions info where-was-i@companion.local` and `systemctl --user status where-was-i.service --no-pager`. Confirm one service instance and version 26. Verify the configured startup preference.
 3. Use a disposable account. For Chrome and Firefox separately open Privacy/Public.html normally. Open a private window first, verify its indicator, then use Open File for Privacy/Second.html. Alternate for 15 seconds and repeat rapidly. Repeat with temporary All Apps. Check bubble, previous place, history and corrections without querying the private title. Record selective pass, conservative suppression, blocked or failed for each browser. App-only suppression is expected. If Juniper Lantern Schedule appears anywhere, pause immediately and keep sharing off.
 4. With saved title access and history enabled alternate Warmup/River postcard.txt and Warmup/Summer postcard.rtf ten times each at about five seconds. Add a 60-second control, then switch away. Compare observed, approved, saved and displayed durations. Record the 54 documents by app if practical.
 5. Open Invitation designs, Laptop recycling, Banquet hall quotes and Guest list spreadsheet in order. Ask “Which activities might be related?” and “What connects these activities?” in fresh conversations. Record accepted and Possible visits. Under Why? include the venue if needed, ask “How long did I spend on it?”, exclude and Undo. Check unique duration changes, keyboard navigation and typing focus.
@@ -130,7 +130,7 @@ bash update.sh
 
 ## Return assistance
 
-1. Confirm version 25 and 6.4.0 in the panel and service. Verify Off on a clean install and an upgrade. Test manual recall with AI and history disabled. Complete the privacy checks above first. Stop observation if any protected title appears.
+1. Confirm version 26 and 6.5.0 in the panel and service. Verify Off on a clean install and an upgrade. Test manual recall with AI and history disabled. Complete the privacy checks above first. Stop observation if any protected title appears.
 2. On a disposable desktop use a harmless native editor. Enable only its approved selected-label access and one other permitted window. Choose Test quietly. Start fresh with titles, select a known tab, let it settle, mark it and add a fictional next step. A weak identity means use manual recall. Never grant extra browser access to make this work.
 3. Work actively elsewhere for over ten minutes without idle, lock, overview or permission changes. Return to the original tab for five seconds. Open Desktop and refresh counts. Expect one would_show and zero shown. Repeat separately below ten minutes and with a different tab. Expect no new would_show.
 4. Only after these pass, try Show a quiet reminder on a fresh run. Verify one static dot, retained editor focus, no automatic text and keyboard access through the panel. Review the approved place, note and Why. Test Escape, outside click, Later, Dismiss and Off separately. Check ordinary recall during cooldown.
@@ -143,7 +143,7 @@ bash update.sh
 2. Select **Test quietly** under Help me resume and press **Start / reset test**. Switch directly to a supported tab. Wait for **Test · Tab ready**, then mark it from the panel. A title, a selected label without an ID or a document by itself cannot qualify. If blocked, use **Refresh counts** to inspect the last item without exposing its label.
 3. Switch with Alt+Tab and spend at least 15 active seconds in the second approved window. Wait for **Return now**, switch back and allow three stable seconds. Expect **Passed** and one would-show in Desktop. No dot should appear.
 4. Repeat from step 2 with **Show a quiet reminder**. The dot should appear once and expire within about 15 seconds. Check Review and Why before it expires. If a cue was displayed, allow 30 seconds between quick cues. Later snoozes the current marker for 30 seconds during a test. A normal prompt still imposes 30 minutes. The three-prompt session limit remains in force.
-5. Return too early, change the tab, open the overview and try a privacy gap in separate runs. Verify no false reminder and read the diagnostic. Re-mark when the match was cleared. Press **Stop test** and check for 600 seconds away and 5 seconds stable. Pause or switch Help me resume modes and verify the test stays off. Quick checks alone do not verify normal timing or real application coverage.
+5. Return too early, change the tab, open the overview and try a privacy gap in separate runs. Verify no false reminder and read the diagnostic. Re-mark when the match was cleared. Press **Stop test** and check for the saved departure time (600 seconds by default) and 5 seconds stable. Pause or switch Help me resume modes and verify the test stays off. Quick checks alone do not verify normal timing or real application coverage.
 
 ### Broader observation switch
 
@@ -153,9 +153,21 @@ With synthetic documents, enable **Observation → Broader observation · this s
 
 Run `TMPDIR=/dev/shm bash test.sh --away` for the isolated Shell case. The [release report](reports/phase-6-4-away-check-in.md) lists all modes. Keep the new option Off until the return-only checks above pass.
 
-- [ ] Verify saved grants, history preference, return mode and startup choice survive upgrade. Confirm the new setting defaults to Off.
+- [ ] Verify saved grants, history preference, return mode and startup choice survive upgrade. Confirm away assistance defaults to Off on a fresh install and keeps your previous choice on upgrade.
 - [ ] Follow [Check in while away](../README.md#check-in-while-away) with fictional files. Compare linked, unknown and explicitly separate tasks. Only the third should increment **would show**.
 - [ ] Repeat in visible mode. Confirm one dot while away, no focus change, keyboard Review, correct note, timing in Why, and no repeat upon return. Return before display in a separate run and verify normal return assistance still works.
 - [ ] Test Undo, Still working, Escape, Dismiss, break expiry and End break on separate departures. Verify no catch-up. Check the cooldown and session cap.
 - [ ] Test revoked access, unmark, pause, lock, suspend, DND, fullscreen, sharing, hidden character and two monitors. Verify no stale detail or input capture. Use only synthetic content for privacy checks.
 - [ ] Stop Quick test. Compare ten active minutes on linked work and separate work. Record helpful, unnecessary, missed and ignored prompts separately. Stop rollout on protected content, a linked-work cue, focus theft, duplicate displays or changed grants.
+
+## Phase 6.5 owner checks
+
+Use fictional documents and existing approved apps. Verify the Phase 6.4 checks first. Keep hosted sharing off. A separate desktop account is safest for changing grants or testing private windows. Record your original preferences before testing.
+
+1. Confirm extension 26, Settings and service 6.5.0. Check your original grants, startup choice, reminder modes, history and marker behavior. A fresh install has both modes Off and both delays at ten minutes with quiet hours disabled.
+2. In **Desktop → Reminder timing**, select 15 minutes for return and 30 minutes for away. Enable quiet hours and enter equal start and end times. Save must report an error. Save different valid times, close Settings, reopen, and verify the saved values. Ensure observation stays in the same session.
+3. Set a quiet period covering the next few minutes. Use Quick test with a verified marked tab and an explicitly separate visit. After 15 active seconds and a three-second input pause, expect no dot, even with cue mode enabled. Refresh counts to confirm the reason. Open manual Check in and Where was I? successfully. Verify no catch-up as the quiet period ends. Repeat across midnight when practical.
+4. With quiet hours off, repeat Quick test. Click a dot and mute the mark. Refresh counts. Verify both reminder types stay silent for that work, manual recall still shows the mark and no persistent delay changed. Unmute. Remove the mark and mark a different document with the same title. Verify the old choice does not follow it. Repeat with an explicitly linked goal and end the goal.
+5. Stop Quick test. Confirm 900 seconds for return and 1,800 for away. In a regular session qualify for a return dot, then select **Give me longer · save 20 min**. Only the return value should change. In a separate run, choose the corresponding away option. Check that an ignored dot and Dismiss do not change either value. Real cooldowns still apply.
+6. Start a countdown, then save changed timing or enter quiet hours. No pending dot or stale review should be usable. Check **Reset timing only** restores defaults without deleting history, changing mode switches, ending an active break, granting access or unmuting work. Verify session mutes disappear after pausing and restarting. Check persistence through sign-out and sign-in.
+7. With one or two monitors, try keyboard navigation, full screen, DND, lock/unlock and suspend/resume. Confirm no duplicate dot, stale reveal or focus theft. If a sensitive title appears, pause observation and investigate before further use. Restore your chosen timing and mode settings.

@@ -439,7 +439,7 @@ Settings uses the existing private panel pipe. The Shell sends quick-start or qu
 
 | Timing | Ordinary | Quick test |
 | --- | --- | --- |
-| Active departure | 600 s | 15 s |
+| Active departure | 10–60 min, default 10 | 15 s |
 | Stable return | 5 s | 3 s |
 | Cue lifetime | 60 s | 15 s |
 | Later | 30 min | 30 s |
@@ -465,3 +465,13 @@ Python measures monotonic eligible milliseconds. Invalidation suspends accumulat
 Archive validates session, generation, event, opaque candidate, permissions and action. The existing return operation keeps its original wire format. Away messages add `kind=away`. A live offer reserves the existing shared budget until acknowledged or cancelled. Evaluation uses a shadow budget. Settings shows current progress, aggregate counts and the last completed outcome without saving an activity log. The panel and existing character own the passive dot, explicit card, accessible actions and dismissal. Review rechecks access before requesting details. No new database, model job or daemon is involved.
 
 See the [6.4 release report](reports/phase-6-4-away-check-in.md) for coverage and limitations.
+
+## Phase 6.5 · Reminder preferences
+
+The privacy schema adds one GSettings key, `reminder-preferences` of type `(uubuu)`. It holds return and away delays in active minutes, a quiet-hours flag, then the start and end in local minutes from midnight. The default is `(10, 10, false, 1320, 420)`. Settings validates both times and saves the tuple together. Normal **Give me longer** advances one delay by one preset. Missing legacy keys use the old defaults. Invalid tuples suppress automatic prompts until repaired. The backend watches this key independently of history and observation access.
+
+The Python service uses monotonic time for eligibility, stability, snooze and cooldowns. It uses local civil time for the half-open quiet interval. The Shell checks the schedule at delivery, keeps at most one quiet boundary timer while configured, and rechecks local time during existing focus health checks. On a boundary, a settings update or a late callback, invalid reservations cannot release a stale prompt. Quiet hours cover the automatic login question, group suggestions and both reminder types. No automatic model inference, new observer or database change is involved.
+
+A valid displayed cue can set one in-memory mute for the current observation session plus an explicit mark ID, or the current goal ID when unmarked. The service uses these opaque references internally. Settings only receives a scope type and a fresh revision for unmuting. Unmute must match the current session, generation and mute revision. Removing or replacing the mark, changing that goal, clearing activity state or ending the session clears the mute. A timing reset only touches the timing key. Real prompt counts, cooldowns and break state remain in force. Quick test keeps its 15-second thresholds and cannot write a longer interval.
+
+The update manager accepts the previous 59-file manifest. It builds the 60-file version 26 package and reconstructs version 25 from a checked reverse delta before compiling the schemas. Version 24 uses the previous delta after that step. Rollback removes only verified package files absent from the selected version.

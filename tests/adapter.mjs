@@ -967,7 +967,7 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
         conversation:{revision:1}, bubble:{visible:false}};
     const current = {app_id:'random.desktop',event_id:'event',window_ref:'window',title:'Fixture'};
     win = {is_fullscreen:()=>false};
-    const v = {active:true,mode:'titles',session:'s',build:'6.4.0',generation:1,current};
+    const v = {active:true,mode:'titles',session:'s',build:'6.5.0',generation:1,current};
     const o = p.owner = {_view:v,_window:win,_generation:1,_live:true,_idleWatch:1,_pid:1,
         _idleMonitor:{get_idletime:()=>0},_character:pet,_canStart:()=>true};
     p.returnItem = {};
@@ -1105,6 +1105,53 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
     p.acceptedReturn('focus',{...v,build:'6.0.2',reminder:{kind:'away',candidate:'old',delay:1}});
     assert(!p.returning && !dot.visible);
     assert.equal(shown,before+2);
+    // Phase 6.5. Same local-time boundaries as the service, including overnight.
+    p.activityItem = {label:{}};
+    pet.conversation.quiet = () => {};
+    p.quietRange = [1320,420];
+    for (let i = 0; i < 1440; i++)
+        assert.equal(p.quietHours(new Date(2026,0,20,0,i)), i < 420 || i >= 1320);
+    p.quietRange = [510,1020];
+    for (let i = 0; i < 1440; i++)
+        assert.equal(p.quietHours(new Date(2026,0,20,0,i)), i >= 510 && i < 1020);
+    p.quietRange = false;
+    p.lastDisplay = null;
+    start();
+    flush();
+    assert(dot.visible);
+    let timing = [10,10,true,60,60];
+    p.settings.get_value = () => ({deepUnpack:()=>timing});
+    p.readReminderTiming(true);
+    assert(!dot.visible && !p.returning && !p.available() && !p.quietTimer);
+    start();
+    assert(!p.returning);
+    timing = [10,45,true,1320,420];
+    p.readReminderTiming(true);
+    const one = p.quietTimer;
+    assert(one && timers.has(one));
+    p.readReminderTiming(true);
+    assert(!timers.has(one) && timers.has(p.quietTimer));
+    timing = [10,45,false,1320,420];
+    p.readReminderTiming(true);
+    assert(!p.quietHours() && !p.quietTimer && timers.size === initial);
+    let reply, result, delivered = false;
+    p.history = (data,callback) => {
+        if (data.op === 'activities') reply = callback;
+        else result = data;
+    };
+    p.activity({action:'list',automatic:'login'}, () => { delivered = true; });
+    p.timingRevision++;
+    reply({revision:1,reservation:'old',goals:[]});
+    assert.equal(result.action, 'abort-prompt');
+    assert(!delivered);
+    p.reminderStats = {muteRevision:'fresh'};
+    result = null;
+    p.command({op:'unmute-work',session:v.session,data:{revision:'stale'}});
+    assert(!result);
+    p.command({op:'unmute-work',session:v.session,data:{revision:'fresh'}});
+    assert.equal(result.action,'unmute-work');
+    assert.equal(result.revision,'fresh');
+    console.log('PASS  Quiet boundaries, stale login, dot removal, timer cleanup and mute scope');
     console.log('PASS  A07 A08 A20 A24 A26 away idle gate, deadlines, vetoes, cleanup and version mismatch');
     console.log('PASS  Quick progress, stale controls, callback cleanup and regular cooldown');
     console.log('PASS  Return deadline, 1000 cancellations, single display and sharing veto');

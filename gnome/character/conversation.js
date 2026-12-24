@@ -294,13 +294,18 @@ export class Conversation {
     }
 
     resumeCard(data, why) {
+        const preferences = [];
+        if (data.longer && !data.quick)
+            preferences.push(['longer', 'Give me longer · save ' + data.longer + ' min', 'alarm-symbolic']);
+        if (['goal','mark'].includes(data.scope))
+            preferences.push(['mute-work', 'Mute this ' + data.scope + ' for this session', 'notifications-disabled-symbolic']);
         if (data.away) {
             const time = data.seconds >= 60 ? Math.floor(data.seconds/60) + ' active minutes' :
                 data.seconds + ' active seconds';
             this.resume = data.ok ? {
                 page:'resume', heading:'Want to see where you left off?', immediate:true,
                 rows:[['review','Review','document-open-symbolic'],['working','Still working on this','emblem-ok-symbolic'],['break','Taking a break · ' + (data.quick ? '30 s' : '30 min'),'alarm-symbolic'],
-                    ['dismiss','Dismiss','window-close-symbolic']],
+                    ['dismiss','Dismiss','window-close-symbolic'], ...preferences],
                 footer:[['disable','Check in while away → Off']],
             } : {
                 page:'resume', heading:'Where you left off', immediate:true,
@@ -317,7 +322,7 @@ export class Conversation {
         this.resume = data.ok ? {
             page:'resume', heading:'Want to see where you left off?', immediate:true,
             rows:[['review','Review','document-open-symbolic'],['later','Later','alarm-symbolic'],
-                ['dismiss','Dismiss','window-close-symbolic']],
+                ['dismiss','Dismiss','window-close-symbolic'], ...preferences],
             footer:[['disable','Help me resume → Off']],
         } : {
             page:'resume', heading:'Where you left off', immediate:true,
@@ -325,7 +330,7 @@ export class Conversation {
             note:data.note || null,
             meta:why ? (data.window ? 'You returned to the same window and title (tab unverified)' : data.marked ? 'You marked this tab earlier' : 'You linked this tab earlier') +
                 (data.quick ? ' and returned after at least 15 active seconds elsewhere in Quick test.' :
-                    ' and returned after at least 10 active minutes elsewhere.') : null,
+                    ' and returned after at least ' + (data.minutes ?? 10) + ' active minutes elsewhere.') : null,
             footer:[['why','Why?'],['close','Close']],
         };
         this.go('resume');

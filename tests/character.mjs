@@ -596,7 +596,13 @@ console.log('PASS  Check-in, quiet timeout, skip, supporting clues and late resu
 const local = new Character(owner,menu,()=>{});
 local.start();
 assert(!local.dot.visible && !local.dot.reactive && !local.dot.can_focus);
-local.conversation.resumeCard({ok:true},false);
+local.conversation.resumeCard({ok:true,scope:'mark',longer:30},false);
+assert(local.bubble.buttons.has('longer') && local.bubble.buttons.has('mute-work'));
+assert(local.bubble.card.rows.some(([id,label])=>id==='longer' && label.includes('30 min')));
+local.conversation.resumeCard({marked:true,place:'Poster',minutes:45},true);
+assert(local.bubble.card.meta.includes('45 active minutes'));
+local.conversation.resumeCard({ok:true,quick:true,scope:'goal',longer:null},false);
+assert(!local.bubble.buttons.has('longer') && local.bubble.buttons.has('mute-work'));
 assert(local.bubble.buttons.has('review') && !local.bubble.buttons.has('send-question'));
 local.conversation.resumeCard({marked:true,place:'Poster',note:'Check date'},true);
 tick(14000);
@@ -604,7 +610,8 @@ assert(local.bubble.visible && local.bubble.card.note === 'Check date');
 local.bubble.buttons.get('close').grab_key_focus();
 keypress(shell.Clutter.KEY_Escape);
 assert(!local.bubble.visible && !local.conversation.resume);
-local.conversation.resumeCard({ok:true,away:true},false);
+local.conversation.resumeCard({ok:true,away:true,scope:'mark',longer:20},false);
+assert(local.bubble.buttons.has('longer') && local.bubble.buttons.has('mute-work'));
 for (const key of ['working','break','review','dismiss'])
     assert(local.bubble.buttons.has(key));
 local.conversation.resumeCard({away:true,marked:true,window:true,seconds:15,quick:true},true);

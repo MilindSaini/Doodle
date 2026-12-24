@@ -206,8 +206,9 @@ class PackagingTests(unittest.TestCase):
                         for dependency in modules:
                             self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
         self.assertEqual(len(manage.V21), 58)
-        self.assertEqual(set(files)-set(manage.V21), {'companion/proactive.py'})
-        self.assertEqual(len(files), 59)
+        self.assertEqual(set(manage.V25)-set(manage.V21), {'companion/proactive.py'})
+        self.assertEqual(set(files)-set(manage.V25), {'companion/reminder_preferences.py'})
+        self.assertEqual(len(files), 60)
 
     def test_reverse_v21_preserves_extras(self):
         layout = self.layout
@@ -231,20 +232,40 @@ class PackagingTests(unittest.TestCase):
         extra = layout.app/'unowned'
         extra.write_text('sentinel')
         layout.apply('update')
-        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],25)
+        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],26)
         layout.apply('rollback-v24')
         self.assertEqual(set(layout.validate()),set(prior))
         for name,raw in prior.items():
             self.assertEqual(layout.files[name].read_bytes(),raw)
         self.assertEqual(extra.read_text(),'sentinel')
 
+    def test_upgrade_and_rollback_v25(self):
+        layout = self.layout
+        prior = manage.package(v25=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 25)
+        self.assertEqual(set(prior), set(manage.V25))
+        self.assertNotIn(b'reminder-preferences', prior[manage.PRIVACY])
+        with patch('manage.package', return_value=prior):
+            layout.apply('install')
+        sentinel = layout.app/'unowned'
+        sentinel.write_text('keep')
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+        self.assertIn(b'reminder-preferences', layout.files[manage.PRIVACY].read_bytes())
+        layout.apply('rollback-v25')
+        self.assertFalse(layout.files['companion/reminder_preferences.py'].exists())
+        self.assertEqual(set(layout.validate()), set(prior))
+        for name, raw in prior.items():
+            self.assertEqual(layout.files[name].read_bytes(), raw)
+        self.assertEqual(sentinel.read_text(), 'keep')
+
     def test_upgrade_v21(self):
         layout = self.layout
         layout.apply('install')
         manifest = layout.validate()
-        name = 'companion/proactive.py'
-        layout.files[name].unlink()
-        del manifest[name]
+        for name in set(manifest) - set(manage.V21):
+            layout.files[name].unlink()
+            del manifest[name]
         layout.manifest.write_text(json.dumps(manifest))
         self.assertEqual(set(layout.validate()),set(manage.V21))
         layout.apply('update')

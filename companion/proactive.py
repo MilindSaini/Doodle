@@ -1,6 +1,7 @@
 """Bounded, ephemeral return decisions. Callers supply time and accepted evidence."""
 from collections import Counter
 from typing import Callable
+from .reminder_preferences import DEFAULT
 
 
 def strong(row):
@@ -73,6 +74,7 @@ class Returns:
         self.clock = clock
         self.real = Budget()
         self.snooze = None
+        self.preferences = DEFAULT
         self.setting = None
         self.mode('off')
 
@@ -83,9 +85,14 @@ class Returns:
             self.shadow = Budget()
             self.set_quick(False)
 
+    def timing(self, preferences):
+        self.preferences = preferences
+        self.away_target = preferences.threshold_ms('return', quick=self.quick)
+        self.checkin_target = preferences.threshold_ms('away', quick=self.quick)
+
     def set_quick(self, enabled):
         self.quick = enabled
-        self.away_target = 15000 if enabled else 600000
+        self.timing(self.preferences)
         self.stable_target = 3000 if enabled else 5000
         self.cue_limit = 15000 if enabled else 60000
         self.stats.clear()
@@ -317,7 +324,7 @@ class Away:
 
     def snapshot(self):
         return dict(mode=self.setting, reason=self.reason, relationship=self.relationship(),
-                    eligibleMs=self.duration(), threshold=self.r.away_target,
+                    eligibleMs=self.duration(), threshold=self.r.checkin_target,
                     identity=('window' if self.window else 'tab') if self.anchor else 'none',
                     counts=dict(self.counts), lastAttempt=self.last_attempt, onBreak=self.breaking(), selectable=bool(self.key),
                     anchored=bool(self.anchor),
@@ -406,7 +413,7 @@ class Away:
             return
         if self.since is None:
             self.since = now
-            self.deadline = now + max(0,self.r.away_target-self.elapsed)
+            self.deadline = now + max(0,self.r.checkin_target-self.elapsed)
             self.reason = 'separate_confirmed'
 
     def choose(self,t,book,action):

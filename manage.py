@@ -61,7 +61,8 @@ V12 = (*V11, 'companion/hybrid.py', 'companion/hybrid_worker.py',
 V14 = (*V12, 'companion/answers.py', 'doodle_hybrid/topics.py')
 V15 = (*V14, 'companion/intelligence.py')
 V21 = (*V15, 'companion/bge_worker.py', 'doodle_hybrid/discovery.py')
-RUNTIME = (*V21, 'companion/proactive.py')
+V25 = (*V21, 'companion/proactive.py')
+RUNTIME = (*V25, 'companion/reminder_preferences.py')
 
 
 def source_path(name):
@@ -70,10 +71,9 @@ def source_path(name):
     return STRIPS.get(name, ROOT / name)
 
 
-def restore_v24(sources):
-    # v24 was an uncommitted checkout. Apply only verified line ranges to
-    # known runtime entries in memory, before touching the installation.
-    changes = json.loads((ROOT/'docs/reports/6.4.0-to-6.0.2.json').read_text())
+def restore_release(sources, delta_name):
+    # Apply only verified line ranges to known runtime entries in memory.
+    changes = json.loads((ROOT/'docs/reports'/delta_name).read_text())
     check(set(changes) <= set(sources), 'Unexpected rollback file.')
     for name, delta in changes.items():
         raw = sources[name]
@@ -86,7 +86,8 @@ def restore_v24(sources):
         sources[name] = restored
 
 
-def package(rollback=False, *, v24=False):
+def package(rollback=False, *, v24=False, v25=False):
+    check(sum((rollback, v24, v25)) <= 1, 'Choose one rollback target.')
     def read(name):
         path = source_path(name)
         if not rollback:
@@ -98,8 +99,11 @@ def package(rollback=False, *, v24=False):
                                         commit + ':' + str(path.relative_to(ROOT))],
                                        cwd=ROOT, timeout=10)
     sources = {name: read(name) for name in (V21 if rollback else RUNTIME) if name != COMPILED}
+    if v24 or v25:
+        del sources['companion/reminder_preferences.py']
+        restore_release(sources, '6.5.0-to-6.4.0.json')
     if v24:
-        restore_v24(sources)
+        restore_release(sources, '6.4.0-to-6.0.2.json')
     for name in STRIPS:
         data = sources[name]
         check(data.startswith(b'\x89PNG\r\n\x1a\n') and
@@ -183,7 +187,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), set(V25), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]
@@ -217,9 +221,9 @@ class Installation:
         for name in self.files.keys() - installed.keys():
             check(not os.path.lexists(self.files[name]), f'Unowned file at {name}. Refusing changes.')
         rollback = action == 'rollback-v21'
-        if rollback or action == 'rollback-v24':
+        if action.startswith('rollback-'):
             check(set(installed) == set(RUNTIME), 'Expected the complete Phase 6 installation.')
-        sources = package(v24=True) if action == 'rollback-v24' else package(True) if rollback else package()
+        sources = package(rollback, v24=action == 'rollback-v24', v25=action == 'rollback-v25')
         check(json.loads(sources['gnome/metadata.json'])['uuid'] == UUID and
               f'WantedBy={TARGET}' in sources[UNIT].decode().splitlines() and
               f'BusName={BUS}' in sources[UNIT].decode().splitlines(), 'Inconsistent package.')
@@ -239,9 +243,10 @@ class Installation:
             new[cleaner] = integrated
         new[self.manifest] = json.dumps({k: sha256(v).hexdigest() for k, v in sources.items()},
                                         sort_keys=True, indent=2).encode()
-        if rollback:
+        if action.startswith('rollback-'):
             # validate() already checked ownership, digest and symlink status.
-            new[self.files['companion/proactive.py']] = None
+            for name in set(installed) - set(sources):
+                new[self.files[name]] = None
         previous = {path: path.read_bytes() for path in new if path.exists()}
         changed = []
         try:
@@ -352,7 +357,7 @@ def main(action):
                           Path(os.getenv('XDG_CONFIG_HOME') or home / '.config'))
     if action == 'doctor':
         return layout.doctor()
-    check(action in ('install', 'update', 'uninstall', 'rollback-v21', 'rollback-v24'), 'Unknown operation.')
+    check(action in ('install', 'update', 'uninstall', 'rollback-v21', 'rollback-v24', 'rollback-v25'), 'Unknown operation.')
     check(os.geteuid() != 0, 'Run as the desktop user without sudo.')
     os.umask(0o077)
     if action != 'uninstall':

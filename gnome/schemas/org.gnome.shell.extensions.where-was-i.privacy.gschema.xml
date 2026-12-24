@@ -1,5 +1,10 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.where-was-i.privacy" path="/org/gnome/shell/extensions/where-was-i/privacy/">
+    <key name="reminder-preferences" type="(uubuu)">
+      <default>(10, 10, false, 1320, 420)</default>
+      <summary>Return and away delays in minutes and optional local quiet hours</summary>
+      <description>Two delays, quiet hours enabled, and start and end minutes from local midnight.</description>
+    </key>
     <key name="away-assistance" type="s">
       <choices><choice value="off"/><choice value="evaluate"/><choice value="cue"/></choices>
       <default>'off'</default>

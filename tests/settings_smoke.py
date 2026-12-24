@@ -35,6 +35,22 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window = Settings(None, source)
     window.present()
     settle()
+    from companion import reminder_preferences as timing
+    assert privacy.get_user_value(timing.KEY) is None
+    window.return_delay.set_selected(1)
+    window.checkin_delay.set_selected(4)
+    window.quiet_switch.set_active(True)
+    window.quiet_start.set_text('23:15')
+    window.quiet_end.set_text('23:15')
+    window.save_reminder_timing()
+    assert privacy.get_user_value(timing.KEY) is None
+    window.quiet_end.set_text('06:20')
+    window.save_reminder_timing()
+    assert timing.read_preferences(privacy) == timing.Preferences(15,45,True,1395,380)
+    window.reset_reminder_timing()
+    assert privacy.get_user_value(timing.KEY) is None
+    assert not window.quiet_switch.get_active()
+    assert privacy.get_value('permissions').unpack() == {'fixture.desktop':'titles'}
     assert not window.retrieval.get_selected() and not window.sharing.get_active()
     assert not window.summary_sharing.get_active()
     window.summary_sharing.set_active(True)

@@ -88,13 +88,17 @@ class Dispatch(unittest.TestCase):
         remove.assert_called_once_with(77)
         self.s.bus.emit_signal.assert_called_once()
 
-    def return_sequence(self, mode, quick=False):
+    def return_sequence(self, mode, quick=False, prefs=None, away_ms=600000):
         from companion.history import Archive
         self.s.registry = None
         settings = Mock()
+        settings.props.settings_schema.has_key.side_effect = lambda key: key != 'reminder-preferences'
         settings.get_boolean.return_value = False
         settings.get_value.return_value.unpack.return_value = {}
         settings.get_string.side_effect = lambda key: mode if key == 'return-assistance' else ''
+        if prefs is not None:
+            settings = prefs
+            settings.set_string('return-assistance', mode)
         with patch('companion.history.preferences',return_value=settings), patch(
                 'companion.history.Writer',side_effect=AssertionError('Unexpected storage')):
             a = self.s.archive = Archive(self.s)
@@ -122,7 +126,7 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(snapshot['reason'],'away')
             self.ms += 1
         else:
-            self.ms += 600000
+            self.ms += away_ms
         v = visit()
         self.assertIsNone(a.writer)
         if mode == 'off':
@@ -239,8 +243,188 @@ class Dispatch(unittest.TestCase):
         self.reminder('check')
         self.reminder('shown')
         self.assertFalse(self.reminder('review')['marked'])
+        self.assertEqual(self.reminder('mute-work')['stats']['workMute'], 'goal')
         activity('finish',id=a.book.current()['id'])
+        self.assertNotIn('workMute', self.control('stats'))
         self.assertFalse(self.reminder('review'))
+
+    def test_timing_service_reuses_real_schema_and_preserves_state(self):
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        settings = settings_for(self)
+        timing.apply_preferences(settings, timing.Preferences(15,45))
+        a = self.return_sequence('cue', prefs=settings, away_ms=900000)
+        session, mark = self.s.timeline.session, self.s.timeline.mark.copy()
+        self.assertTrue(self.reminder('check')['offer'])
+        self.assertTrue(self.reminder('shown')['ok'])
+        self.assertEqual(self.reminder('open')['longer'], 20)
+        self.assertEqual(self.reminder('review')['minutes'], 15)
+        self.assertEqual(self.reminder('longer')['stats']['awayTarget'], 1200000)
+        self.assertEqual(timing.read_preferences(settings), timing.Preferences(20,45))
+        self.assertFalse(self.reminder('longer'))
+        self.assertEqual(self.s.timeline.session, session)
+        self.assertEqual(self.s.timeline.mark, mark)
+        self.assertEqual(a.returns.real.count, 1)
+        self.assertFalse(a.returns.real.available(self.ms+1799999))
+        self.assertTrue(timing.reset_preferences(settings))
+        self.assertEqual(a.returns.away_target, 600000)
+        self.assertEqual(a.returns.real.count, 1)
+        self.assertEqual(settings.get_string('return-assistance'), 'cue')
+
+    def test_mark_mute_and_stale_undo(self):
+        a = self.return_sequence('cue')
+        self.assertFalse(self.reminder('mute-work'))
+        self.reminder('check')
+        self.assertFalse(self.reminder('mute-work'))
+        self.reminder('shown')
+        result = self.reminder('mute-work')['stats']
+        self.assertEqual(result['workMute'], 'mark')
+        self.assertNotIn('Community poster', str(result))
+        self.assertNotIn(self.s.timeline.mark['event_id'], str(result))
+        self.assertFalse(self.reminder('review'))
+        self.assertIn('workMute', self.control('unmute-work',revision='00000000-0000-0000-0000-000000000000'))
+        self.assertNotIn('workMute', self.control('unmute-work',revision=result['muteRevision']))
+        self.assertEqual(a.returns.real.count, 1)
+        self.assertTrue(self.s.timeline.mark)
+        self.assertFalse(a.candidate)
+
+    def test_quiet_at_reserved_or_visible_or_waiting(self):
+        from datetime import datetime
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        from unittest.mock import patch
+        for stage in ('waiting','reserved','visible'):
+            with self.subTest(stage=stage):
+                settings = settings_for(self)
+                timing.apply_preferences(settings,timing.Preferences(quiet=True))
+                with patch('companion.history.datetime') as local:
+                    local.now.return_value = datetime(2026,12,24,21,59)
+                    a = self.return_sequence('cue', prefs=settings)
+                    if stage != 'waiting':
+                        self.assertTrue(self.reminder('check')['offer'])
+                    if stage == 'visible':
+                        self.assertTrue(self.reminder('shown')['ok'])
+                    local.now.return_value = datetime(2026,12,24,22,0)
+                    for action in ('check','shown','review','mute-work','longer'):
+                        self.assertFalse(self.reminder(action))
+                    self.assertEqual(self.control('stats')['quiet'], 'quiet_hours')
+                    self.assertEqual(a.returns.real.count, int(stage == 'visible'))
+                    self.assertIsNone(a.returns.real.hold)
+                    self.assertIsNone(a.candidate)
+                    self.assertTrue(self.step('recall')['mark'])
+                    local.now.return_value = datetime(2026,12,25,7,0)
+                    self.assertFalse(self.reminder('check'))
+                    live = self.control('stats')
+                    self.assertNotIn('quiet', live)
+                    self.assertEqual(live['reason'], 'quiet_ended')
+
+    def test_schedule_suppresses_automatic_only(self):
+        from datetime import datetime
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        settings = settings_for(self)
+        a = self.return_sequence('cue',prefs=settings)
+        settings.set_boolean('daily-check-in', True)
+        a.local_time = lambda: datetime(2026,12,24,23,59)
+        t = self.s.timeline
+        def activity(**extra):
+            results = []
+            a.request(dict(op='activities',action='list',session=t.session,
+                           generation=t.generation,**extra),results.append)
+            return results[0]
+        first = activity(automatic='login')['reservation']
+        timing.apply_preferences(settings, timing.Preferences(quiet=True))
+        self.assertFalse(activity(automatic='login'))
+        self.assertTrue(activity()['revision'])
+        self.control('commit-prompt', candidate=first)
+        self.assertEqual(a.returns.real.count,0)
+        self.assertIsNone(a.returns.real.hold)
+        self.assertFalse(self.reminder('open'))
+        timing.reset_preferences(settings)
+        self.assertTrue(activity(automatic='login')['reservation'])
+
+    def test_bad_timing_blocks_automatic_and_reset_recovers(self):
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        from gi.repository import GLib
+        settings = settings_for(self)
+        a = self.return_sequence('cue',prefs=settings)
+        settings.set_value(timing.KEY,GLib.Variant(timing.VARIANT,(10,15,True,900,900)))
+        self.assertEqual(self.control('stats')['quiet'],'invalid_timing')
+        self.assertFalse(self.reminder('check'))
+        self.assertTrue(self.step('recall')['mark'])
+        timing.reset_preferences(settings)
+        self.assertNotIn('quiet',self.control('stats'))
+        self.assertEqual(a.returns.real.count,0)
+
+    def test_dismissal_expiry_and_quick_test_never_save(self):
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        for action in ('ignore','dismiss','longer'):
+            settings = settings_for(self)
+            timing.apply_preferences(settings, timing.Preferences(30,60))
+            a = self.return_sequence('cue',quick=True,prefs=settings)
+            self.ms += 1
+            self.reminder('check')
+            self.reminder('shown')
+            self.assertIsNone(self.reminder('open')['longer'])
+            if action == 'ignore':
+                self.ms += 15001
+                self.assertFalse(self.reminder('longer'))
+            else:
+                self.reminder(action)
+            self.control('quick-stop')
+            self.assertEqual(a.returns.away_target,1800000)
+            self.assertEqual(a.returns.checkin_target,3600000)
+            self.assertEqual(timing.read_preferences(settings),timing.Preferences(30,60))
+            self.assertIsNone(a.work_mute)
+
+    def test_reminder_wire_validates_owner_revision_and_reply(self):
+        import json
+        from gi.repository import GLib
+        from companion.service import PATH, V2
+        self.return_sequence('cue')
+        self.s.challenge = None
+        self.reminder('check')
+        self.reminder('shown')
+
+        def send(sender, data):
+            invocation = Mock()
+            self.s.request(None, sender, PATH, V2, 'History',
+                           GLib.Variant('(s)', (json.dumps(data),)), invocation)
+            return invocation
+
+        request = dict(self.req,action='mute-work')
+        denied = send(':1.2', request)
+        denied.return_dbus_error.assert_called_once()
+        self.assertNotIn('workMute', self.control('stats'))
+        receipt = send(self.s.owner, request)
+        result = json.loads(receipt.return_value.call_args.args[0].unpack()[0])['stats']
+        self.assertEqual(result['workMute'], 'mark')
+        self.assertNotIn('Community poster',str(result))
+        undo = dict(op='reminder',action='unmute-work',session=self.req['session'],
+                    generation=self.req['generation'],revision=result['muteRevision'])
+        for extra in ({'generation':-1},{'session':'stale'},{'revision':12},{'extra':1}):
+            send(self.s.owner, dict(undo,**extra)).return_dbus_error.assert_called_once()
+            self.assertIn('workMute',self.control('stats'))
+        send(self.s.owner, undo).return_value.assert_called_once()
+        self.assertNotIn('workMute',self.control('stats'))
+
+    def test_new_timing_invalidates_old_choice_without_resetting_break_or_budget(self):
+        from tests.test_reminder_settings import settings_for
+        from companion import reminder_preferences as timing
+        settings = settings_for(self)
+        a = self.return_sequence('cue',prefs=settings)
+        self.reminder('check')
+        self.reminder('shown')
+        self.assertEqual(self.reminder('open')['longer'],15)
+        a.away.break_until = self.ms + 10000
+        timing.apply_preferences(settings,timing.Preferences(30,15))
+        self.assertFalse(self.reminder('longer'))
+        self.assertTrue(a.away.breaking())
+        self.assertEqual(timing.read_preferences(settings),timing.Preferences(30,15))
+        self.assertEqual(a.returns.real.count,1)
+        self.assertFalse(a.returns.real.available(self.ms))
 
     def test_shared_login_and_return_budget(self):
         a = self.return_sequence('cue')

@@ -26,6 +26,7 @@ class HistoryIntegration(unittest.TestCase):
         self.options = {'history':False, 'all-apps':False, 'history-titles':True, 'history-notes':True}
         self.grants = {'code.desktop':'titles', 'terminal.desktop':'titles'}
         self.preferences = Mock()
+        self.preferences.props.settings_schema.has_key.side_effect = lambda key: key != 'reminder-preferences'
         self.preferences.get_boolean.side_effect = self.options.get
         self.preferences.get_value.return_value.unpack.side_effect = lambda: self.grants.copy()
         self.preferences.get_string.return_value = ''

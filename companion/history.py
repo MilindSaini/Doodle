@@ -1,6 +1,6 @@
 """Local history bridge. Main-loop state only; the Writer owns SQLite."""
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 from types import SimpleNamespace
 from .summaries import Summaries
@@ -14,6 +14,7 @@ from doodle_memory import FocusTracker, GLibHeartbeat, Writer, default_root, RET
 from doodle_memory.store import _ref
 from .events import ID, require, token, TOKEN, integer
 from .proactive import Returns, Away
+from . import reminder_preferences as timing
 
 SCHEMA = 'org.gnome.shell.extensions.where-was-i.privacy'
 KEYS = ('history', 'history-titles', 'history-notes', 'permissions', 'all-apps')
@@ -59,8 +60,8 @@ class Archive:
         self.service = service
         self.returns = Returns(lambda: time.monotonic_ns() // 1000000)
         self.away = Away(self.returns)
-        self.away_token = self.choice = None
-        self.candidate = self.prompt = None
+        self.local_time = datetime.now
+        self.timing = timing.DEFAULT
         self.clear_activities()
         self.settings = preferences()
         self.writer = self.tracker = self.timer = self.session = self.marker = None
@@ -75,6 +76,9 @@ class Archive:
         self.live = self.last = None
         self.reset_health()
         if self.settings:
+            if self.settings.props.settings_schema.has_key(timing.KEY):
+                self.settings.connect('changed::' + timing.KEY, self.timing_changed)
+                self.timing_changed()
             if self.settings.props.settings_schema.has_key('return-assistance'):
                 self.settings.connect('changed::return-assistance', self.return_mode)
                 self.settings.connect('changed::mute-suggestions', self.return_mode)
@@ -85,7 +89,81 @@ class Archive:
                 self.settings.connect('changed::' + key, self.configure)
             self.configure()
 
+    def timing_changed(self, *_):
+        value = timing.read_preferences(self.settings)
+        if value != self.timing:
+            self.timing = value
+            self.returns.timing(value or timing.DEFAULT)
+            self.suspend_reminders(self.quiet_reason() or 'timing_changed')
+
+    def quiet_reason(self):
+        if self.timing is None:
+            return 'invalid_timing'
+        if self.timing.quiet and self.timing.is_quiet(self.local_time()):
+            return 'quiet_hours'
+        return None
+
+    def work_scope(self):
+        t = self.service.timeline
+        if t.session:
+            if t.mark:
+                return t.session, 'mark', t.mark['event_id']
+            goal = self.book.current()
+            if goal:
+                return t.session, 'goal', goal['id']
+        return None
+
+    def muted_work(self):
+        if self.work_mute and self.work_mute[0] != self.work_scope():
+            self.work_mute = None
+        return self.work_mute
+
+    def suspend_reminders(self, reason):
+        # Invalidate capability tokens and elapsed time without touching history,
+        # anchors, scoped decisions, an existing break or the real display budget.
+        r, a = self.returns, self.away
+        self.candidate = self.away_token = self.choice = None
+        # A work mute is narrower than quiet hours. Keep any independent
+        # daily check-in reservation, if one is in flight.
+        if reason != 'work_muted' or not self.prompt:
+            self.prompt = r.real.hold = None
+        r.cancel()
+        r.away = r.completed = r.stable_completed = 0
+        r.reason = reason
+        a.clear(reason)
+        a.undo = a.feedback = None
+
+    def reminder_options(self, kind):
+        value = self.timing
+        work = self.work_scope()
+        later = value.longer(kind) if value and not self.returns.quick else None
+        if later and not timing.writable(self.settings):
+            later = None
+        return dict(ok=True, quick=self.returns.quick, away=kind == 'away',
+                    scope=work[1] if work else None,
+                    longer=later.threshold_ms(kind)//60000 if later else None)
+
+    def feedback(self, kind, action):
+        # Only reached after validating the displayed cue and its current evidence.
+        if action == 'mute-work':
+            scope = self.work_scope()
+            if not scope:
+                return {}
+            self.work_mute = scope, token()
+            self.suspend_reminders('work_muted')
+        else:
+            if self.returns.quick or not self.timing:
+                return {}
+            updated = self.timing.longer(kind)
+            if not updated or timing.read_preferences(self.settings) != self.timing:
+                return {}
+            if not timing.apply_preferences(self.settings, updated):
+                return dict(error='timing_unwritable')
+            self.timing_changed()
+        return dict(stats=self.return_stats())
+
     def reset_returns(self):
+        self.work_mute = None
         self.cancel_return()
         self.away.break_until = 0
         self.away.mode(self.away.setting)
@@ -130,6 +208,8 @@ class Archive:
         r = self.returns
         if op in ('start','off'):
             self.reset_returns()
+        if op in ('mark','unmark','goal'):
+            self.muted_work()
         if not self.reminders_on() or op == 'recall':
             return
         if op == 'gap':
@@ -154,8 +234,11 @@ class Archive:
             r.away = 0
             r.since = None
             r.reason = 'break'
+        blocked = self.quiet_reason() or ('work_muted' if self.muted_work() else None)
         if self.settings and self.settings.get_boolean('mute-suggestions'):
             self.cancel_return('muted')
+        elif blocked:
+            self.suspend_reminders(blocked)
         view['returnStats'] = self.return_stats()
         goal = self.book.current()
         if op in ('goal','notes','mark') and (r.anchor or a.anchor) and goal:
@@ -188,7 +271,19 @@ class Archive:
 
     def return_stats(self):
         r = self.returns
+        quiet = self.quiet_reason()
+        muted = self.muted_work()
+        if quiet:
+            self.suspend_reminders(quiet)
+        else:
+            for engine in (r, self.away):
+                if engine.reason == 'quiet_hours':
+                    engine.reason = 'quiet_ended'
         stats = r.snapshot(self.service.timeline)
+        if muted:
+            stats.update(workMute=muted[0][1], muteRevision=muted[1], reason='work_muted')
+        if quiet:
+            stats.update(quiet=quiet, reason=quiet)
         if self.away.setting != 'off' or self.away.breaking():
             stats['away'] = self.away.snapshot()
             stats['choice'] = self.choice
@@ -208,6 +303,16 @@ class Archive:
         fields.update(('session','generation'))
         require(integer(data['generation']) and data['generation'] == t.generation and
                 data['session'] == t.session)
+        if action == 'unmute-work':
+            require(t.session and t.mode == 'titles' and set(data) == fields | {'revision'}
+                    and type(data['revision']) is str and TOKEN.fullmatch(data['revision']))
+            if self.muted_work() and self.work_mute[1] == data['revision']:
+                self.work_mute = None
+                self.suspend_reminders('timing_changed')
+            return self.return_stats()
+        quiet = self.quiet_reason()
+        if quiet:
+            self.suspend_reminders(quiet)
         if data.get('kind') == 'away':
             return self.away_action(data)
         if action in ('quick-start','quick-stop'):
@@ -246,7 +351,8 @@ class Archive:
                         r.real.count += 1
             return {}
         fields.add('event')
-        require(set(data) == fields and action in ('check','shown','abort','review','later','dismiss','open')
+        require(set(data) == fields and action in ('check','shown','abort','review','later','dismiss','open',
+                                                      'mute-work','longer')
                 and type(data['event']) is str and TOKEN.fullmatch(data['event']))
         if self.away_token or not self.candidate or key != self.candidate[0] or not t.key() or data['event'] != t.key()[-1]:
             return {}
@@ -312,16 +418,18 @@ class Archive:
             return dict(ok=True)
         elif stage in ('shown','reviewed'):
             if action == 'open':
-                return dict(ok=True)
+                return self.reminder_options('return')
+            if action in ('mute-work','longer'):
+                return self.feedback('return', action)
             if action == 'review':
                 if stage == 'shown':
                     r.stats['reviewed'] += 1
                 self.candidate = key,'reviewed',expiry
                 r.reason = 'reviewed'
                 if r.window_match:
-                    return dict(quick=r.quick, marked=True, window=True, place=t.mark['title'],
+                    return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=True, window=True, place=t.mark['title'],
                                 note=t.mark['note'])
-                return dict(quick=r.quick, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',
+                return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',
                             note=(t.mark or goal)['note'])
             if action in ('later','dismiss'):
                 if action == 'later':
@@ -350,7 +458,7 @@ class Archive:
                 'busy','dnd','muted','no_monitor','context_changed','cooldown','no_indicator','menu',
                 'check_failed','cue_expired','closed','selection_changed','waiting_pause','idle_unknown'))
         require(set(data)==fields and action in ('separate','related','undo','check','abort',
-                'shown','open','review','working','break','dismiss') and
+                'shown','open','review','working','break','dismiss','mute-work','longer') and
                 all(type(data[k]) is str and TOKEN.fullmatch(data[k]) for k in ('event','candidate')))
         key = data['candidate']
         choosing = action in ('separate','related','undo')
@@ -416,7 +524,9 @@ class Archive:
             return dict(ok=True)
         elif stage in ('shown','reviewed'):
             if action=='open':
-                return dict(ok=True,away=True,quick=r.quick)
+                return self.reminder_options('away')
+            if action in ('mute-work','longer'):
+                return self.feedback('away', action)
             if action=='review':
                 if stage=='shown':
                     a.counts['reviewed'] += 1
@@ -928,6 +1038,7 @@ class Archive:
         listen(list(jobs.values())[-1], complete)
 
     def clear_activities(self):
+        self.work_mute = None
         self.cancel_return()
         self.book = Activities()
         self.span_ids = {}
@@ -989,6 +1100,8 @@ class Archive:
                 return
             deferred = []
             automatic = data.get('automatic') if action in ('list','check') else None
+            if automatic and self.quiet_reason():
+                return reply({})
             state = book.review(items, t.segment, action == 'check', deferred if automatic else None)
             if state and automatic:
                 if (automatic != ('login' if action == 'list' else 'guess') or not self.settings or
@@ -1021,6 +1134,7 @@ class Archive:
                 if item['event_id'] in data.get('items', []):
                     require(self.reviewed.get(item['event_id']) == stamp(item))
             book.change(data, items, self.session or self.manual_session)
+            self.muted_work()
             self.cancel_return()
             if data.get('action') == 'detach':
                 for event in data['items']:

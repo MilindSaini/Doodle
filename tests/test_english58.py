@@ -328,7 +328,7 @@ class Packaging(unittest.TestCase):
             sentinel.write_text('preserve')
             layout.apply('uninstall')
             self.assertTrue(sentinel.exists())
-            self.assertEqual(len(manifest),59)
+            self.assertEqual(len(manifest),60)
 
     def test_worker_deadline_and_private_pipe(self):
         from companion import bge_worker as b

@@ -173,7 +173,7 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), s
     denied(lambda: command(actor, 'titles'))
     from uuid import uuid4
     state = dispatch(actor, dict(start,all_apps=True))
-    assert state['build']=='6.4.0'
+    assert state['build']=='6.5.0'
     canary = uuid4().hex
     visit(sample('Viewer',canary,app_id='test.viewer.desktop',category='Office'))
     assert not state['current'] and canary not in json.dumps(state)

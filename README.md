@@ -2,7 +2,16 @@
 
 Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
 
-**Doodle 6.4.0 · extension 25** adds optional check-ins while you are still away from marked work. [Test results, update and rollback](docs/reports/phase-6-4-away-check-in.md) · [Return reminders](#help-me-resume)
+**Doodle 6.5.0 · extension 26** adds timing preferences, quiet hours and a temporary mute for one mark or goal. [Update and rollback guide](docs/reports/phase-6-5-preferences.md) · [Desktop checklist](docs/verification.md#phase-65-owner-checks) · [Return reminders](#help-me-resume)
+
+## Reminder timing
+
+Open **Settings → Desktop → Reminder timing**. Set a minimum absence for a reminder after returning and a separate delay for a check-in while away. Both start at 10 active minutes. Choose 10, 15, 20, 30, 45 or 60 minutes. Press **Save timing**. Enabling the reminders themselves is a separate choice in **Check-in and suggestions**.
+
+- **Quiet hours** silence automatic check-ins, group suggestions and reminder dots. Enter 24-hour local times. For example, 22:00 through 07:00 includes 22:00 and ends at 07:00. Both times must differ when enabled. Manual questions and recall still work. Quiet hours do not pause observation. Use Pause before sensitive work.
+- **Give me longer** on a normal dot saves the displayed delay for that reminder type across all work. This choice is hidden in Quick test, at 60 minutes or when the key is locked. Dismissing or ignoring a dot never changes your timing.
+- **Mute this mark** or **Mute this goal** silences both reminder types for the current mark or goal until it changes or the observation session ends. Open Desktop, press **Refresh counts**, then use **Unmute** in Reminder timing. The mute uses an opaque reference in memory. It never matches by title.
+- **Reset timing only** restores the timing defaults. Mutes, mode switches, breaks, cooldowns, permissions, marks and saved history are separate. A timing change discards any pending reminder. Start a fresh departure and, for an isolated visit, explicitly select Separate again.
 
 ## Check in while away
 
@@ -13,7 +22,7 @@ This option starts **Off**. It works without history or AI. Doodle only starts c
 3. Switch to another approved task. In the Doodle panel choose **Separate from this goal**. Check the scope shown on the button. A visit applies only here. Linked activities cover explicit members of that pair while the anchor and links remain valid. **Related to this goal** and **Undo** let you correct a choice.
 4. Stay in the separate task for 15 active seconds. Pause input for three seconds near the end. Then check **Refresh counts** in Desktop. Expect one **would show** with no dot. Opening Settings early can interrupt the test.
 5. Select **Show a quiet reminder**, start a fresh Quick test and repeat from the mark. Stay away. Click the stationary dot or use **Review check-in** in the panel. **Review** shows the permitted place and any saved next step. **Why?** explains the timing. You can also choose **Still working on this**, **Taking a break** or **Dismiss**. A break leaves observation unchanged. Use **End break** in the panel to end it early.
-6. Stop Quick test. Normal timing is ten active minutes. The input pause can occur at the threshold or within the next minute (15 seconds in Quick test). A break and the shared cooldown each last 30 minutes (30 seconds in Quick test). At most three automatic displays are allowed per observation session. A displayed check-in suppresses a second automatic reminder on that return.
+6. Stop Quick test. Normal timing defaults to ten active minutes. The input pause can occur at the threshold or within the next minute (15 seconds in Quick test). A break and the shared cooldown each last 30 minutes (30 seconds in Quick test). At most three automatic displays are allowed per observation session. A displayed check-in suppresses a second automatic reminder on that return.
 
 If the option is missing, check the active title session and both build numbers. If the dot is missing, check the last attempt, mute, Do Not Disturb, fullscreen, character and bubble visibility, and the shared budget. Manual **Where was I?** remains available.
 
@@ -30,7 +39,7 @@ Turn the switch off to pause and clear the live session. The next ordinary start
 Choose **Settings → Desktop → Check-in and suggestions → Help me resume**. Off is the default. Test quietly counts opportunities in memory. Show a quiet reminder enables a static dot. The setting grants no observation, history or AI access. Mute proactive questions overrides reminders.
 
 1. Use a permitted native app with selected-label access and a verified tab identifier. Mark that tab after selection settles. Optionally save a next step in Session.
-2. Spend at least ten active minutes in other permitted work. Return to the same tab for five stable seconds. Idle, uncertain selections and sensitive gaps can invalidate the run. A title by itself cannot qualify.
+2. Spend the configured minimum time in other permitted work (ten active minutes by default). Return to the same tab for five stable seconds. Idle, uncertain selections and sensitive gaps can invalidate the run. A title by itself cannot qualify.
 3. In Test quietly, use **Refresh counts** in Desktop. In cue mode, click the dot or choose **Review return reminder** in the panel. Only **Review** reveals the approved place and optional note. **Why?** explains the match. **Later** snoozes the anchor for 30 minutes. **Dismiss** closes this return. Both require a fresh departure to qualify again.
 
 ### Quick test

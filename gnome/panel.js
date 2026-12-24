@@ -162,6 +162,11 @@ class Panel {
             this.cancelReturn();
             this.setReturnStats(null);
         }));
+        if (this.settings.settings_schema?.has_key?.('reminder-preferences')) {
+            this.settingIds.push(this.settings.connect('changed::reminder-preferences', () =>
+                this.readReminderTiming(true)));
+            this.readReminderTiming(false);
+        }
         this.settingIds.push(this.settings.connect('changed::mute-suggestions', () => {
             this.cancelReturn(false, 'muted');
             this.setReturnStats(null);
@@ -383,13 +388,15 @@ class Panel {
             this.cancelReturn();
         const generation = owner._generation;
         const request = ++this.activityRequest;
+        const timingRevision = this.timingRevision;
         const session = owner._view?.session ?? null;
         this.history({...data, op: 'activities', session, generation}, state => {
-            if (state.reservation && (request !== this.activityRequest || generation !== owner._generation ||
+            const silenced = data.automatic && (timingRevision !== this.timingRevision || this.quietHours());
+            if (state.reservation && (silenced || request !== this.activityRequest || generation !== owner._generation ||
                 session !== (owner._view?.session ?? null)))
                 this.history({op:'presentation', action:'abort-prompt', generation, session,
                     candidate:state.reservation}, () => {});
-            if (request !== this.activityRequest || generation !== owner._generation ||
+            if (silenced || request !== this.activityRequest || generation !== owner._generation ||
                 session !== (owner._view?.session ?? null))
                 return;
             if (!state.revision) {
@@ -476,7 +483,8 @@ class Panel {
         const labels = {would_show:'Passed', shown:'Dot ready', reviewed:'Reviewed',
             at_anchor:'Marked', note_saved:'Marked', too_short:'Too soon', pending:'Checking',
             cooldown:'Cooldown', session_limit:'Limit reached', muted:'Muted', idle:'Idle',
-            related:'Related', snoozed:'Snoozed', gap:'Check access', cue_expired:'Expired'};
+            work_muted:'Work muted', quiet_hours:'Quiet hours', invalid_timing:'Reset timing',
+            quiet_ended:'Quiet hours ended', timing_changed:'Timing saved', related:'Related', snoozed:'Snoozed', gap:'Check access', cue_expired:'Expired'};
         const support = {verified:'Tab ready', window_ready:'Window ready', pending:'Checking', permission:'Check access',
             app_only:'App only', no_focus:'Waiting', inaccessible:'No access'};
         const checking = stats.away?.reason === 'separate_confirmed' && stats.active;
@@ -489,7 +497,9 @@ class Panel {
         const tick = () => {
             this.progressTimer = 0;
             let text = labels[stats.reason] ?? 'See Settings';
-            if (timed) {
+            if (stats.quiet || stats.workMute) {
+                text = labels[stats.quiet || 'work_muted'];
+            } else if (timed) {
                 const ms = elapsed + (GLib.get_monotonic_time() - start) / 1000;
                 text = checking ? 'Pause input' : away ? 'Return now' : 'Checking';
                 if (ms < target) {
@@ -563,8 +573,12 @@ class Panel {
             this.settings.set_string(r.away ? 'away-assistance' : 'return-assistance','off');
             return this.cancelReturn();
         }
-        if (r.away && ['working','break','dismiss'].includes(action)) {
+        if (['mute-work','longer'].includes(action) ||
+            (r.away && ['working','break','dismiss'].includes(action))) {
             this.history({...r.request,action}, reply => {
+                if (reply.error === 'timing_unwritable' && this.owner._generation === r.request.generation &&
+                    this.owner._view?.session === r.request.session)
+                    this.owner._answer.text = 'Could not save reminder timing. Check Settings.';
                 if (reply.stats && this.owner._generation === r.request.generation &&
                     this.owner._view?.session === r.request.session) {
                     this.setReturnStats(reply.stats);
@@ -615,7 +629,7 @@ class Panel {
 
     captureChoice() {
         const v = this.owner._view, stats = this.reminderStats;
-        const active = v?.build === '6.4.0' && v.active && stats?.away?.selectable && stats.choice;
+        const active = v?.build === '6.5.0' && v.active && stats?.away?.selectable && stats.choice;
         this.choiceScope = v ? {session:v.session,generation:v.generation,
             event:v.current?.event_id, candidate:stats?.choice, window:this.owner._window} : null;
         this.relationHelp.visible = Boolean(active || stats?.away?.onBreak);
@@ -700,6 +714,69 @@ class Panel {
         return false;
     }
 
+    readReminderTiming(changed) {
+        // Match the service's closed set. An invalid schedule must never authorize a cue.
+        this.quietRange = null;
+        try {
+            const [back, away, enabled, start, end] =
+                this.settings.get_value('reminder-preferences').deepUnpack();
+            const delays = [10, 15, 20, 30, 45, 60];
+            if (delays.includes(back) && delays.includes(away) && typeof enabled === 'boolean' &&
+                [start, end].every(t => Number.isInteger(t) && t >= 0 && t < 1440) &&
+                (!enabled || start !== end))
+                this.quietRange = enabled ? [start, end] : false;
+        } catch {
+            // Keep automatic prompts off until valid settings arrive.
+        }
+        this.syncQuiet(changed);
+    }
+
+    quietHours(now = new Date()) {
+        if (!this.quietRange)
+            return this.quietRange === null;
+        const [start, end] = this.quietRange;
+        const minute = now.getHours() * 60 + now.getMinutes();
+        return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+    }
+
+    syncQuiet(changed = false, now = new Date()) {
+        const quiet = this.quietHours(now);
+        const switched = this.wasQuiet !== quiet;
+        const offset = now.getTimezoneOffset();
+        if (!changed && !switched && this.quietOffset === offset && this.quietTimer)
+            return;
+        this.wasQuiet = quiet;
+        this.quietOffset = offset;
+        if (this.quietTimer)
+            GLib.Source.remove(this.quietTimer);
+        this.quietTimer = 0;
+        if (changed || switched)
+            this.timingRevision = (this.timingRevision ?? 0) + 1;
+        if (changed || (quiet && switched)) {
+            this.cancelReturn(false, 'muted');
+            this.setReturnStats(null);
+            this.owner._character?.conversation?.quiet();
+            this.badge = null;
+            this.activityItem.label.text = 'Current activity';
+        }
+        // Drop pending time even when no window changed at the quiet boundary.
+        if ((switched || changed) && this.owner._view?.build === '6.5.0')
+            this.command({op:'reminder-stats', session:this.owner._view.session});
+        if (this.quietRange) {
+            const minute = this.quietRange[quiet ? 1 : 0];
+            const next = new Date(now.getTime());
+            next.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+            if (next <= now)
+                next.setDate(next.getDate() + 1);
+            this.quietTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                Math.max(1, next.getTime() - now.getTime()), () => {
+                    this.quietTimer = 0;
+                    this.syncQuiet();
+                    return GLib.SOURCE_REMOVE;
+                });
+        }
+    }
+
     enabled() {
         return this.assistance() !== 'off' || this.assistance(true) !== 'off';
     }
@@ -734,7 +811,7 @@ class Panel {
         if (this.returnTimer)
             GLib.Source.remove(this.returnTimer);
         this.returnTimer = 0;
-        if (hard && o._view?.build === '6.4.0' && this.enabled())
+        if (hard && o._view?.build === '6.5.0' && this.enabled())
             this.history({op:'reminder',action:'cancel',reason,session:o._view.session,
                 generation:o._generation}, () => {});
         else if (r)
@@ -752,7 +829,7 @@ class Panel {
             return false;
         };
         if (!o._live || o._sleeping || o._locked || o._blank || !v?.active ||
-            v.build !== '6.4.0' || v.session !== r.request.session ||
+            v.build !== '6.5.0' || v.session !== r.request.session ||
             o._generation !== r.request.generation || v.current?.event_id !== r.request.event ||
             !o._window || o._window !== focused() || this.assistance(r.away) !== r.mode)
             return veto('focus_changed');
@@ -766,7 +843,7 @@ class Panel {
             return veto('hidden');
         if (pet.fullscreen)
             return veto('fullscreen');
-        if (this.settings.get_boolean('mute-suggestions'))
+        if (this.quietHours() || this.settings.get_boolean('mute-suggestions'))
             return veto('muted');
         if (o._pending || o._busy || o._timer || o._ready || pet.held || this.questionOpen ||
             v.model?.pending || v.model?.ticket || (!owned &&
@@ -819,9 +896,9 @@ class Panel {
         this.cancelReturn();
         const away = hint?.kind === 'away';
         const mode = this.assistance(away);
-        if (stats && stats.mode === this.assistance() && view.build === '6.4.0')
+        if (stats && stats.mode === this.assistance() && view.build === '6.5.0')
             this.setReturnStats(stats);
-        if (!hint || !this.owner._character || mode === 'off' || view.build !== '6.4.0')
+        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.5.0')
             return;
         const r = this.returning = {mode, away, limit:hint.limit, window:hint.window === true, quick:Boolean(stats?.quick), revision:this.owner._character.conversation.revision,
             request:{op:'reminder', ...(away ? {kind:'away'} : {}), session:view.session, generation:view.generation,
@@ -907,7 +984,7 @@ class Panel {
     available(quick = false) {
         const o = this.owner;
         const pet = o._character;
-        if (this.cooldown(quick))
+        if (this.quietHours() || this.cooldown(quick))
             return false;
         if (!o._canStart() || Main.overview.visible || o._busy || o._pending || o._idle || o._locked || pet?.held ||
             !pet?.active || pet.fullscreen || pet.menu.isOpen || pet.bubble.visible ||
@@ -979,6 +1056,8 @@ class Panel {
         // Reuse the history heartbeat. With history disabled only check the
         // connection and focus identity, never resample a healthy title.
         this.watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.recording() ? 3000 : 15000, () => {
+            if (this.quietRange)
+                this.syncQuiet();
             this.owner._recoverFocus();
             if (this.recording())
                 this.pulse();
@@ -1208,22 +1287,29 @@ class Panel {
             }
             return;
         }
-        if (['reminder-stats','quick-start','quick-stop'].includes(op)) {
+        if (['reminder-stats','quick-start','quick-stop','unmute-work'].includes(op)) {
             const o = this.owner, v = o._view;
             if (session !== (v?.session ?? null))
                 return;
             const generation = o._generation;
+            const timingRevision = this.timingRevision;
             const show = result => {
-                if (generation !== o._generation || session !== (o._view?.session ?? null))
+                if (timingRevision !== this.timingRevision || generation !== o._generation || session !== (o._view?.session ?? null))
                     return;
                 if (result?.mode && result.mode !== this.assistance())
                     return;
                 this.setReturnStats(result?.reason ? result : {reason:'unavailable'});
                 this.publish(o._view);
             };
-            if (!v || v.build !== '6.4.0' || v.mode !== 'titles' || !this.enabled())
-                return show({reason:!v ? 'paused' : v.build !== '6.4.0' ? 'unavailable' :
+            if (!v || v.build !== '6.5.0' || v.mode !== 'titles' ||
+                (!this.enabled() && op.startsWith('quick-')))
+                return show({reason:!v ? 'paused' : v.build !== '6.5.0' ? 'unavailable' :
                     v.mode !== 'titles' ? 'titles_required' : 'off'});
+            if (op === 'unmute-work') {
+                if (data?.revision && data.revision === this.reminderStats?.muteRevision)
+                    this.history({op:'reminder',action:op,session,generation,revision:data.revision}, show);
+                return;
+            }
             if (op === 'reminder-stats')
                 return this.history({op:'reminder',action:'stats'}, show);
             this.cancelReturn();
@@ -1291,7 +1377,7 @@ class Panel {
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
             reminderStats: this.reminderStats ? {...this.reminderStats,choice:undefined} : null,
-            shellBuild: '6.4.0',
+            shellBuild: '6.5.0',
             observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
@@ -1461,6 +1547,9 @@ class Panel {
     }
 
     destroy() {
+        if (this.quietTimer)
+            GLib.Source.remove(this.quietTimer);
+        this.quietTimer = 0;
         this.child?.force_exit();
         this.child = this.next = null;
         for (const id of this.settingIds)

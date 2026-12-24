@@ -1,0 +1,375 @@
+{
+  "companion/service.py": {
+    "from": "ab155caf803826e505b3a846b15535015b8db945e0239045d237be2e22a89391",
+    "to": "299201f64e9411995d641e845c575a6171ee8cb1ca27cbc55a7f49a7c597ce73",
+    "changes": [
+      [
+        257,
+        258,
+        "        view['build'] = '6.4.0'\n"
+      ]
+    ]
+  },
+  "gnome/metadata.json": {
+    "from": "4f568c06445a1a9c035dfcc0a830cafd615f361d677b7370889011240c1ce796",
+    "to": "9d5f71a882939ec0fbbca24895fed6814e1411a0dc04d5292b75fdc085c83e97",
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 25\n"
+      ]
+    ]
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "from": "09d18249aa97f6087d0aedeb0ea85bae0ebf4f26b10f08302b59afa15789fcec",
+    "to": "a4036aecf5c1da051237c6595fa7f09c5e29adaaf03459954e9d5a2b4a799f0a",
+    "changes": [
+      [
+        2,
+        7,
+        ""
+      ]
+    ]
+  },
+  "gnome/panel.js": {
+    "from": "a05a3e4d6a7ba60cb302ae16962db4d99ea2fa18fdf82377899dcc27f3c945ee",
+    "to": "3f6a69229b723ed7a4fc42b94c46068f4282f767b0d7c05600d95343091c20c5",
+    "changes": [
+      [
+        164,
+        169,
+        ""
+      ],
+      [
+        390,
+        391,
+        ""
+      ],
+      [
+        393,
+        395,
+        "            if (state.reservation && (request !== this.activityRequest || generation !== owner._generation ||\n"
+      ],
+      [
+        398,
+        399,
+        "            if (request !== this.activityRequest || generation !== owner._generation ||\n"
+      ],
+      [
+        485,
+        487,
+        "            related:'Related', snoozed:'Snoozed', gap:'Check access', cue_expired:'Expired'};\n"
+      ],
+      [
+        499,
+        502,
+        "            if (timed) {\n"
+      ],
+      [
+        575,
+        577,
+        "        if (r.away && ['working','break','dismiss'].includes(action)) {\n"
+      ],
+      [
+        578,
+        581,
+        ""
+      ],
+      [
+        631,
+        632,
+        "        const active = v?.build === '6.4.0' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        716,
+        779,
+        ""
+      ],
+      [
+        813,
+        814,
+        "        if (hard && o._view?.build === '6.4.0' && this.enabled())\n"
+      ],
+      [
+        831,
+        832,
+        "            v.build !== '6.4.0' || v.session !== r.request.session ||\n"
+      ],
+      [
+        845,
+        846,
+        "        if (this.settings.get_boolean('mute-suggestions'))\n"
+      ],
+      [
+        898,
+        899,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.4.0')\n"
+      ],
+      [
+        900,
+        901,
+        "        if (!hint || !this.owner._character || mode === 'off' || view.build !== '6.4.0')\n"
+      ],
+      [
+        986,
+        987,
+        "        if (this.cooldown(quick))\n"
+      ],
+      [
+        1058,
+        1060,
+        ""
+      ],
+      [
+        1289,
+        1290,
+        "        if (['reminder-stats','quick-start','quick-stop'].includes(op)) {\n"
+      ],
+      [
+        1294,
+        1295,
+        ""
+      ],
+      [
+        1296,
+        1297,
+        "                if (generation !== o._generation || session !== (o._view?.session ?? null))\n"
+      ],
+      [
+        1303,
+        1306,
+        "            if (!v || v.build !== '6.4.0' || v.mode !== 'titles' || !this.enabled())\n                return show({reason:!v ? 'paused' : v.build !== '6.4.0' ? 'unavailable' :\n"
+      ],
+      [
+        1307,
+        1312,
+        ""
+      ],
+      [
+        1379,
+        1380,
+        "            shellBuild: '6.4.0',\n"
+      ],
+      [
+        1549,
+        1552,
+        ""
+      ]
+    ]
+  },
+  "companion/settings.py": {
+    "from": "017fb9c1194d6d4d20980c30480d81dab16b105135af08604402f6930e5562d7",
+    "to": "fdcc14b891524c08afb20166fbebed14a6fe18cb4d66fe3144c15c5a7dde47a7",
+    "changes": [
+      [
+        17,
+        18,
+        ""
+      ],
+      [
+        911,
+        914,
+        "                self.away_choice.set_visible(shell == '6.4.0' and service == '6.4.0')\n            versions = f'Settings 6.4.0 · Shell {shell} · service {service}'\n            if shell != '6.4.0' or (message.get('view') and service != '6.4.0'):\n"
+      ],
+      [
+        953,
+        1023,
+        ""
+      ],
+      [
+        1024,
+        1026,
+        ""
+      ],
+      [
+        1036,
+        1041,
+        ""
+      ],
+      [
+        1124,
+        1126,
+        ""
+      ],
+      [
+        1207,
+        1209,
+        ""
+      ]
+    ]
+  },
+  "companion/history.py": {
+    "from": "57c3e678c9d18f110b898bd1c026f3e0354f64c860b68179582dd16d4adc9847",
+    "to": "ab5a473de5b2eb2e38adaf40bacafd89384a0d3588cace2f8ff6a2f683fab05a",
+    "changes": [
+      [
+        2,
+        3,
+        "from datetime import date, timedelta\n"
+      ],
+      [
+        16,
+        17,
+        ""
+      ],
+      [
+        62,
+        64,
+        "        self.away_token = self.choice = None\n        self.candidate = self.prompt = None\n"
+      ],
+      [
+        78,
+        81,
+        ""
+      ],
+      [
+        91,
+        164,
+        ""
+      ],
+      [
+        165,
+        166,
+        ""
+      ],
+      [
+        210,
+        212,
+        ""
+      ],
+      [
+        236,
+        237,
+        ""
+      ],
+      [
+        239,
+        241,
+        ""
+      ],
+      [
+        273,
+        281,
+        ""
+      ],
+      [
+        282,
+        286,
+        ""
+      ],
+      [
+        305,
+        315,
+        ""
+      ],
+      [
+        353,
+        355,
+        "        require(set(data) == fields and action in ('check','shown','abort','review','later','dismiss','open')\n"
+      ],
+      [
+        420,
+        423,
+        "                return dict(ok=True)\n"
+      ],
+      [
+        429,
+        430,
+        "                    return dict(quick=r.quick, marked=True, window=True, place=t.mark['title'],\n"
+      ],
+      [
+        431,
+        432,
+        "                return dict(quick=r.quick, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',\n"
+      ],
+      [
+        460,
+        461,
+        "                'shown','open','review','working','break','dismiss') and\n"
+      ],
+      [
+        526,
+        529,
+        "                return dict(ok=True,away=True,quick=r.quick)\n"
+      ],
+      [
+        1040,
+        1041,
+        ""
+      ],
+      [
+        1102,
+        1104,
+        ""
+      ],
+      [
+        1136,
+        1137,
+        ""
+      ]
+    ]
+  },
+  "gnome/character/conversation.js": {
+    "from": "243d54a6b18b83e663030568140d06d8b341ad6f787fe1ae702d5125dc247465",
+    "to": "69cdce079301a80c989aaa881b234935040c33a7ed67ae9ae9c54debc20d1403",
+    "changes": [
+      [
+        296,
+        301,
+        ""
+      ],
+      [
+        307,
+        308,
+        "                    ['dismiss','Dismiss','window-close-symbolic']],\n"
+      ],
+      [
+        324,
+        325,
+        "                ['dismiss','Dismiss','window-close-symbolic']],\n"
+      ],
+      [
+        332,
+        333,
+        "                    ' and returned after at least 10 active minutes elsewhere.') : null,\n"
+      ]
+    ]
+  },
+  "companion/proactive.py": {
+    "from": "7fde557fc1d9a448defb2c2f7c40498138908247c14834279d7655b11f22c1d7",
+    "to": "c5ac1622883182aeede289e9c84fa6d98848b8fe06ee4c97632a2482d1180754",
+    "changes": [
+      [
+        3,
+        4,
+        ""
+      ],
+      [
+        76,
+        77,
+        ""
+      ],
+      [
+        87,
+        92,
+        ""
+      ],
+      [
+        94,
+        95,
+        "        self.away_target = 15000 if enabled else 600000\n"
+      ],
+      [
+        326,
+        327,
+        "                    eligibleMs=self.duration(), threshold=self.r.away_target,\n"
+      ],
+      [
+        415,
+        416,
+        "            self.deadline = now + max(0,self.r.away_target-self.elapsed)\n"
+      ]
+    ]
+  }
+}
