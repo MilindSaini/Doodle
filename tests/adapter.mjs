@@ -279,7 +279,7 @@ const off = take('off');
 late.reply(view('titles', video, docs, code));
 cleared();
 watcher.vanish();
-assert.match(ext._status.text, /unconfirmed/);
+assert.match(ext._status.text, /live memory reset pending/);
 watcher.appear(':1.21');
 const reconnect = take('off');
 assert.equal(reconnect.owner, ':1.21');
@@ -287,11 +287,11 @@ off.reply(view('off'));
 assert.equal(ext._apps.enabled, false);
 reconnect.reply(new Error('timeout'));
 cleared();
-assert.match(ext._status.text, /unconfirmed/);
+assert.match(ext._status.text, /live memory reset pending/);
 assert(!ext._titles.enabled && ext._pause.enabled);
 ext._pause.activate();
 take('off').reply(view('off', null, null, code));
-assert.match(ext._status.text, /unconfirmed/);
+assert.match(ext._status.text, /live memory reset pending/);
 ext._pause.activate();
 take('off').reply(view('off'));
 start('titles');
@@ -319,7 +319,7 @@ assert.equal(reads, readsBeforeStall);
 cannotMark();
 slow.reply(new Error('timeout'));
 cleared();
-assert.match(ext._status.text, /unconfirmed/);
+assert.match(ext._status.text, /live memory reset pending/);
 ext._pause.activate();
 take('off').reply(view('off'));
 start('titles');
@@ -392,7 +392,8 @@ for (const ms of [250, 1000, 4000]) {
     take('off').reply(new Error('not ready'));
 }
 assert.equal(timers.size, 0);
-assert.match(ext._status.text, /Service unavailable/);
+assert.match(ext._status.text, /Doodle is paused/);
+assert.match(ext._answer.text, /Reconnect to try again/);
 ext._pause.activate();
 take('off').reply(view('off'));
 start('titles');
@@ -669,10 +670,17 @@ assert.match(ext._summary.text, /Offline/);
 appWin.emit('notify::title');
 reply('invalidate', {active: false});
 cannotMark();
+let historyOpened = 0;
+const origOpenHistory = ext._phase.openHistory.bind(ext._phase);
+ext._phase.openHistory = () => { historyOpened++; };
 ext._pause.activate();
+assert.equal(historyOpened, 1);
+assert.equal(events.length, 0);
+ext._phase.openHistory = origOpenHistory;
+ext._clearSession.activate();
 reply('off');
-assert.equal(replyHistory(), true);
-assert(!ext._view && !ext._pause.visible);
+assert.equal(events.length, 0);
+assert(!ext._view && !ext._clearSession.visible && ext._pause.visible);
 ext._recoverFocus();
 assert.equal(events.length, 0);
 assert.equal(ext._phase.counts.dispatched, 0);
@@ -829,9 +837,9 @@ appWin.emit('notify::title');
 reply('invalidate');
 flush();
 assert(!JSON.stringify(reply('gap')).includes('Unapproved'));
-ext._pause.activate();
+ext._keep.activate();
 reply('off');
-assert.equal(replyHistory(), true);
+assert.equal(events.length, 0);
 assert.equal(ext._phase.matches.length, 0);
 ext.disable();
 assert.equal(appWin.handlers.size + timers.size + settings.handlers.size, 0);
@@ -849,9 +857,9 @@ reply('invalidate');
 flush();
 reply('gap');
 assert.match(loginExt._status.text, /No apps approved/);
-loginExt._pause.activate();
+loginExt._keep.activate();
 reply('off');
-replyHistory();
+assert.equal(events.length, 0);
 watcher.appear(':1.93');
 reply('off');
 assert.equal(events.length, 0);
@@ -967,7 +975,7 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
         conversation:{revision:1}, bubble:{visible:false}};
     const current = {app_id:'random.desktop',event_id:'event',window_ref:'window',title:'Fixture'};
     win = {is_fullscreen:()=>false};
-    const v = {active:true,mode:'titles',session:'s',build:'6.5.0',generation:1,current};
+    const v = {active:true,mode:'titles',session:'s',build:'6.6.1',generation:1,current};
     const o = p.owner = {_view:v,_window:win,_generation:1,_live:true,_idleWatch:1,_pid:1,
         _idleMonitor:{get_idletime:()=>0},_character:pet,_canStart:()=>true};
     p.returnItem = {};
@@ -1155,4 +1163,56 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
     console.log('PASS  A07 A08 A20 A24 A26 away idle gate, deadlines, vetoes, cleanup and version mismatch');
     console.log('PASS  Quick progress, stale controls, callback cleanup and regular cooldown');
     console.log('PASS  Return deadline, 1000 cancellations, single display and sharing veto');
+
+    // Stage B: askDoodle routes inline when character is active; falls back to Settings when hidden.
+    let openedInline = 0, openedSettings = 0;
+    p.open = () => openedSettings++;
+    pet.active = true;
+    pet.fullscreen = false;
+    pet.settings = {get_boolean: () => true};
+    pet.conversation = {...pet.conversation, openAsk: () => openedInline++, clear: () => {}};
+    p.askDoodle();
+    assert.equal(openedInline, 1);
+    assert.equal(openedSettings, 0);
+    pet.settings = {get_boolean: () => false};
+    p.askDoodle();
+    assert.equal(openedInline, 1);
+    assert.equal(openedSettings, 1);
+    pet.active = false;
+    pet.settings = {get_boolean: () => true};
+    p.askDoodle();
+    assert.equal(openedSettings, 2);
+
+    // Stage B: repeated follow-up queries never leak Ready subscriptions.
+    let subscribed = 0, unsubscribed = 0;
+    o._bus = {
+        signal_subscribe: () => ++subscribed,
+        signal_unsubscribe: () => unsubscribed++,
+    };
+    o._owner = ':1.9';
+    p.history = () => {};
+    p.publish = () => {};
+    pet.active = true;
+    pet.fullscreen = false;
+    pet.conversation.beginQuestion = () => {};
+    pet.conversation.showQuestion = () => {};
+    for (let i = 0; i < 20; i++)
+        p.question({action: 'search', question: 'Q' + i, fromBubble: true});
+    assert.equal(subscribed - unsubscribed, 1);
+    p.stopQuestion();
+    assert.equal(subscribed - unsubscribed, 0);
+    console.log('PASS  Inline Ask routing, hidden fallback and Ready subscription cleanup');
+
+    // Stage 6.6.1: Panel never sends bare confirm:true deletion; rejects legacy forget command.
+    let sentOps = [];
+    p.history = data => sentOps.push(data);
+    p.child = {};
+    p.publish = () => {};
+    p.owner._sleeping = p.owner._locked = p.owner._blank = false;
+    p.owner._live = true;
+    p.command({op: 'history', data: {op: 'forget', scope: {everything: true}, confirm: true}});
+    assert.equal(sentOps.length, 0);
+    p.command({op: 'history', data: {op: 'confirm-forget', ticket: 'forged'}});
+    assert.equal(sentOps.length, 0);
+    console.log('PASS  6.6.1 panel blocks bare confirm:true and forged confirm-forget');
 }

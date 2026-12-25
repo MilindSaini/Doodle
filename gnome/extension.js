@@ -141,9 +141,9 @@ export default class WhereWasI extends Extension {
         const quick = this._more.menu;
         this._places = row('', quick);
         quick.addAction('Where was I?', () => this._requestAnswer());
-        this._mark = quick.addAction('Mark current place as work', () =>
+        this._mark = quick.addAction('Remember this', () =>
             this._workAction('mark', this._view?.current?.event_id));
-        this._unmark = quick.addAction('Remove work marker', () =>
+        this._unmark = quick.addAction('Remove marker', () =>
             this._workAction('unmark', this._view?.mark?.event_id));
         quick.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('AI summary'));
         this._summary = row('', quick);
@@ -154,18 +154,26 @@ export default class WhereWasI extends Extension {
         this._apps = observation.menu.addAction('Start fresh · app names only', () => this._setMode('apps'));
         row('Titles may include private tabs and filenames.', observation.menu);
         this._titles = observation.menu.addAction('Start fresh · include titles', () => this._setMode('titles'));
-        this._pause = menu.addAction('Pause and forget everything', () => {
-            if (this._phase)
-                this._phase.forget({everything: true});
-            else
-                this._setMode('off');
-        });
-        this._keep = menu.addAction('Pause · keep saved history', () => {
+        this._keep = menu.addAction('Pause observation', () => {
             this._phase?.pulse('boundary');
             this._pauseReason = 'Paused by you';
             this._setMode('off');
         });
         this._keep.visible = false;
+        this._clearSession = menu.addAction('Clear current session', () => {
+            this._phase?.pulse('boundary');
+            this._pauseReason = 'Session cleared · saved history kept';
+            this._phase?.stopQuestion?.();
+            this._character?.conversation?.clear(true);
+            this._setMode('off');
+        });
+        this._clearSession.visible = false;
+        this._pause = menu.addAction('Delete saved history…', () => {
+            if (this._phase?.openHistory)
+                this._phase.openHistory();
+            else
+                this._setMode('off');
+        });
         this._phase = createPanel(this, menu, row, observation.menu);
         this._startup = Boolean(this._phase && !startupChecked);
         if (this._phase)
@@ -758,6 +766,8 @@ export default class WhereWasI extends Extension {
         const previous = this._view;
         this._busy = false;
         this._view = view;
+        if (this._phase)
+            this._phase.hasUsedBefore = true;
         if (['focus', 'gap'].includes(action) && !this._timer)
             this._pending = false;
         this._phase?.acceptedReturn(action, view);
@@ -816,9 +826,9 @@ export default class WhereWasI extends Extension {
 
     _unavailable() {
         this._pauseReason = 'Service unavailable or observation reply rejected';
-        const suffix = this._needsReset ? ' · deletion unconfirmed' : '';
-        this._clearView('Service unavailable · paused' + suffix, true);
-        this._answer.text = this._owner ? 'Retry “Pause and forget everything”.' : 'Waiting for the service…';
+        const suffix = this._needsReset ? ' · live memory reset pending' : '';
+        this._clearView('Doodle is paused' + suffix, true);
+        this._answer.text = this._owner ? 'Doodle is paused. Reconnect to try again.' : 'Waiting for the service…';
         if (!this._owner || this._attempt >= RESET_DELAYS.length)
             return;
         // The owner may have appeared before it recognized the Shell connection.
@@ -902,13 +912,15 @@ export default class WhereWasI extends Extension {
                 (!this._view.mark || this._phase.reminderStats?.quick));
             this._unmark.visible = Boolean(this._view?.mark);
             this._keep.visible = this._mode !== 'off';
-            this._pause.visible = this._mode !== 'off' || this._failed;
+            if (this._clearSession)
+                this._clearSession.visible = this._mode !== 'off' || Boolean(this._view);
+            this._pause.visible = Boolean(this._phase?.openHistory);
             for (const detail of [this._now, this._last, this._pin])
                 detail.item.visible = false;
         }
         this._apps.setSensitive(ready);
         this._titles.setSensitive(ready);
-        this._pause.setSensitive(this._mode !== 'off' || (this._failed && Boolean(this._owner)));
+        this._pause.setSensitive(this._phase ? true : (this._mode !== 'off' || (this._failed && Boolean(this._owner))));
         this._mark.setSensitive(this._canMark());
         this._unmark.setSensitive(this._canRemove());
         this._character?.conversation?.refresh();
@@ -937,7 +949,7 @@ export default class WhereWasI extends Extension {
         this._detail(this._now, focused || this._pending ? 'Now' : 'Last observed', view.current, this._pending);
         this._detail(this._last, 'Before', view.previous);
         this._detail(this._pin, 'Marked work', view.mark);
-        this._mark.label.text = focused ? 'Mark current place as work' : 'Mark last observed place as work';
+        this._mark.label.text = focused ? 'Remember this' : 'Remember last observed place';
         this._controls();
     }
 
@@ -962,6 +974,6 @@ export default class WhereWasI extends Extension {
         this._button.destroy();
         this._button = this._face = this._status = this._answer = this._now = this._last = null;
         this._more = this._summary = this._places = null;
-        this._keep = this._pin = this._mark = this._unmark = this._apps = this._titles = this._pause = null;
+        this._keep = this._clearSession = this._pin = this._mark = this._unmark = this._apps = this._titles = this._pause = null;
     }
 }

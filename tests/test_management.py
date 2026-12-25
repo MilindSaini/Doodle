@@ -207,8 +207,9 @@ class PackagingTests(unittest.TestCase):
                             self.assertIn(name.split('/')[0] + '/' + dependency + '.py', files)
         self.assertEqual(len(manage.V21), 58)
         self.assertEqual(set(manage.V25)-set(manage.V21), {'companion/proactive.py'})
-        self.assertEqual(set(files)-set(manage.V25), {'companion/reminder_preferences.py'})
-        self.assertEqual(len(files), 60)
+        self.assertEqual(set(manage.V26)-set(manage.V25), {'companion/reminder_preferences.py'})
+        self.assertEqual(set(files)-set(manage.V26), {'companion/replies.py'})
+        self.assertEqual(len(files), 61)
 
     def test_reverse_v21_preserves_extras(self):
         layout = self.layout
@@ -232,7 +233,7 @@ class PackagingTests(unittest.TestCase):
         extra = layout.app/'unowned'
         extra.write_text('sentinel')
         layout.apply('update')
-        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],26)
+        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],28)
         layout.apply('rollback-v24')
         self.assertEqual(set(layout.validate()),set(prior))
         for name,raw in prior.items():
@@ -254,6 +255,26 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(b'reminder-preferences', layout.files[manage.PRIVACY].read_bytes())
         layout.apply('rollback-v25')
         self.assertFalse(layout.files['companion/reminder_preferences.py'].exists())
+        self.assertFalse(layout.files['companion/replies.py'].exists())
+        self.assertEqual(set(layout.validate()), set(prior))
+        for name, raw in prior.items():
+            self.assertEqual(layout.files[name].read_bytes(), raw)
+        self.assertEqual(sentinel.read_text(), 'keep')
+
+    def test_upgrade_and_rollback_v26(self):
+        layout = self.layout
+        prior = manage.package(v26=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 26)
+        self.assertEqual(set(prior), set(manage.V26))
+        with patch('manage.package', return_value=prior):
+            layout.apply('install')
+        sentinel = layout.app/'unowned'
+        sentinel.write_text('keep')
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+        self.assertTrue(layout.files['companion/replies.py'].exists())
+        layout.apply('rollback-v26')
+        self.assertFalse(layout.files['companion/replies.py'].exists())
         self.assertEqual(set(layout.validate()), set(prior))
         for name, raw in prior.items():
             self.assertEqual(layout.files[name].read_bytes(), raw)

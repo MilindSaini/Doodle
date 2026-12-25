@@ -110,10 +110,14 @@ def plan(question, action, data):
     if english:
         if intent=='relationship' and 'two' in words and not pair:
             intent='choose_pair'
-        if intent=='summary' and topic=={'day'}:
-            topic=set()
-            if not data.get('first'):
+        if intent=='summary' and (topic=={'day'} or 'day' in words or 'my day' in text.casefold()):
+            topic-={'day'}
+            if not data.get('first') and 'yesterday' not in words and 'session' not in words:
                 words.add('today')
+        if intent=='summary' and 'session' in words and not data.get('first'):
+            topic-={'current','this','session'}
+            words.discard('today')
+            words.discard('yesterday')
         if intent=='continue':
             topic-={'should','continue','resume'}
         if intent=='search' and not topic and not words & BROAD and not quoted:
@@ -153,10 +157,16 @@ def route(question, english=False):
         return 'unobservable'
     if words & {'inside','contents','written'} and words & {'what','which'}:
         return 'contents'
+    if re.search(r'\bwhat (?:did|does) .+ say\b|\bwhat(?:\'s| is) in (?:it|that|this|there)\b|\bwhat is (?:this|that) (?:document|file|page) about\b|\bread (?:it|that|this|the text|the page)\b', q):
+        return 'contents'
     if words & {'most','longest'} and words & {'time','spend','spent','longest'}:
         return 'largest'
     if words & {'main','primary','dominant'} and words & {'activity','task','focus','work'}:
         return 'main'
+    if re.search(r'\bwhat am i (?:looking at|viewing|on)\b', q):
+        return 'current'
+    if re.search(r'\bwhat (?:have i been|was i just) doing\b', q):
+        return 'summary'
     if 'latest' in words or ('last' in words and 'where' in words):
         return 'last'
     if 'where' in words and words & {'leave','left'}:
@@ -169,7 +179,8 @@ def route(question, english=False):
         return 'when'
     if re.search(r'\b(?:before|previous)\b', q):
         return 'previous'
-    if re.search(r'\b(continue|resume)\b', q):
+    if re.search(r'\b(continue|resume)\b|\b(?:going to|wanted to|need to|supposed to) check\b|\b(?:leave|left) unfinished\b', q) or (
+            'next step' in q and not words & {'summarize','summarise','summary','overview'}):
         return 'continue'
     if 'marked' in q or q == 'what did i mark':
         return 'mark'
@@ -190,7 +201,8 @@ FILLER = set('what which was were my i am did doing do me a an the in on at for 
              'learning studying reading viewing exploring researching working watching earlier '
              'recent recently today yesterday this morning afternoon evening when see viewed open opened '
              'how much long time spend spent both on active daily total foreground work show summarize '
-             'activity activities compare to with look looking do using use used read visit visited'.split())
+             'activity activities compare to with look looking do using use used read visit visited '
+             'went into go going make making been just have has had get got'.split())
 
 
 def keywords(q):
@@ -211,6 +223,9 @@ def keywords(q):
         words -= {'next','step'}
     if 'trying' in words:
         words -= {'trying','been','have','achieve'}
+    if (re.search(r'\b(?:going to|wanted to|need to|supposed to) check\b', q.casefold()) or
+            ('next step' in q.casefold() and not words & {'summarize','summarise','summary','overview'})):
+        words -= {'going','wanted','want','need','supposed','check','next','step','note'}
     return words - FILLER - {'latest','where','are','be','preparing','planning','practicing','subject'} - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
                                 'overview','related','windows','comparing','two','please','during',
                                 'connects','these','those','between','connection','might','suggest'}
@@ -313,6 +328,9 @@ def select(stream, action, plan, today, saved, stats):
     best = 0
     first = None
     last = None
+    marked_recall = None
+    marked_note = ''
+    prefer_mark = action == 'last' and {'where','was'} <= q and 'latest' not in q
     seconds = active = blocked = cursor = 0
     oldest = None
     for raw,r in stream:
@@ -378,8 +396,10 @@ def select(stream, action, plan, today, saved, stats):
             names = {r.content.casefold(),r.label.casefold(),raw['app'].casefold()}
             if plan.language=='en' and r.model:
                 names.add(document_title(r.label,raw['app'],keep_extension=True).casefold())
+            partial_anchor = (not pronoun and anchor and len(anchor) >= 3 and
+                              any(anchor in n for n in (r.content.casefold(), r.label.casefold())))
             if (pronoun and r.ref == stats.get('anchor')) or (
-                    not pronoun and (not anchor or anchor in names)):
+                    not pronoun and (not anchor or anchor in names or partial_anchor)):
                 if predecessor:
                     return [], 'Repeated target. Choose a narrower time range.'
                 previous = (r,raw.get('identity'))
@@ -415,8 +435,19 @@ def select(stream, action, plan, today, saved, stats):
             target = topic - {'where','app','application','browser','tab','window','place','which'}
             if not target <= terms(raw['app']) | terms(r.content or r.label):
                 continue
-        if action in ('last','mark','object','app'):
+        if action in ('last','mark','object','app','current'):
+            if prefer_mark:
+                if last is None:
+                    last = r
+                if r.marked and marked_recall is None:
+                    marked_recall = r
+                    marked_note = clean(raw.get('next_step'), 200)
+                continue
             return [r], None
+    if prefer_mark:
+        if marked_recall is not None:
+            return [marked_recall], marked_note
+        return ([last] if last else []), None
     if action == 'previous' and predecessor:
         return predecessor
     if action == 'duration':

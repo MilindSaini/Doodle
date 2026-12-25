@@ -65,6 +65,8 @@ class Archive:
         self.clear_activities()
         self.settings = preferences()
         self.writer = self.tracker = self.timer = self.session = self.marker = None
+        self.erase_ticket = None
+        self.quarantined_erase = None
         self.epoch = 0
         self.model = Summaries()
         self.waiting = self.review_id = None
@@ -550,6 +552,21 @@ class Archive:
     def pending(self):
         return self.settings.get_string('pending-erase') if self.settings else ''
 
+    def _parse_pending(self, raw=None):
+        raw = self.pending() if raw is None else raw
+        if not raw:
+            return None, None
+        try:
+            data = json.loads(raw)
+        except Exception:
+            return 'legacy', None
+        if (type(data) is dict and data.get('v') == 2 and type(data.get('id')) is str
+                and TOKEN.fullmatch(data['id']) and type(data.get('scope')) is dict
+                and len(data['scope']) == 1
+                and next(iter(data['scope'])) in ('session_hash', 'app_id', 'day', 'everything')):
+            return 'confirmed', data['scope']
+        return 'legacy', None
+
     def reset_health(self):
         self.received = self.accepted = self.started = 0
         self.last_success = None
@@ -626,14 +643,20 @@ class Archive:
             self.fail()
             return
         if self.pending():
-            try:
-                scope = json.loads(self.pending())
-                require(type(scope) is dict and len(scope) == 1 and
-                        next(iter(scope)) in ('session_hash', 'app_id', 'day', 'everything'))
-                self.erase(scope, lambda _: None)
-            except Exception:
-                self.fail()
+            kind, scope = self._parse_pending()
+            if kind == 'confirmed' and scope is not None:
+                try:
+                    self.erase(scope, lambda _: None)
+                except Exception:
+                    self.fail()
+            else:
+                # Never auto-execute a legacy or unverifiable pending deletion
+                # (especially an ambiguous "everything" scope). Keep retention
+                # purge active and require a fresh explicit review in Settings.
+                self.quarantined_erase = self.pending()
+                self.reconcile(revision)
         else:
+            self.quarantined_erase = None
             self.reconcile(revision)
 
     def reconcile(self, revision):
@@ -676,6 +699,8 @@ class Archive:
         self.reset_health()
 
     def status(self):
+        if self.quarantined_erase:
+            return 'Pending deletion needs review in Settings'
         if self.pending():
             return 'Deletion unconfirmed'
         if self.failed:
@@ -844,6 +869,7 @@ class Archive:
                 self.fail()
                 reply(dict(status='Deletion unconfirmed'))
                 return
+            self.quarantined_erase = None
             self.failed = False
             self.reconcile(revision)
             reply(dict(status='Deletion confirmed · paused'))
@@ -932,7 +958,7 @@ class Archive:
                 return
             hybrid.request(data, reply)
             return
-        if hasattr(self.service, 'hybrid') and (op in ('preview', 'confirm', 'forget') or
+        if hasattr(self.service, 'hybrid') and (op in ('preview', 'confirm', 'forget', 'confirm-forget') or
                 op == 'activities' and data.get('action', 'list') not in ('list', 'check')):
             self.service.hybrid.cancel()
         if op == 'activities':
@@ -955,32 +981,87 @@ class Archive:
             return
         if not passive:
             self.cancel_preview()
-        if op == 'forget':
-            require(set(data) == {'op', 'scope', 'confirm'} and data['confirm'] is True)
+        if op == 'cancel-forget':
+            self.erase_ticket = None
+            reply(dict(status=self.status()))
+            return
+        if op == 'clear-quarantine':
+            require(set(data) == {'op'})
+            if self.quarantined_erase and self.settings:
+                if self.settings.set_string('pending-erase', ''):
+                    self.quarantined_erase = None
+                    reply(dict(status=self.status(), cleared=True))
+                else:
+                    reply(dict(status='Could not clear legacy pending deletion'))
+            else:
+                reply(dict(status=self.status()))
+            return
+        if op == 'prepare-forget':
+            require(set(data) == {'op', 'scope'})
             scope = data['scope']
             require(type(scope) is dict and len(scope) == 1)
             key, value = next(iter(scope.items()))
             if key == 'day':
                 day_value(value)
+                label = value
             elif key == 'app_id':
                 require(type(value) is str and ID.fullmatch(value))
+                label = f'{value} across all saved dates'
             elif key == 'session':
-                require(value is True and self.session)
+                require(value is True)
+                if not self.session:
+                    self.erase_ticket = None
+                    reply(dict(status='No active saved capture session to delete'))
+                    return
                 scope = {'session_hash': _ref(self.session)}
+                label = 'the current capture session'
             else:
                 require(key == 'everything' and value is True)
-            self.service.reset()
+                label = 'all saved activity'
+            if not self.settings:
+                reply(dict(status='Deletion unavailable'))
+                return
+            if not self.writer and not self.failed:
+                reply(dict(status='No saved history'))
+                return
+            ticket = token()
+            expires = time.time() + 60
+            self.erase_ticket = (ticket, scope, self.epoch, expires)
+            reply(dict(ticket=ticket, scope=scope, key=key, label=label, expires=expires,
+                       status=self.status()))
+            return
+        if op == 'confirm-forget':
+            require(set(data) == {'op', 'ticket'} and type(data['ticket']) is str and TOKEN.fullmatch(data['ticket']))
+            pending_ticket = self.erase_ticket
+            self.erase_ticket = None
+            if not pending_ticket:
+                reply(dict(status='Deletion confirmation required in Settings'))
+                return
+            ticket, scope, epoch, expires = pending_ticket
+            if ticket != data['ticket'] or epoch != self.epoch or time.time() >= expires:
+                reply(dict(status='Deletion confirmation expired. Open the dialog again.'))
+                return
             if not self.settings:
                 reply(dict(status='Deletion unconfirmed'))
                 return
             if not self.writer and not self.failed:
                 reply(dict(status='No saved history'))
                 return
-            if self.pending() and key != 'everything' and scope != json.loads(self.pending()):
-                reply(dict(status='Deletion unconfirmed · retry original scope or erase all'))
-                return
-            require(self.settings.set_string('pending-erase', json.dumps(scope)))
+            if self.pending():
+                kind, existing = self._parse_pending()
+                if kind == 'confirmed' and scope != existing:
+                    reply(dict(status='Deletion unconfirmed · retry original scope first'))
+                    return
+            envelope = json.dumps({'v': 2, 'id': ticket, 'scope': scope})
+            require(self.settings.set_string('pending-erase', envelope))
+            self.quarantined_erase = None
+            self.service.reset()
             self.erase(scope, reply)
+            return
+        if op == 'forget':
+            # Bare confirm:true deletion is disabled in 6.6.1; require two-step prepare+confirm.
+            self.erase_ticket = None
+            reply(dict(status='Open Settings → History to confirm deletion'))
             return
         require(op in ('resume', 'page', 'context', 'preview', 'status'))
         if op in ('resume', 'status'):
@@ -1039,6 +1120,7 @@ class Archive:
 
     def clear_activities(self):
         self.work_mute = None
+        self.erase_ticket = None
         self.cancel_return()
         self.book = Activities()
         self.span_ids = {}

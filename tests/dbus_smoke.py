@@ -173,7 +173,7 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), s
     denied(lambda: command(actor, 'titles'))
     from uuid import uuid4
     state = dispatch(actor, dict(start,all_apps=True))
-    assert state['build']=='6.5.0'
+    assert state['build']=='6.6.1'
     canary = uuid4().hex
     visit(sample('Viewer',canary,app_id='test.viewer.desktop',category='Office'))
     assert not state['current'] and canary not in json.dumps(state)
@@ -287,7 +287,8 @@ with service():
     denied(lambda: archive(actor,op='reminder',action='stats',extra=True))
     denied(lambda: archive(actor,op='reminder',action='stats',extra='x'*4096))
     assert 'reason' in archive(actor,op='reminder',action='stats')
-    denied(lambda: archive(actor,op='forget',scope={'everything':True},confirm=False))
+    assert 'Open Settings' in archive(actor,op='forget',scope={'everything':True},confirm=False)['status']
+    assert 'Open Settings' in archive(actor,op='forget',scope={'everything':True},confirm=True)['status']
     state = dispatch(actor, start)
     visit(sample('code','Synthetic work'))
     query = dict(op='hybrid', session=state['session'], generation=state['generation'],
@@ -321,7 +322,10 @@ configure_history(False)
 with service():
     boot()
     assert archive(actor,op='resume')['resume']['marked'] is None
-    assert archive(actor,op='forget',scope={'everything':True},confirm=True)['status'].startswith('Deletion confirmed')
+    prep = archive(actor,op='prepare-forget',scope={'everything':True})
+    assert prep['ticket']
+    assert archive(actor,op='confirm-forget',ticket=prep['ticket'])['status'].startswith('Deletion confirmed')
+    assert 'required' in archive(actor,op='confirm-forget',ticket=prep['ticket'])['status'].casefold()
     boot()
     assert not archive(actor,op='page',**query)['rows']
 actor.close_sync(None)

@@ -102,7 +102,8 @@ class HistoryIntegration(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.assertNotIn('Canary',json.dumps(rows))
         self.assertNotIn('session',rows[0])
-        self.request('forget',scope={'session':True},confirm=True)
+        prep = self.request('prepare-forget',scope={'session':True})
+        self.request('confirm-forget',ticket=prep['ticket'])
         self.wait(lambda:not self.a.cleaning)
         self.assertFalse(self.request('page',**self.query)['rows'])
 
@@ -143,7 +144,8 @@ class HistoryIntegration(unittest.TestCase):
         self.step('focus',**sample('code'))
         self.assertEqual(self.s.timeline.current['title'],'Guide')
         self.assertNotIn('resume',self.request('resume'))
-        self.assertEqual(self.request('forget',scope={'everything':True},confirm=True)['status'],
+        prep = self.request('prepare-forget',scope={'everything':True})
+        self.assertEqual(self.request('confirm-forget',ticket=prep['ticket'])['status'],
                          'Deletion unconfirmed')
 
     def test_duplicate_pulse_and_unverified_gap(self):
@@ -225,7 +227,8 @@ class HistoryIntegration(unittest.TestCase):
         passive = self.request('resume', bubble=True)
         self.assertEqual(passive['resume']['last']['app'], 'code')
         self.assertEqual(self.a.review_id, review['ticket'])
-        self.request('forget',scope={'everything':True},confirm=True)
+        prep = self.request('prepare-forget',scope={'everything':True})
+        self.request('confirm-forget',ticket=prep['ticket'])
         with self.assertRaises(ValueError):
             self.request('confirm',ticket=review['ticket'])
         network.assert_not_called()
@@ -278,6 +281,7 @@ class HistoryIntegration(unittest.TestCase):
         self.wait(lambda:not self.a.cleaning)
         self.s.dispatch(dict(version=2, op='off'))
         self.assertFalse(ask()['goals'][0]['place'])
-        self.request('forget', scope={'everything':True}, confirm=True)
+        prep = self.request('prepare-forget', scope={'everything':True})
+        self.request('confirm-forget', ticket=prep['ticket'])
         self.wait(lambda:not self.a.cleaning)
         self.assertFalse(ask()['goals'])

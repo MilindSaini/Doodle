@@ -1,0 +1,1005 @@
+{
+  "companion/service.py": {
+    "from": "3a9a075bca69c0461bb260425aad616af39e47144ed2ec18039a4f4b64964260",
+    "to": "ab155caf803826e505b3a846b15535015b8db945e0239045d237be2e22a89391",
+    "changes": [
+      [
+        257,
+        258,
+        "        view['build'] = '6.5.0'\n"
+      ]
+    ]
+  },
+  "gnome/extension.js": {
+    "from": "1c467194bae66df0f96be69dc80d7b8f09b5e15d984e649881e48612fda3e252",
+    "to": "97fd26b8fa5fa4f2f915508f6f52fd997c8d86f9d529603fabaa7bd4eca9d643",
+    "changes": [
+      [
+        143,
+        144,
+        "        this._mark = quick.addAction('Mark current place as work', () =>\n"
+      ],
+      [
+        145,
+        146,
+        "        this._unmark = quick.addAction('Remove work marker', () =>\n"
+      ],
+      [
+        156,
+        157,
+        "        this._pause = menu.addAction('Pause and forget everything', () => {\n            if (this._phase)\n                this._phase.forget({everything: true});\n            else\n                this._setMode('off');\n        });\n        this._keep = menu.addAction('Pause \u00b7 keep saved history', () => {\n"
+      ],
+      [
+        162,
+        176,
+        ""
+      ],
+      [
+        768,
+        770,
+        ""
+      ],
+      [
+        828,
+        831,
+        "        const suffix = this._needsReset ? ' \u00b7 deletion unconfirmed' : '';\n        this._clearView('Service unavailable \u00b7 paused' + suffix, true);\n        this._answer.text = this._owner ? 'Retry \u201cPause and forget everything\u201d.' : 'Waiting for the service\u2026';\n"
+      ],
+      [
+        914,
+        917,
+        "            this._pause.visible = this._mode !== 'off' || this._failed;\n"
+      ],
+      [
+        922,
+        923,
+        "        this._pause.setSensitive(this._mode !== 'off' || (this._failed && Boolean(this._owner)));\n"
+      ],
+      [
+        951,
+        952,
+        "        this._mark.label.text = focused ? 'Mark current place as work' : 'Mark last observed place as work';\n"
+      ],
+      [
+        976,
+        977,
+        "        this._keep = this._pin = this._mark = this._unmark = this._apps = this._titles = this._pause = null;\n"
+      ]
+    ]
+  },
+  "gnome/metadata.json": {
+    "from": "f662aa3b9b52ac706fcb513129c03f411fed16743ca198d31859db5e97b85e63",
+    "to": "4f568c06445a1a9c035dfcc0a830cafd615f361d677b7370889011240c1ce796",
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 26\n"
+      ]
+    ]
+  },
+  "gnome/stylesheet.css": {
+    "from": "b13cb08631f0375e6f16a02a02b94b8a3cab567f0f911e42163e73a5d72b50f3",
+    "to": "08230948866935ba0903e2b3d727199393bff3786af31fa203f3b33e050b3aa7",
+    "changes": [
+      [
+        39,
+        55,
+        ""
+      ]
+    ]
+  },
+  "gnome/character/bubble.js": {
+    "from": "cbb49631bd292c419561aadb04b5b2ba7f976ca21b188959d0968b720a87d485",
+    "to": "f7da2008bde80ce0fb8192f382414f5b1062da46b6addd120bcb91a098d5d967",
+    "changes": [
+      [
+        64,
+        80,
+        ""
+      ],
+      [
+        83,
+        87,
+        ""
+      ],
+      [
+        92,
+        271,
+        ""
+      ],
+      [
+        321,
+        322,
+        "            const list = tab ? this.controls : this.rows.filter(row => row.reactive);\n"
+      ],
+      [
+        330,
+        334,
+        "            target.grab_key_focus();\n"
+      ],
+      [
+        353,
+        370,
+        ""
+      ],
+      [
+        376,
+        377,
+        ""
+      ],
+      [
+        379,
+        380,
+        "        this._empty();\n"
+      ],
+      [
+        386,
+        387,
+        "        this.surface.add_child(header);\n"
+      ],
+      [
+        394,
+        396,
+        ""
+      ],
+      [
+        397,
+        400,
+        "        this.scroll = new St.ScrollView({hscrollbar_policy: St.PolicyType.NEVER,\n            vscrollbar_policy: St.PolicyType.AUTOMATIC, overlay_scrollbars: true});\n        this.content = new St.BoxLayout({vertical: true, style_class: card.rows ? 'doodle-list' : 'doodle-copy'});\n        if (this.scroll.set_child)\n            this.scroll.set_child(this.content);\n        else\n            this.scroll.add_child(this.content);\n        this.surface.add_child(this.scroll);\n"
+      ],
+      [
+        438,
+        455,
+        ""
+      ],
+      [
+        457,
+        458,
+        "            this.surface.add_child(footer);\n"
+      ],
+      [
+        474,
+        476,
+        "            this._layout();\n"
+      ],
+      [
+        478,
+        479,
+        "        if (focused)\n"
+      ],
+      [
+        553,
+        555,
+        "        for (const id of [this.timer, this.layoutTimer])\n            if (id)\n                GLib.Source.remove(id);\n        this.timer = this.layoutTimer = 0;\n        this.surface.destroy_all_children();\n"
+      ],
+      [
+        556,
+        557,
+        "        this.actor.remove_all_transitions();\n        this.actor.opacity = 255;\n        this.actor.translation_y = 0;\n        this.actor.set_scale(1, 1);\n        this.signature = this.card = this.buttons = this.label = this.scroll = this.content = null;\n        this.controls = this.rows = this.dots = null;\n"
+      ],
+      [
+        567,
+        568,
+        "            for (const button of this.controls)\n"
+      ],
+      [
+        569,
+        571,
+        ""
+      ],
+      [
+        576,
+        577,
+        ""
+      ],
+      [
+        583,
+        584,
+        ""
+      ]
+    ]
+  },
+  "gnome/panel.js": {
+    "from": "7eb7daaf92d6203720e09d848fbe430b630b18096a7985d7d034953b7b5d6bcb",
+    "to": "a05a3e4d6a7ba60cb302ae16962db4d99ea2fa18fdf82377899dcc27f3c945ee",
+    "changes": [
+      [
+        137,
+        138,
+        "        for (const [action,label] of [['separate','Separate from this goal'],['related','Related to this goal'],\n"
+      ],
+      [
+        148,
+        149,
+        "        extension._more.menu.addAction('Ask Doodle\u2026', () => this.askDoodle());\n"
+      ],
+      [
+        263,
+        271,
+        "        this.owner._character?.conversation?.clear(true);\n"
+      ],
+      [
+        272,
+        278,
+        ""
+      ],
+      [
+        340,
+        343,
+        "        const adjusting = ['adjust', 'undo-adjust'].includes(data.action);\n        const continuation = adjusting || ['confirm', 'exclude'].includes(data.action);\n"
+      ],
+      [
+        345,
+        346,
+        "            if (!this.questionOpen || !data[field] || this.questionResult?.[field] !== data[field])\n"
+      ],
+      [
+        348,
+        355,
+        ""
+      ],
+      [
+        357,
+        363,
+        "            chat?.clear(true);\n"
+      ],
+      [
+        378,
+        379,
+        "        this.sending = data.action === 'confirm';\n"
+      ],
+      [
+        381,
+        391,
+        "        if (!this.settingsOnly)\n            chat.showQuestion({pending: true, sending: this.sending, status: data.action === 'confirm' ?\n            'Waiting for the provider\u2026' : 'Checking permitted observations\u2026'});\n        if (!continuation)\n            data = {...data, englishVersion: 1};\n        this.history({...data, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {\n"
+      ],
+      [
+        661,
+        662,
+        "        const active = v?.build === '6.5.0' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        666,
+        667,
+        "            stats?.away?.relationship === 'unknown' ? 'Choose Separate from this goal to enable a check-in here.' :\n"
+      ],
+      [
+        672,
+        673,
+        "                item.label.text = (key === 'separate' ? 'Separate from this goal \u00b7 ' : 'Related to this goal \u00b7 ') +\n"
+      ],
+      [
+        792,
+        793,
+        "        if ((switched || changed) && this.owner._view?.build === '6.5.0')\n"
+      ],
+      [
+        843,
+        844,
+        "        if (hard && o._view?.build === '6.5.0' && this.enabled())\n"
+      ],
+      [
+        861,
+        862,
+        "            v.build !== '6.5.0' || v.session !== r.request.session ||\n"
+      ],
+      [
+        928,
+        929,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.5.0')\n"
+      ],
+      [
+        930,
+        931,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.5.0')\n"
+      ],
+      [
+        1113,
+        1138,
+        "        const state = !o._owner || o._failed ? 'Service unavailable' : o._starting ? 'Connecting' :\n            !running ? 'Paused' : !connected ? 'Reconnecting focus listener' :\n            o._idle ? 'Idle' : view.mode === 'titles' ? 'Running \u00b7 titles allowed' : 'Running \u00b7 app names only';\n"
+      ],
+      [
+        1139,
+        1141,
+        "        return {state, connected, running, ...this.counts, ...this.backendHealth,\n"
+      ],
+      [
+        1142,
+        1144,
+        "            hint: running ? this.status(view.mode) : o._pauseReason || 'Start fresh from the panel',\n"
+      ],
+      [
+        1197,
+        1198,
+        ""
+      ],
+      [
+        1200,
+        1203,
+        ""
+      ],
+      [
+        1206,
+        1209,
+        "    forget(scope) {\n        this.owner._setMode('off');\n        this.owner._answer.text = 'Deletion unconfirmed';\n        this.history({op: 'forget', scope, confirm: true});\n"
+      ],
+      [
+        1360,
+        1361,
+        "            if (!v || v.build !== '6.5.0' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1362,
+        1363,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.5.0' ? 'unavailable' :\n"
+      ],
+      [
+        1386,
+        1387,
+        "            if (this.owner._sleeping || !this.owner._live)\n"
+      ],
+      [
+        1388,
+        1426,
+        "            if (data.op === 'forget' && data.confirm === true)\n                this.forget(data.scope);\n            else if (['resume', 'page', 'context', 'status', 'preview', 'confirm'].includes(data.op))\n"
+      ],
+      [
+        1427,
+        1428,
+        ""
+      ],
+      [
+        1472,
+        1473,
+        "            shellBuild: '6.5.0',\n"
+      ],
+      [
+        1482,
+        1483,
+        ""
+      ],
+      [
+        1487,
+        1488,
+        "        this.clearQuestion = this.focusQuestion = this.showSummary = this.focusGoals = false;\n"
+      ]
+    ]
+  },
+  "companion/settings.py": {
+    "from": "4b262ba2757d74efc7939f689472640feaf4a6c7fcf6a813089ea25ed5bbb7a5",
+    "to": "017fb9c1194d6d4d20980c30480d81dab16b105135af08604402f6930e5562d7",
+    "changes": [
+      [
+        72,
+        73,
+        "        page = Adw.PreferencesPage(title='AI Models', icon_name='applications-science-symbolic')\n"
+      ],
+      [
+        911,
+        914,
+        "                self.away_choice.set_visible(shell == '6.5.0' and service == '6.5.0')\n            versions = f'Settings 6.5.0 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.5.0' or (message.get('view') and service != '6.5.0'):\n"
+      ],
+      [
+        930,
+        932,
+        ""
+      ],
+      [
+        1131,
+        1132,
+        "        page = Adw.PreferencesPage(title='Desktop', icon_name='preferences-desktop-symbolic')\n"
+      ],
+      [
+        1161,
+        1163,
+        "            prompts = group(page, 'Check-in and suggestions',\n                'Optional local prompts. Observation and history permissions are separate.')\n"
+      ],
+      [
+        1182,
+        1183,
+        "                    self.away_choice.set_subtitle('Mark work, then choose Separate from this goal in the panel. '\n"
+      ],
+      [
+        1211,
+        1212,
+        "        page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')\n"
+      ],
+      [
+        1461,
+        1464,
+        ""
+      ],
+      [
+        1495,
+        1499,
+        ""
+      ],
+      [
+        1523,
+        1544,
+        "        label = {'everything':'all saved activity', 'session':'the current capture session'}.get(key, str(value))\n        if key == 'app_id':\n            label += ' across all saved dates'\n        dialog = Adw.MessageDialog(transient_for=self, heading='Delete ' + label + '?',\n                                   body='This removes ordinary and hidden records in the selected scope and clears live recall. '\n                                        'It cannot be undone. Forensic erasure is not guaranteed.')\n"
+      ],
+      [
+        1545,
+        1546,
+        "        dialog.add_response('erase', 'Delete')\n"
+      ],
+      [
+        1550,
+        1553,
+        "            if response == 'erase':\n"
+      ],
+      [
+        1554,
+        1557,
+        "                self.send('history', dict(op='forget', scope={key:value}, confirm=True))\n"
+      ],
+      [
+        1589,
+        1592,
+        ""
+      ],
+      [
+        1597,
+        1599,
+        ""
+      ]
+    ]
+  },
+  "companion/history.py": {
+    "from": "e1cbf362cdea2f4260be7352137efe11ff3faf699cbcf7bc48af478ea93f2e17",
+    "to": "57c3e678c9d18f110b898bd1c026f3e0354f64c860b68179582dd16d4adc9847",
+    "changes": [
+      [
+        67,
+        69,
+        ""
+      ],
+      [
+        554,
+        569,
+        ""
+      ],
+      [
+        645,
+        657,
+        "            try:\n                scope = json.loads(self.pending())\n                require(type(scope) is dict and len(scope) == 1 and\n                        next(iter(scope)) in ('session_hash', 'app_id', 'day', 'everything'))\n                self.erase(scope, lambda _: None)\n            except Exception:\n                self.fail()\n"
+      ],
+      [
+        658,
+        659,
+        ""
+      ],
+      [
+        701,
+        703,
+        ""
+      ],
+      [
+        871,
+        872,
+        ""
+      ],
+      [
+        960,
+        961,
+        "        if hasattr(self.service, 'hybrid') and (op in ('preview', 'confirm', 'forget') or\n"
+      ],
+      [
+        983,
+        1000,
+        "        if op == 'forget':\n            require(set(data) == {'op', 'scope', 'confirm'} and data['confirm'] is True)\n"
+      ],
+      [
+        1005,
+        1006,
+        ""
+      ],
+      [
+        1008,
+        1009,
+        ""
+      ],
+      [
+        1010,
+        1015,
+        "                require(value is True and self.session)\n"
+      ],
+      [
+        1016,
+        1017,
+        ""
+      ],
+      [
+        1019,
+        1043,
+        "            self.service.reset()\n"
+      ],
+      [
+        1049,
+        1058,
+        "            if self.pending() and key != 'everything' and scope != json.loads(self.pending()):\n                reply(dict(status='Deletion unconfirmed \u00b7 retry original scope or erase all'))\n                return\n            require(self.settings.set_string('pending-erase', json.dumps(scope)))\n"
+      ],
+      [
+        1059,
+        1064,
+        ""
+      ],
+      [
+        1122,
+        1123,
+        ""
+      ]
+    ]
+  },
+  "gnome/character/conversation.js": {
+    "from": "efd2a38aefa4ae7f0273f2b483490bfa6753e6c3836a921ef2b7e87eefb54c39",
+    "to": "243d54a6b18b83e663030568140d06d8b341ad6f787fe1ae702d5125dc247465",
+    "changes": [
+      [
+        7,
+        10,
+        "    ['mark', 'Mark work', 'bookmark-new-symbolic', 'gold'],\n    ['ai', 'AI summary', 'starred-symbolic', 'mint'],\n    ['review', 'Review AI summary\u2026', 'document-properties-symbolic', 'mint'],\n"
+      ],
+      [
+        24,
+        25,
+        "        return {heading, body: marked ? 'You haven\u2019t marked any work yet.' :\n"
+      ],
+      [
+        26,
+        28,
+        "            view ? 'No earlier place observed yet. Mark your work to find it here.' :\n                'Observation is paused.', immediate: true};\n"
+      ],
+      [
+        63,
+        144,
+        ""
+      ],
+      [
+        234,
+        235,
+        "        const card = {page: this.page, rows, footer: [], immediate: true};\n"
+      ],
+      [
+        292,
+        298,
+        ""
+      ],
+      [
+        301,
+        305,
+        "            immediate: true, pending: q.pending, intro: q.status, footer: [['cancel', 'Cancel']]};\n        if (q.pending)\n"
+      ],
+      [
+        306,
+        307,
+        ""
+      ],
+      [
+        310,
+        312,
+        "            card.heading = q.demo ? 'Fictional connection test' : q.summary ? 'AI summary' : 'Ask Doodle';\n"
+      ],
+      [
+        314,
+        358,
+        "                card.intro = q.scope;\n                const brief = !q.measurement && !q.overview && this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;\n                card.body = [brief ? null : 'Local evidence \u00b7 ' + a.fact,\n                    a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +\n                    '\\n' + a.interpretation, brief ? 'Supporting observations under Why?' : null,\n                    a.suggestion && 'Possible next step\\n' + a.suggestion,\n                    a.fallback].filter(Boolean).join('\\n');\n                card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];\n                if (q.interpret)\n                    card.footer = [['why-question', 'Why?'], ['interpret-question', 'Interpret'], ['edit-question', 'Edit']];\n                if (q.ticket)\n                    card.footer.push(['review-question', 'Review']);\n                else\n                    card.footer.push(['cancel', 'Close']);\n                if (q.duration && a.fact)\n                    card.body = ['Local evidence \u00b7 ' + a.fact, a.interpretation, a.fallback].filter(Boolean).join('\\n');\n                if (q.ticket)\n                    card.meta = 'Local answer \u00b7 Review before sending to ' + q.provider + '.';\n"
+      ],
+      [
+        359,
+        361,
+        "                card.heading = this.questionView === 'why' ? 'Why?' : 'Details';\n"
+      ],
+      [
+        388,
+        389,
+        "                    card.footer.splice(1, 0, ['details-question', 'Details']);\n"
+      ],
+      [
+        406,
+        410,
+        "            card.body = q.facts?.join('\\n');\n            if (q.suggestion)\n"
+      ],
+      [
+        411,
+        412,
+        ""
+      ],
+      [
+        467,
+        469,
+        ""
+      ],
+      [
+        495,
+        496,
+        "            ai: 'curious', review: 'focus', result: 'welcome'}[page];\n"
+      ],
+      [
+        517,
+        532,
+        "        if (key === 'ask' || key === 'edit-question')\n"
+      ],
+      [
+        533,
+        534,
+        ""
+      ],
+      [
+        537,
+        545,
+        ""
+      ],
+      [
+        555,
+        559,
+        ""
+      ],
+      [
+        592,
+        594,
+        ""
+      ],
+      [
+        608,
+        611,
+        "        if (['ai', 'review'].includes(key) && owner._phase?.question)\n"
+      ],
+      [
+        694,
+        695,
+        "        const work = remove ? ['unmark', 'Remove work', 'edit-clear-symbolic', 'gold'] : actions[3];\n"
+      ],
+      [
+        701,
+        709,
+        "        const card = {page, footer: [more]};\n        if (page === 'more') {\n"
+      ],
+      [
+        717,
+        718,
+        "            card.heading = page === 'pending' ? 'AI summary' : 'Review AI summary';\n"
+      ],
+      [
+        736,
+        737,
+        ""
+      ],
+      [
+        738,
+        739,
+        "                card.heading = 'AI summary';\n"
+      ],
+      [
+        742,
+        743,
+        "                    !v ? 'Start an observation session to review a request.' :\n"
+      ],
+      [
+        745,
+        746,
+        "                    'No verified summary yet. Review the exact request before sending.';\n"
+      ],
+      [
+        749,
+        750,
+        "            card.heading = 'Work marker removed';\n"
+      ],
+      [
+        751,
+        757,
+        ""
+      ],
+      [
+        773,
+        774,
+        "                card.heading = 'Work marked';\n"
+      ],
+      [
+        778,
+        790,
+        "            if (page === 'marked' && eligible)\n"
+      ],
+      [
+        791,
+        796,
+        ""
+      ]
+    ]
+  },
+  "companion/hybrid.py": {
+    "from": "b2fca6aac6ad7896c3de4d85ac6a7e506ac5214f6be69e9e3401692fe4fd8396",
+    "to": "a94baffdc76b515f0a16461b6bdddaa5cec2eaf4f1415411c56845132e4cbfa3",
+    "changes": [
+      [
+        15,
+        16,
+        "from . import answers, intelligence as intel\n"
+      ],
+      [
+        369,
+        373,
+        "                          coverage=c.get('coverage',''), ambiguous=subject.ambiguous or not refs)\n"
+      ],
+      [
+        477,
+        478,
+        ""
+      ],
+      [
+        542,
+        543,
+        "            require(action in ('interpret', 'summary', 'search', 'demo', 'last', 'duration', 'mark', 'object', 'compare'))\n"
+      ],
+      [
+        568,
+        572,
+        "                return self.finish(dict(status='Choose two recent observations to compare.'))\n            if query.intent=='rephrase':\n                return self.finish(dict(status='Please rephrase in English or name a topic.'))\n"
+      ],
+      [
+        575,
+        580,
+        ""
+      ],
+      [
+        581,
+        583,
+        ""
+      ],
+      [
+        591,
+        594,
+        "                        return self.finish(dict(status='Two-day comparisons require saved history.'))\n"
+      ],
+      [
+        601,
+        609,
+        "                if action == 'clarify':\n                    self.forget_prior()\n                    self.finish(dict(status='Which local date and hours did you mean? Choose Today or Yesterday in Search in.'))\n                    return\n"
+      ],
+      [
+        614,
+        624,
+        ""
+      ],
+      [
+        629,
+        630,
+        "            previous_ref = action in ('after','previous') and explicit_ref and not (query.topic - {'before', 'previous', 'came'})\n"
+      ],
+      [
+        633,
+        683,
+        ""
+      ],
+      [
+        685,
+        690,
+        "                self.finish(dict(status='Which topic did you mean? Include the title or activity with the day.'))\n"
+      ],
+      [
+        695,
+        697,
+        ""
+      ],
+      [
+        736,
+        737,
+        ""
+      ],
+      [
+        738,
+        745,
+        "                if (not data.get('first') and self.service.archive.enabled and\n                        (words & {'today','yesterday'} or query.intent=='overview' and query.periods)):\n                    day = date.today()-timedelta(days=int('yesterday' in words))\n                    data = dict(data, first=day.isoformat(),last=day.isoformat())\n"
+      ],
+      [
+        754,
+        755,
+        "            if query.intent in ('main','interruptions','compare_days') or query.pair:\n"
+      ],
+      [
+        782,
+        784,
+        "                                periods=query.periods,\n"
+      ],
+      [
+        786,
+        788,
+        "                                semantic=semantic, started=time.monotonic(), demo=demo, question=q, warning=warning, action=action)\n"
+      ],
+      [
+        908,
+        910,
+        ""
+      ],
+      [
+        1072,
+        1087,
+        "                # A short, common single-token prefix shared by otherwise\n                # unrelated titles is insufficient to choose a task.\n                if (len(query.topic)==1 and len(core)>=3 and len(core)*2>len(rows)\n                        and not any(r.marked or r.group for r in core)\n                        and not shared(core,set(),rows)):\n                    # A high pair score can come entirely from that one word.\n                    # Distinct bare modifiers offer no independent corroboration.\n                    modifiers = [terms(r.content or r.label)-query.topic for r in core]\n                    bare = (all(r.direct for r in core) and all(len(m)==1 for m in modifiers)\n                            and len(set.union(*modifiers))==len(core))\n                    subject.ambiguous = bare or not (decision or {}).get('groups')\n"
+      ],
+      [
+        1127,
+        1134,
+        "            # Offer two distinct alternatives without calculating a combined time.\n            first = rows[0]\n            second = next((r for r in rows[1:] if not compatible([first,r])),rows[-1])\n"
+      ],
+      [
+        1135,
+        1142,
+        "            c['choice'] = f'Which did you mean? \u201c{first.label}\u201d or \u201c{second.label}\u201d?'\n"
+      ],
+      [
+        1340,
+        1344,
+        ""
+      ],
+      [
+        1360,
+        1367,
+        ""
+      ],
+      [
+        1384,
+        1388,
+        ""
+      ],
+      [
+        1429,
+        1430,
+        ""
+      ],
+      [
+        1431,
+        1432,
+        ""
+      ],
+      [
+        1433,
+        1434,
+        ""
+      ],
+      [
+        1448,
+        1449,
+        ""
+      ]
+    ]
+  },
+  "companion/hybrid_worker.py": {
+    "from": "0236f5f87b3f2f03319918b020e94f81cd5406c04fe31f9afeebb8e50d8c2649",
+    "to": "0a4c1aab2cb5ecb85e63e99f05b4cc2f5f9e2b3f3df99f4ef8c3b8d381d06e27",
+    "changes": [
+      [
+        143,
+        144,
+        ""
+      ],
+      [
+        185,
+        186,
+        ""
+      ],
+      [
+        189,
+        197,
+        ""
+      ],
+      [
+        216,
+        239,
+        "        return dict(decision=asdict(result.decision), source=result.source, sent=sent, **meta)\n    return dict(decision=dict(asdict(result.decision), evidence=list(result.decision.evidence)) if result.decision else None, source=result.source, sent=sent,\n"
+      ]
+    ]
+  },
+  "companion/answers.py": {
+    "from": "21c1f65899d6b8accb8770ffb15538ed1275afe4ce169d776248064f74450c40",
+    "to": "5fa65d60ffb74bf53e273ab41884894b1ddbbdd69a171ea3a2744e620ede7271",
+    "changes": [
+      [
+        112,
+        115,
+        "        if intent=='summary' and topic=={'day'}:\n            topic=set()\n            if not data.get('first'):\n"
+      ],
+      [
+        116,
+        120,
+        ""
+      ],
+      [
+        159,
+        161,
+        ""
+      ],
+      [
+        165,
+        169,
+        ""
+      ],
+      [
+        181,
+        183,
+        "    if re.search(r'\\b(continue|resume)\\b', q):\n"
+      ],
+      [
+        203,
+        205,
+        "             'activity activities compare to with look looking do using use used read visit visited'.split())\n"
+      ],
+      [
+        225,
+        228,
+        ""
+      ],
+      [
+        330,
+        333,
+        ""
+      ],
+      [
+        398,
+        400,
+        ""
+      ],
+      [
+        401,
+        402,
+        "                    not pronoun and (not anchor or anchor in names)):\n"
+      ],
+      [
+        437,
+        445,
+        "        if action in ('last','mark','object','app'):\n"
+      ],
+      [
+        446,
+        450,
+        ""
+      ]
+    ]
+  },
+  "doodle_hybrid/discovery.py": {
+    "from": "8d74a93f0012cba94b716adba91d20911309b2262e1620dd9869c9adb5fd0ef1",
+    "to": "f4813a6386b266e46d9d058c71fd5fddc55bebbed3f70eb9749b5bfe00ba4f1d",
+    "changes": [
+      [
+        5,
+        6,
+        ""
+      ],
+      [
+        264,
+        280,
+        "def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):\n"
+      ],
+      [
+        286,
+        288,
+        "        # Require query agreement across a coherent group and a clear winner.\n"
+      ],
+      [
+        290,
+        333,
+        "            scores = [relevance.get(keys[i],-1) for i in group]\n            if min(scores)>=cutoff-margin and max(scores)>=cutoff:\n                contenders.append((sum(scores)/len(scores),group))\n        contenders.sort(reverse=True)\n        if contenders and (len(contenders)==1 or contenders[0][0]-contenders[1][0]>=margin):\n            accepted.extend(contenders[0][1])\n        possible = [i for i,k in keys.items() if i not in accepted and relevance.get(k,-1)>=cutoff]\n        return accepted,possible\n"
+      ],
+      [
+        423,
+        425,
+        "                q,raw_pairs,n=matrix(backend,[text[k] for k in batch],query if full and topic else topic,embed)\n"
+      ],
+      [
+        427,
+        428,
+        "                relevance.update(zip(batch,q))\n"
+      ],
+      [
+        447,
+        448,
+        "    if broad and bge and len(labels) <= bge_worker.LIMIT and len(distinct) == len(rows):\n"
+      ],
+      [
+        483,
+        485,
+        "        accepted,uncertain=bge_named(rows,distinct,core,groups,sim,relevance,words,policy)\n"
+      ]
+    ]
+  }
+}

@@ -70,7 +70,7 @@ class Settings(Adw.PreferencesWindow):
         except Exception:
             self.config = cfg.defaults()
             error = 'Invalid preferences. Check ai.json and file permissions before saving.'
-        page = Adw.PreferencesPage(title='AI Models', icon_name='applications-science-symbolic')
+        page = Adw.PreferencesPage(title='Advanced', icon_name='applications-science-symbolic')
         self.add(page)
         self.main_page = page
         self.connection = group(page, 'Default provider',
@@ -909,9 +909,9 @@ class Settings(Adw.PreferencesWindow):
                 self.display_returns(message.get('reminderStats') or
                     dict(reason='no_anchor' if self.session else 'paused'))
             if hasattr(self,'away_choice'):
-                self.away_choice.set_visible(shell == '6.5.0' and service == '6.5.0')
-            versions = f'Settings 6.5.0 · Shell {shell} · service {service}'
-            if shell != '6.5.0' or (message.get('view') and service != '6.5.0'):
+                self.away_choice.set_visible(shell == '6.6.1' and service == '6.6.1')
+            versions = f'Settings 6.6.1 · Shell {shell} · service {service}'
+            if shell != '6.6.1' or (message.get('view') and service != '6.6.1'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -928,6 +928,8 @@ class Settings(Adw.PreferencesWindow):
             if message.get('focusQuestion'):
                 self.set_visible_page(self.live_page)
                 self.question.grab_focus()
+            if message.get('focusHistory') and hasattr(self, 'archive_page'):
+                self.set_visible_page(self.archive_page)
             if message.get('focusGoals'):
                 self.set_visible_page(self.live_page)
                 self.activity_name.grab_focus()
@@ -1127,7 +1129,7 @@ class Settings(Adw.PreferencesWindow):
         self.resume_stats.set_subtitle('\n'.join(lines))
 
     def desktop(self, schemas):
-        page = Adw.PreferencesPage(title='Desktop', icon_name='preferences-desktop-symbolic')
+        page = Adw.PreferencesPage(title='Reminders & look', icon_name='preferences-desktop-symbolic')
         self.add(page)
         visual = schemas.lookup(SCHEMA, False) if schemas else None
         grants = schemas.lookup(SCHEMA + '.privacy', False) if schemas else None
@@ -1157,8 +1159,8 @@ class Settings(Adw.PreferencesWindow):
         if grants.has_key('hybrid-minilm'):
             self.hybrid_options()
         if grants.has_key('daily-check-in'):
-            prompts = group(page, 'Check-in and suggestions',
-                'Optional local prompts. Observation and history permissions are separate.')
+            prompts = group(page, 'Reminders',
+                'Optional local reminders. Observation and history permissions are separate.')
             for key, label in [('daily-check-in', 'Ask about goals at login'),
                                ('suggest-activities', 'Suggest groups during observation'),
                                ('mute-suggestions', 'Mute proactive questions')]:
@@ -1178,7 +1180,7 @@ class Settings(Adw.PreferencesWindow):
                     self.away_choice = combo('Check in while away',
                         ['Off','Test quietly','Show a quiet reminder'])
                     self.away_choice.set_visible(False)
-                    self.away_choice.set_subtitle('Mark work, then choose Separate from this goal in the panel. '
+                    self.away_choice.set_subtitle('Remember work, then choose Different task in the panel. '
                         'A break pauses reminders only. End it in the panel.')
                     def sync_away(settings, *_):
                         self.away_choice.set_selected(return_modes.index(settings.get_string('away-assistance')))
@@ -1207,7 +1209,7 @@ class Settings(Adw.PreferencesWindow):
                                       ('Stop test', lambda: self.send('quick-stop', {}))])
             if grants.has_key(timing.KEY):
                 self.reminder_settings(page)
-        page = Adw.PreferencesPage(title='Observation', icon_name='view-list-symbolic')
+        page = Adw.PreferencesPage(title='What Doodle can see', icon_name='view-list-symbolic')
         self.observation_page = page
         self.add(page)
         health = group(page, 'Observation health',
@@ -1457,6 +1459,9 @@ class Settings(Adw.PreferencesWindow):
         self.app_choice = combo('App on this day or in saved access · deletes all dates', [])
         self.app_choice.set_use_markup(False)
         delete.add(self.app_choice)
+        self.quarantine_button = Gtk.Button(label='Clear legacy pending deletion', visible=False)
+        self.quarantine_button.connect('clicked', lambda *_: self.send('history', {'op': 'clear-quarantine'}))
+        delete.add(self.quarantine_button)
         actions(delete, [('Delete app', lambda: self.ask_erase('app_id')),
                          ('Delete day', lambda: self.ask_erase('day'))])
         actions(delete, [('Delete session', lambda: self.ask_erase('session')),
@@ -1488,6 +1493,10 @@ class Settings(Adw.PreferencesWindow):
 
     def reset_archive(self):
         self.clear_review()
+        if getattr(self, 'erase_ticket', None):
+            self.erase_ticket = None
+            self.send('history', {'op': 'cancel-forget'})
+        self.erase_pending = False
         if self.archive_expiry:
             GLib.source_remove(self.archive_expiry)
             self.archive_expiry = None
@@ -1512,21 +1521,40 @@ class Settings(Adw.PreferencesWindow):
             if self.app_choice.get_selected() >= len(self.app_ids):
                 return
             value = self.app_ids[self.app_choice.get_selected()]
-        label = {'everything':'all saved activity', 'session':'the current capture session'}.get(key, str(value))
-        if key == 'app_id':
-            label += ' across all saved dates'
-        dialog = Adw.MessageDialog(transient_for=self, heading='Delete ' + label + '?',
-                                   body='This removes ordinary and hidden records in the selected scope and clears live recall. '
-                                        'It cannot be undone. Forensic erasure is not guaranteed.')
+        self.erase_ticket = None
+        self.erase_pending = True
+        self.send('history', dict(op='prepare-forget', scope={key: value}))
+
+    def open_erase_dialog(self, prepared):
+        if not getattr(self, 'erase_pending', False):
+            if prepared.get('ticket'):
+                self.send('history', {'op': 'cancel-forget'})
+            return
+        self.erase_pending = False
+        ticket = prepared.get('ticket')
+        if not ticket:
+            self.archive_status.set_subtitle(prepared.get('status') or 'Nothing to delete')
+            return
+        self.erase_ticket = ticket
+        key = prepared.get('key')
+        label = prepared.get('label') or 'the selected saved activity'
+        heading = 'Delete all saved activity?' if key == 'everything' else f'Delete {label}?'
+        body = ('This deletes your saved visits and associated saved goals and notes. '
+                'Doodle will pause. You can’t undo this. Forensic erasure is not guaranteed.')
+        dialog = Adw.MessageDialog(transient_for=self, heading=heading, body=body)
         dialog.add_response('cancel', 'Cancel')
-        dialog.add_response('erase', 'Delete')
+        dialog.add_response('erase', 'Delete saved activity')
         dialog.set_response_appearance('erase', Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response('cancel')
         dialog.set_close_response('cancel')
         def answer(_, response):
-            if response == 'erase':
+            current = self.erase_ticket
+            self.erase_ticket = None
+            if response == 'erase' and current == ticket and time.time() < prepared.get('expires', 0):
                 self.reset_archive()
-                self.send('history', dict(op='forget', scope={key:value}, confirm=True))
+                self.send('history', dict(op='confirm-forget', ticket=ticket))
+            else:
+                self.send('history', {'op': 'cancel-forget'})
         dialog.connect('response', answer)
         dialog.present()
 
@@ -1559,11 +1587,16 @@ class Settings(Adw.PreferencesWindow):
             return ' · '.join(f"{label} {item[key+'_seconds']} s" for key,label in
                              [('screen','Visible'), ('focus','Focus'), ('idle','Idle'), ('unknown','Unknown')])
 
+        if 'erasePrepare' in result:
+            self.open_erase_dialog(result['erasePrepare'])
+            return
         if not self.search_scope and 'rows' in result:
             return
         self.clear_review()
         if not any(k in result for k in ('resume','rows','context')):
             self.reset_archive()
+        if hasattr(self, 'quarantine_button'):
+            self.quarantine_button.set_visible('needs review' in (result.get('status') or '').casefold())
         self.archive_status.set_subtitle(result.get('status', 'Paused'))
         if result.get('expires'):
             if self.archive_expiry:

@@ -5,9 +5,9 @@ const actions = [
     ['last', 'Last observed place', 'document-open-recent-symbolic'],
     ['marked', 'Marked work', 'bookmark-new-symbolic', 'gold'],
     ['recall', 'Where was I?', 'find-location-symbolic'],
-    ['mark', 'Mark work', 'bookmark-new-symbolic', 'gold'],
-    ['ai', 'AI summary', 'starred-symbolic', 'mint'],
-    ['review', 'Review AI summary…', 'document-properties-symbolic', 'mint'],
+    ['mark', 'Remember this', 'bookmark-new-symbolic', 'gold'],
+    ['ai', 'Summarize my day', 'starred-symbolic', 'mint'],
+    ['review', 'Review summary…', 'document-properties-symbolic', 'mint'],
 ];
 
 function clockText(value) {
@@ -22,10 +22,10 @@ export function recallCard(page, view, history) {
     const row = last ? view?.current : marked ? view?.mark :
         view?.mark ?? view?.previous ?? saved?.marked ?? saved?.last;
     if (!row)
-        return {heading, body: marked ? 'You haven’t marked any work yet.' :
+        return {heading, body: marked ? 'You haven’t saved any work yet.' :
             last ? 'There’s no current permitted observation.' :
-            view ? 'No earlier place observed yet. Mark your work to find it here.' :
-                'Observation is paused.', immediate: true};
+            view ? 'Want to come back to this later?' :
+                'I’m paused. You can still ask about saved activity.', immediate: true};
     const app = row.app === 'Visual Studio Code' ? 'VS Code' : row.app;
     const file = row.filename && !/…|\.\.\./.test(row.filename) &&
         !(row.title && Array.from(row.title).length >= 120) &&
@@ -61,6 +61,87 @@ export class Conversation {
         this.bubble = bubble;
         this.revision = 0;
         this.clear();
+    }
+
+    privacyBadge() {
+        const o = this.owner;
+        if (this.page === 'example')
+            return 'Example only';
+        if (!o._view)
+            return 'Paused';
+        if (o._phase?.broad)
+            return 'Broader';
+        return o._view.mode === 'titles' ? 'Titles' : 'App names';
+    }
+
+    isFirstUse() {
+        const o = this.owner, p = o._phase;
+        if (o._view || this.history || !o._owner || !p)
+            return false;
+        if (p.hasUsedBefore || p.recording?.() || p.permissions?.all || p.matches?.length)
+            return false;
+        const temp = [...(p.permissions?.entries?.values?.() ?? [])].some(v => v !== 'ignore');
+        const saved = p.saved?.() ?? {};
+        return !temp && !Object.values(saved).some(v => v !== 'ignore');
+    }
+
+    canAskInline() {
+        const p = this.owner._phase;
+        if (!p?.question || !this.pet.active || this.pet.fullscreen ||
+            !this.pet.settings.get_boolean('bubbles'))
+            return false;
+        return Boolean(this.owner._view || p.recording?.());
+    }
+
+    openAsk(focus = true) {
+        this.bubble.rememberFocus?.();
+        if (this.page === 'question' && !this.question?.ticket && !this.question?.preview) {
+            if (focus)
+                this.bubble.focusComposer?.();
+            return;
+        }
+        if (!this.page || this.page === 'example' || this.page === 'more')
+            this.open();
+        else
+            this.refresh();
+        if (focus)
+            this.bubble.focusComposer?.();
+    }
+
+    beginQuestion(value) {
+        this.owner._cancelEarlier?.();
+        this.stopPrompt();
+        this.state = this.resume = this.message = this.history = null;
+        this.review = null;
+        this.question = value;
+        this.rated = false;
+        this.questionView = 'answer';
+        this.page = 'question';
+        this.revision++;
+        this.pet.play(value.pending ? 'think' : 'curious');
+        this.refresh();
+    }
+
+    submitQuestion(rawText) {
+        if (this.question?.pending)
+            return;
+        const trimmed = (rawText ?? '').trim();
+        const count = Array.from(trimmed).length;
+        if (!count) {
+            this.bubble.setComposerError?.('Type a question first.');
+            return;
+        }
+        if (count > 300) {
+            this.bubble.setComposerError?.('Keep your question under 300 characters (' + count + '/300).');
+            return;
+        }
+        this.bubble.setComposerError?.('');
+        this._clearDraft = true;
+        const payload = {action: 'search', question: trimmed, fromBubble: true};
+        if (this.lastRecallEvent)
+            payload.anchorEvent = this.lastRecallEvent;
+        this.owner._phase?.question?.(payload);
+        this._clearDraft = false;
     }
 
     stopPrompt() {
@@ -151,7 +232,7 @@ export class Conversation {
         const unfinished = goals.filter(g => g.state !== 'finished');
         const rows = [];
         const add = (key, name, glyph = 'go-next-symbolic') => rows.push([key, name, glyph]);
-        const card = {page: this.page, rows, footer: [], immediate: true};
+        const card = {page: this.page, rows, footer: [], immediate: true, privacy: this.privacyBadge()};
         if (this.page === 'checkin') {
             card.heading = 'What would you like to do today?';
             add('manage', 'Name a goal', 'document-edit-symbolic');
@@ -209,38 +290,75 @@ export class Conversation {
         this.refresh();
     }
 
+    _composerSpec(disabled = false) {
+        if (!this.canAskInline())
+            return null;
+        return {hint: 'Ask Doodle…', disabled, clearDraft: Boolean(this._clearDraft)};
+    }
+
     questionCard() {
         const q = this.question;
         const card = {page: 'question', heading: q.ticket ? 'Review activity question' : 'Ask Doodle',
-            immediate: true, pending: q.pending, intro: q.status, footer: [['cancel', 'Cancel']]};
-        if (q.pending)
+            immediate: true, pending: q.pending, intro: q.status, footer: [['cancel', 'Cancel']],
+            privacy: this.privacyBadge()};
+        if (q.pending) {
+            card.composer = this._composerSpec(true);
             return card;
+        }
         card.footer = [['edit-question', 'Edit'], ['cancel', q.ticket ? 'Cancel' : 'Close']];
         if (q.answer && this.questionView !== 'review') {
             const a = q.answer;
-            card.heading = q.demo ? 'Fictional connection test' : q.summary ? 'AI summary' : 'Ask Doodle';
+            const r = q.reply;
+            card.heading = q.demo ? 'Fictional connection test' : q.summary ? 'Summary' : 'Ask Doodle';
             card.intro = null;
             if (this.questionView === 'answer') {
-                card.intro = q.scope;
-                const brief = !q.measurement && !q.overview && this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
-                card.body = [brief ? null : 'Local evidence · ' + a.fact,
-                    a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
-                    '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : null,
-                    a.suggestion && 'Possible next step\n' + a.suggestion,
-                    a.fallback].filter(Boolean).join('\n');
-                card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
-                if (q.interpret)
-                    card.footer = [['why-question', 'Why?'], ['interpret-question', 'Interpret'], ['edit-question', 'Edit']];
-                if (q.ticket)
-                    card.footer.push(['review-question', 'Review']);
-                else
-                    card.footer.push(['cancel', 'Close']);
-                if (q.duration && a.fact)
-                    card.body = ['Local evidence · ' + a.fact, a.interpretation, a.fallback].filter(Boolean).join('\n');
-                if (q.ticket)
-                    card.meta = 'Local answer · Review before sending to ' + q.provider + '.';
+                if (r) {
+                    const showAi = q.ai && a.interpretation && !r.message.includes(a.interpretation);
+                    card.body = [
+                        r.message,
+                        showAi ? 'AI interpretation\n' + a.interpretation : null,
+                        r.qualification,
+                        r.next_step,
+                    ].filter(Boolean).join('\n');
+                    if (q.choices?.length >= 2) {
+                        card.rows = q.choices.map((item, i) =>
+                            ['clarify-' + i, item.label, 'find-location-symbolic']);
+                        if (q.choices.length === 2)
+                            card.rows.push(['clarify-both', 'Both', 'view-list-symbolic']);
+                    }
+                    card.composer = this._composerSpec(false);
+                    card.footer = [['why-question', 'How do you know?']];
+                    if (q.interpret)
+                        card.footer.push(['interpret-question', 'Interpret']);
+                    if (q.ticket) {
+                        card.footer.push(['review-question', 'Review']);
+                        card.meta = 'Review before sending to ' + q.provider + '.';
+                    } else {
+                        card.footer.push(['cancel', 'Close']);
+                    }
+                } else {
+                    card.intro = q.scope;
+                    const brief = !q.measurement && !q.overview && this.owner._phase?.settings?.get_boolean?.('brief-answers') && a.interpretation;
+                    card.body = [brief ? null : 'Local evidence · ' + a.fact,
+                        a.interpretation && (q.ai ? 'AI interpretation' : 'Local interpretation') +
+                        '\n' + a.interpretation, brief ? 'Supporting observations under Why?' : null,
+                        a.suggestion && 'Possible next step\n' + a.suggestion,
+                        a.fallback].filter(Boolean).join('\n');
+                    card.footer = [['why-question', 'Why?'], ['details-question', 'Details'], ['edit-question', 'Edit']];
+                    if (q.interpret)
+                        card.footer = [['why-question', 'Why?'], ['interpret-question', 'Interpret'], ['edit-question', 'Edit']];
+                    if (q.ticket)
+                        card.footer.push(['review-question', 'Review']);
+                    else
+                        card.footer.push(['cancel', 'Close']);
+                    if (q.duration && a.fact)
+                        card.body = ['Local evidence · ' + a.fact, a.interpretation, a.fallback].filter(Boolean).join('\n');
+                    if (q.ticket)
+                        card.meta = 'Local answer · Review before sending to ' + q.provider + '.';
+                }
             } else {
-                card.heading = this.questionView === 'why' ? 'Why?' : 'Details';
+                card.heading = this.questionView === 'why' ? (r ? 'How do you know?' : 'Why?') :
+                    (r ? 'Technical details' : 'Details');
                 card.body = this.questionView === 'why' ?
                     [a.explanation, ...q.facts, a.retrieval, a.reasoning, a.fallback, ...(q.details ?? []).filter(x => x.includes('embedded'))].filter(Boolean).join('\n') || a.fact :
                     q.details.join('\n');
@@ -268,7 +386,7 @@ export class Conversation {
                 if (this.questionView === 'why' && q.canUndo && card.rows)
                     card.rows.unshift(['undo-adjust', 'Undo last change', 'edit-undo-symbolic', null, false, q.revision]);
                 if (this.questionView === 'why')
-                    card.footer.splice(1, 0, ['details-question', 'Details']);
+                    card.footer.splice(1, 0, ['details-question', 'Technical details']);
             }
             return card;
         }
@@ -286,9 +404,12 @@ export class Conversation {
             card.preview = q.preview;
             card.footer.push(['send-question', 'Send once', null, null, false, q.ticket]);
         } else {
-            card.body = q.facts?.join('\n');
-            if (q.suggestion)
+            card.body = q.reply?.message || q.facts?.join('\n');
+            if (q.reply?.next_step)
+                card.meta = q.reply.next_step;
+            else if (q.suggestion)
                 card.meta = 'AI suggestion · Why?\n' + q.suggestion;
+            card.composer = this._composerSpec(false);
         }
         return card;
     }
@@ -344,6 +465,8 @@ export class Conversation {
         if (this.question)
             this.owner._phase?.stopQuestion();
         this.question = null;
+        this.lastRecallEvent = null;
+        this._clearDraft = false;
         this.stopPrompt();
         this.state = null;
         const review = this.review;
@@ -370,7 +493,7 @@ export class Conversation {
         this.history = null;
         this.refresh();
         const mood = {checkin: 'welcome', guess: 'curious', why: 'think', switch: 'focus', last: 'curious', marked: 'focus', recall: 'welcome', more: 'curious',
-            ai: 'curious', review: 'focus', result: 'welcome'}[page];
+            example: 'welcome', ai: 'curious', review: 'focus', result: 'welcome'}[page];
         if (mood)
             this.pet.play(mood);
         if (['recall', 'local'].includes(page) && !this.message)
@@ -392,11 +515,34 @@ export class Conversation {
             return this.clear();
         if (this.page === 'resume')
             return this.owner._phase.returnAction(key);
-        if (key === 'ask' || key === 'edit-question')
+        if (key === 'submit-question')
+            return this.submitQuestion(target);
+        if (key === 'example')
+            return this.go('example');
+        if (key === 'open-settings') {
+            this.clear(true);
+            return owner._phase?.open?.();
+        }
+        if (key === 'view-history') {
+            this.clear(true);
+            return owner._phase?.openHistory?.();
+        }
+        if (key === 'ask' || key === 'edit-question') {
+            if (this.canAskInline())
+                return this.openAsk(true);
             return owner._phase.askDoodle();
+        }
         if (this.question) {
             if (key === 'cancel' && this.question.sending)
                 return owner._phase.question({action:'abort'});
+            if (key === 'clarify-both' && this.question.choices?.length === 2)
+                return this.submitQuestion('both');
+            if (key.startsWith('clarify-') && this.question.choices) {
+                const choice = this.question.choices[Number(key.slice(8))];
+                if (choice?.question)
+                    return this.submitQuestion(choice.question);
+                return;
+            }
             const ticket = this.question.ticket;
             if (key === 'rate-up' || key === 'rate-down') {
                 const settings = owner._phase?.settings;
@@ -407,6 +553,10 @@ export class Conversation {
                     this.refresh();
                 }
                 return;
+            }
+            if (key === 'back' && this.questionView !== 'answer') {
+                this.questionView = 'answer';
+                return this.refresh();
             }
             if (this.question.answer && (['why-question', 'details-question', 'answer-question'].includes(key) ||
                 (key === 'review-question' && ticket))) {
@@ -440,6 +590,8 @@ export class Conversation {
                 owner._cancelReview(review);
                 return this.go(pending ? 'cancelled' : this.beforeReview || 'ai');
             }
+            if (this.page === 'example')
+                return this.go('recall');
             if (this.page === 'more')
                 return this.go(this.previous || 'recall');
             return this.clear(true, true);
@@ -454,7 +606,9 @@ export class Conversation {
             }
             return;
         }
-        if (['ai', 'review'].includes(key) && owner._phase?.question)
+        if (key === 'ai' && owner._phase?.question)
+            return owner._phase.question({action: 'search', question: 'Summarize today', fromBubble: true});
+        if (key === 'review' && owner._phase?.question)
             return owner._phase.question({action: 'summary'});
         if (key === 'review') {
             if (owner._busy || owner._pending || !owner._view || this.review)
@@ -538,15 +692,21 @@ export class Conversation {
         const o = this.owner, v = o._view, m = v?.model;
         const remove = Boolean(v?.mark);
         const target = (v?.mark ?? v?.current)?.event_id;
-        const work = remove ? ['unmark', 'Remove work', 'edit-clear-symbolic', 'gold'] : actions[3];
+        const work = remove ? ['unmark', 'Remove marker', 'edit-clear-symbolic', 'gold'] : actions[3];
         const eligible = remove ? o._canRemove() : o._canMark?.();
         const busy = o._busy || o._pending || !v || m?.pending || v?.current?.selection === 'pending';
         const page = this.page;
         const more = ['more', 'More'];
         const review = ['review', 'Review', null, null, busy];
         const local = ['local', 'Local recall'];
-        const card = {page, footer: [more]};
-        if (page === 'more') {
+        const card = {page, footer: [more], privacy: this.privacyBadge()};
+        if (page === 'example') {
+            card.heading = 'Example walkthrough';
+            card.back = card.immediate = true;
+            card.example = 'Example only · nothing is recorded or saved.';
+            card.body = 'You saved Balcony Garden with a note: “Check how often to water the seedlings.”\n\nLater you could ask “Where was I?” or “What was I going to check?”';
+            card.footer = [['recall', 'Back'], ['open-settings', 'Choose what to remember']];
+        } else if (page === 'more') {
             card.heading = 'More';
             card.back = true;
             card.footer = o._phase?.activity ? [['activities', 'Current activity']] : [];
@@ -555,7 +715,7 @@ export class Conversation {
             card.rows = actions.map((item, i) => i === 3 ? [...work, !eligible, target] :
                 i === 5 ? [...item, busy] : item);
         } else if (page === 'review' || page === 'pending') {
-            card.heading = page === 'pending' ? 'AI summary' : 'Review AI summary';
+            card.heading = page === 'pending' ? 'AI summary' : 'Review summary';
             card.back = card.immediate = true;
             card.footer = [['cancel', 'Cancel']];
             if (page === 'pending') {
@@ -574,20 +734,27 @@ export class Conversation {
             const result = resultCard(m);
             if (result && ['ai', 'result'].includes(page)) {
                 Object.assign(card, result);
+                card.composer = this._composerSpec(false);
             } else {
-                card.heading = 'AI summary';
+                card.heading = 'Summary';
                 card.immediate = true;
                 card.body = page === 'cancelled' ? 'Cancelled. A request already sent cannot be retracted.' :
                     page === 'stale' ? 'Context changed. Review a fresh request.' :
-                    !v ? 'Start an observation session to review a request.' :
+                    !v ? 'Start remembering to review a summary.' :
                     m?.pending ? 'A request is already in progress.' :
                     (m?.stage || page === 'error') ? m?.status || 'Review unavailable.' :
-                    'No verified summary yet. Review the exact request before sending.';
+                    'No summary yet. Review the exact request before sending.';
                 card.footer = page === 'ai' ? [more, review] : [local, review];
             }
         } else if (page === 'removed') {
-            card.heading = 'Work marker removed';
+            card.heading = 'Marker removed';
             card.body = 'Your activity history is unchanged.';
+            card.composer = this._composerSpec(false);
+        } else if (page === 'recall' && this.isFirstUse() && !this.message) {
+            card.heading = 'Hi, I’m Doodle';
+            card.immediate = true;
+            card.body = 'Hi, I’m Doodle. I can help you pick up where you left off.';
+            card.footer = [['example', 'Try an example'], ['open-settings', 'Choose what to remember']];
         } else {
             Object.assign(card, recallCard(page === 'saved' ? 'marked' : page, v, this.history));
             const goal = o._phase?.goal;
@@ -604,13 +771,29 @@ export class Conversation {
             if (page === 'local')
                 card.heading = 'Local recall';
             if (page === 'saved' && v?.mark)
-                card.heading = 'Work marked';
+                card.heading = 'Saved for later';
             if (this.message)
                 card.body = this.message;
             else if (!v && !this.history && !this.owner._owner && this.owner._status)
                 card.body = this.owner._status.text;
-            if (page === 'marked' && eligible)
+            if (['recall', 'local', 'marked', 'last', 'saved'].includes(page)) {
+                card.composer = this._composerSpec(false);
+                const displayed = page === 'last' ? v?.current : page === 'marked' || page === 'saved' ? v?.mark :
+                    v?.mark ?? v?.previous ?? null;
+                this.lastRecallEvent = displayed?.event_id ?? null;
+            }
+            if (!v && page === 'recall' && !this.message) {
+                if (o._phase?.recording?.())
+                    card.footer = [['view-history', 'View history'], more];
+                else if (o._phase?.open)
+                    card.footer = [['open-settings', 'Choose what to remember'], more];
+            } else if (page === 'marked' && eligible) {
                 card.footer.push([...work, false, target]);
+            } else if (['recall', 'local'].includes(page) && v && !v.mark && eligible && !this.history) {
+                card.footer.push([...work, false, target]);
+            } else if (['recall', 'local'].includes(page) && v?.mark?.note) {
+                card.footer.push(['marked', 'Show my note']);
+            }
         }
         this.bubble.show(card);
     }

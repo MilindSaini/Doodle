@@ -1,0 +1,189 @@
+{
+  "schema": "doodle-everyday-661-v1",
+  "usage": "Fictional local evaluation only. Build a test adapter. Expose visit data and one question at a time to Doodle. Never pass expected answers, IDs, scenario names or future turns to retrieval.",
+  "timezone": "Asia/Kolkata",
+  "clock": "2026-12-23T18:00:00+05:30",
+  "start": "2026-12-23T09:00:00+05:30",
+  "scope": "today",
+  "apps": ["Editor", "Writer", "Reader", "Editor", "Writer"],
+  "index_base": 1,
+  "broad": "Which activities might be related?",
+  "followup": "How long did I spend on it?",
+  "first": "When did I first see it?",
+  "cases": [
+    {
+      "id": "E01",
+      "name": "moving apartment",
+      "source": "new-reconstruction",
+      "named": "How much time did I spend on my apartment move?",
+      "paraphrase": "How much time went into planning my move?",
+      "titles": [
+        "Moving van rental quotes",
+        "Weekend cinema guide",
+        "Packing checklist for the new flat",
+        "Apartment keys and handover",
+        "Pasta recipes"
+      ],
+      "seconds": [120, 30, 120, 120, 30],
+      "expected": {
+        "positions": [1, 3, 4],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E02",
+      "name": "bread baking",
+      "source": "new-reconstruction",
+      "named": "How long did I spend on bread baking?",
+      "paraphrase": "How much time went into making a loaf?",
+      "titles": ["Weather forecast", "Bread baking guide", "Yeast activation time", "Basketball results", "Kneading dough by hand"],
+      "seconds": [30, 120, 120, 30, 120],
+      "expected": {
+        "positions": [2, 3, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E03",
+      "name": "school trip planning",
+      "source": "new-reconstruction",
+      "named": "How much time went into the school trip?",
+      "paraphrase": "How long did I spend organising the class outing?",
+      "titles": ["Class outing permission slips", "Museum bookings for school groups", "Phone repair costs", "Team meeting agenda", "Coach hire for a school excursion"],
+      "seconds": [120, 120, 30, 30, 120],
+      "expected": {
+        "positions": [1, 2, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E04",
+      "name": "concert planning",
+      "source": "new-reconstruction",
+      "named": "How long did I spend planning the concert?",
+      "paraphrase": "How much time went into the live show?",
+      "titles": ["Concert venue availability", "Stage lighting hire", "Garden furniture", "Concert ticket sales setup", "Bus ticket refund"],
+      "seconds": [120, 120, 30, 120, 30],
+      "expected": {
+        "positions": [1, 2, 4],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E05",
+      "name": "piano practice",
+      "source": "report-piano",
+      "named": "How long did I spend on piano?",
+      "paraphrase": "How much time went into piano practice?",
+      "titles": ["Piano fingering exercises", "Flight prices", "Chord inversions", "Bank opening times", "Scale practice"],
+      "seconds": [120, 30, 120, 30, 120],
+      "expected": {
+        "positions": [1, 3, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E06",
+      "name": "preparing for a baby",
+      "source": "new-reconstruction",
+      "named": "How much time did I spend preparing for a baby?",
+      "paraphrase": "How long was I planning for a newborn?",
+      "titles": ["Newborn essentials checklist", "Garden plants", "Cot mattress sizes", "Cricket results", "Baby stroller comparison"],
+      "seconds": [120, 30, 120, 30, 120],
+      "expected": {
+        "positions": [1, 3, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E07",
+      "name": "home renovation",
+      "source": "new-reconstruction",
+      "named": "How long did I spend on home renovation?",
+      "paraphrase": "How much time went into renovating the house?",
+      "titles": ["Film reviews", "House renovation estimate", "Swimming pool timetable", "Wall paint coverage calculator", "Kitchen floor tile samples"],
+      "seconds": [30, 120, 30, 120, 120],
+      "expected": {
+        "positions": [2, 4, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E08",
+      "name": "travel planning",
+      "source": "report-travel-owner-scenario",
+      "named": "How long did I spend planning my trip?",
+      "paraphrase": "How much time went into planning my Paris holiday?",
+      "titles": ["Rail tickets to Paris", "Mobile data plan", "Hotel reservations in Paris", "Team lunch agenda", "Louvre opening hours"],
+      "seconds": [120, 30, 120, 30, 120],
+      "expected": {
+        "positions": [1, 3, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E09",
+      "name": "website design",
+      "source": "new-reconstruction",
+      "named": "How much time did I spend on website design?",
+      "paraphrase": "How long did I work on the web layout?",
+      "titles": ["Coffee beans", "Homepage wireframes", "Website navigation mockup", "Responsive layout breakpoints", "Next train departures"],
+      "seconds": [30, 120, 120, 120, 30],
+      "expected": {
+        "positions": [2, 3, 4],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E10",
+      "name": "exam preparation",
+      "source": "new-reconstruction",
+      "named": "How long did I spend on exam preparation?",
+      "paraphrase": "How much time went into revising for the test?",
+      "titles": ["Physics exam syllabus", "Football standings", "Physics revision schedule", "Practice exam papers", "Lunch recipes"],
+      "seconds": [120, 30, 120, 120, 30],
+      "expected": {
+        "positions": [1, 3, 4],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E11",
+      "name": "buying a car",
+      "source": "new-reconstruction",
+      "named": "How much time did I spend buying a car?",
+      "paraphrase": "How long did I spend researching a new vehicle?",
+      "titles": ["Weekend match scores", "Used car price comparison", "Café menu", "Test drive checklist", "Hatchback ownership costs"],
+      "seconds": [30, 120, 30, 120, 120],
+      "expected": {
+        "positions": [2, 4, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    },
+    {
+      "id": "E12",
+      "name": "bicycle maintenance",
+      "source": "new-reconstruction",
+      "named": "How long did I spend on bicycle maintenance?",
+      "paraphrase": "How much time did I spend servicing my bike?",
+      "titles": ["Bicycle brake adjustment", "Chain lubrication guide for cyclists", "Bread flour types", "Train timetable", "Bike tyre pressure chart"],
+      "seconds": [120, 120, 30, 30, 120],
+      "expected": {
+        "positions": [1, 2, 5],
+        "seconds": 360,
+        "all_seconds": 420
+      }
+    }
+  ]
+}

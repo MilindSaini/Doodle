@@ -36,7 +36,7 @@ Also run the following optional tests. The first two use the existing local BGE 
 
 ## 2. Update the existing installation when ready
 
-Save your work. Choose **Pause · keep saved history** in the panel. Updating restarts a running service and clears live recall. Avoid the erase action.
+Save your work. Choose **Pause observation** (or **Clear current session**) in the panel. Updating restarts a running service and clears live recall. Avoid **Delete saved history…** when upgrading.
 
 ```bash
 cd ~/Programs/Doodle
@@ -103,7 +103,7 @@ Open **More → Ask Doodle**. Use **Live session** for this sequence. Keep the s
 | What came before news bulletin? | Visit 5. Repeat with “news bulletin.txt” and expect the same predecessor. |
 | Summarize my activities today | Saved-day scope includes all eligible visits today. Compare groups and Other with that day's measured total. |
 
-Use **Pause · keep saved history**, switch to another fictional document and confirm it is absent after restarting. Verify that switching windows during manual pause never resumes observation. Browser and terminal titles remain suppressed. Never use sensitive material for these checks.
+Use **Pause observation**, switch to another fictional document and confirm it is absent after restarting. Verify that switching windows during manual pause never resumes observation. Browser and terminal titles remain suppressed. Never use sensitive material for these checks.
 
 For an optional NVIDIA check, use only fictional data and an individually approved app. Ask for an explanation, inspect **Review** and cancel once. Verify the preview contains only intended evidence. Only choose **Send once** on a fresh review if you accept the provider's data handling and any charges. Check the response, citations and provider indicator in the bubble. Local timing should stay unchanged. A local fallback cannot verify hosted generation.
 
@@ -171,3 +171,16 @@ Use fictional documents and existing approved apps. Verify the Phase 6.4 checks 
 5. Stop Quick test. Confirm 900 seconds for return and 1,800 for away. In a regular session qualify for a return dot, then select **Give me longer · save 20 min**. Only the return value should change. In a separate run, choose the corresponding away option. Check that an ignored dot and Dismiss do not change either value. Real cooldowns still apply.
 6. Start a countdown, then save changed timing or enter quiet hours. No pending dot or stale review should be usable. Check **Reset timing only** restores defaults without deleting history, changing mode switches, ending an active break, granting access or unmuting work. Verify session mutes disappear after pausing and restarting. Check persistence through sign-out and sign-in.
 7. With one or two monitors, try keyboard navigation, full screen, DND, lock/unlock and suspend/resume. Confirm no duplicate dot, stale reveal or focus theft. If a sensitive title appears, pause observation and investigate before further use. Restore your chosen timing and mode settings.
+
+## STARTER owner checks
+
+Use a fictional document and an approved native app (for example, a harmless text note titled **Balcony Garden**). Keep hosted sharing off during initial checks.
+
+1. Confirm extension 28, Settings and service 6.6.1 after signing out and back in. Confirm previous grants, startup choice, history preferences, reminder modes and Phase 6.5 timing values survived unchanged.
+2. On a fresh or ungranted profile, click Doodle. Verify it shows **Hi, I’m Doodle**, stays **Paused**, and offers **Try an example** and **Choose what to remember**. Click **Try an example**, then close. Confirm observation stayed paused and nothing entered history.
+3. Start an approved title session. Click Doodle, choose **Remember this**, open **Settings → Session**, and save a short next-step note (e.g., “Check how often to water the seedlings”).
+4. Open two other harmless windows (e.g., a list and a sports page), then click Doodle or choose **More → Ask Doodle**. Confirm the inline input opens inside the bubble (not the full Settings window). Type while switching focus back briefly or waiting for a status refresh to confirm your draft stays intact.
+5. Ask “Where was I?”, then “What was I going to check?”, then “What did I open just before the sports results?” Verify the saved note answers the first two and chronological order answers the third.
+6. Ask “What did it say?” on a title-only window. Verify Doodle honestly reports that it can see only the title, without inventing contents.
+7. Open **How do you know?** to check sources and correction controls, then **Technical details** one level deeper. Verify no internal labels appear on the main answer card.
+8. Press `Escape` to close the bubble and verify keyboard focus returns to the original app without stealing focus from a newer window. Test `Tab` / `Shift+Tab`, long (>300-char) Unicode input, hidden character fallback to Settings, **Pause observation**, **Clear current session**, and **Delete saved history…** (confirming Cancel leaves history intact).

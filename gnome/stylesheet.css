@@ -37,3 +37,19 @@
 .doodle-control:focus { box-shadow: inset 0 0 0 2px #96e6cd; }
 .doodle-primary:focus { box-shadow: inset 0 0 0 2px #8266d6; }
 .doodle-control:insensitive { background-color: #353146; color: #a19bb3; }
+.doodle-privacy {
+    color: #c0bad3; background-color: #403c55; border-radius: 99px;
+    padding: 2px 8px; font-size: 0.78em; font-weight: 600;
+}
+.doodle-composer { spacing: 4px; padding-top: 2px; }
+.doodle-entry {
+    background-color: #252236; border: 1px solid #514c65; border-radius: 10px;
+    color: #fcfaff; caret-color: #96e6cd; selected-color: #252236;
+    selection-background-color: #d9ccff; padding: 6px 9px; min-height: 22px;
+}
+.doodle-entry:focus { border-color: #96e6cd; box-shadow: inset 0 0 0 1px #96e6cd; }
+.doodle-entry-error { color: #ffdb86; font-size: 0.85em; padding-left: 2px; }
+.doodle-example {
+    border-radius: 7px; padding: 7px 9px; background-color: #3b3650;
+    border-left: 2px solid #96e6cd; color: #d9ccff; font-size: 0.88em;
+}

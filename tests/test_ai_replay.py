@@ -124,7 +124,7 @@ class Replay(HybridHarness, unittest.TestCase):
         self.populate(3)
         self.reopen()
         self.assertIn('handbook',str(self.ask(question='rainwater',**self.dates)['facts']))
-        self.request('forget',scope={'everything':True},confirm=True)
+        self.request('confirm-forget',ticket=self.request('prepare-forget',scope={'everything':True})['ticket'])
         self.assertNotIn('handbook',str(self.ask(question='rainwater',**self.dates)))
 
     def test_04_before(self):
@@ -309,7 +309,7 @@ class Replay(HybridHarness, unittest.TestCase):
                     elif change=='lock':
                         self.s.dispatch(dict(version=2,op='off'))
                     elif change=='delete':
-                        self.request('forget',scope={'everything':True},confirm=True)
+                        self.request('confirm-forget',ticket=self.request('prepare-forget',scope={'everything':True})['ticket'])
                     if during:
                         pending[0](dict(source='nvidia',decision=GOOD,sent=True))
                         self.wait(lambda: answers)
@@ -328,7 +328,7 @@ class Replay(HybridHarness, unittest.TestCase):
                     self.grants['reader.desktop']='labels'
                     self.enable()
                     if change in ('delete','permission'):
-                        self.request('forget',scope={'everything':True},confirm=True)
+                        self.request('confirm-forget',ticket=self.request('prepare-forget',scope={'everything':True})['ticket'])
                         self.enable()
                         self.populate(16)
 
@@ -345,7 +345,7 @@ class Replay(HybridHarness, unittest.TestCase):
         self.populate(18)
         self.hosted()
         original = self.ask(question='rainwater',**self.dates)
-        self.request('forget',scope={'everything':True},confirm=True)
+        self.request('confirm-forget',ticket=self.request('prepare-forget',scope={'everything':True})['ticket'])
         self.grants.update({'unseenreader.desktop':'labels','unseenlibrary.desktop':'labels'})
         self.enable()
         self.populate(18,True)

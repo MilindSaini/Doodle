@@ -3,6 +3,7 @@ from collections import Counter
 from contextlib import closing
 from itertools import combinations
 import math
+import re
 import sqlite3
 import time
 
@@ -261,24 +262,75 @@ def resolve_rivals(rows, distinct, groups, possible, sim, policy):
             possible[removed] = group
 
 
-def bge_named(rows, distinct, core, groups, sim, relevance, words, policy):
+def group_query_cosine(group, keys, relevance, sim):
+    """Cosine between query and unit-normalized sum of distinct group members."""
+    distinct = list({keys[i]: i for i in group if keys[i] in relevance}.values())
+    if not distinct:
+        return -1
+    qs = [relevance.get(keys[i], -1) for i in distinct]
+    if min(qs) <= -1:
+        return -1
+    internal = [sim(keys[a], keys[b]) for a, b in combinations(distinct, 2)]
+    if internal and min(internal) <= -1:
+        return -1
+    norm2 = len(distinct) + 2 * math.fsum(internal)
+    return min(1.0, math.fsum(qs) / math.sqrt(norm2)) if norm2 > 0 else -1
+
+
+def bge_named(rows, distinct, core, groups, sim, relevance, words, policy, *, names_file=False):
     """Evaluate against direct evidence, never expand from a newly inferred hit."""
     cutoff, merge, margin, floor = policy
     keys = {i:label(rows[i]) for i in distinct}
     anchors = list(dict.fromkeys(label(rows[i]) for i in core if rows[i].model))
     accepted, possible = [], []
     if not anchors:
-        # Require query agreement across a coherent group and a clear winner.
+        # Compare coherent groups via unit-normalized sum cosine against rivals
+        # and outside singletons. Never select a group simply for being large.
         contenders = []
         for group in groups:
-            scores = [relevance.get(keys[i],-1) for i in group]
-            if min(scores)>=cutoff-margin and max(scores)>=cutoff:
-                contenders.append((sum(scores)/len(scores),group))
-        contenders.sort(reverse=True)
-        if contenders and (len(contenders)==1 or contenders[0][0]-contenders[1][0]>=margin):
-            accepted.extend(contenders[0][1])
-        possible = [i for i,k in keys.items() if i not in accepted and relevance.get(k,-1)>=cutoff]
-        return accepted,possible
+            scores = [relevance.get(keys[i], -1) for i in group if i in keys]
+            if not scores or min(scores) < floor:
+                continue
+            gq = group_query_cosine(group, keys, relevance, sim)
+            if gq < cutoff - margin:
+                continue
+            contenders.append((gq, max(scores), min(scores), group))
+        contenders.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        grouped = {i for g in groups for i in g}
+        best_singleton = max((relevance.get(keys[i], -1) for i in keys if i not in grouped), default=-1)
+        if contenders:
+            gq, max_q, min_q, top = contenders[0]
+            rival_gq = contenders[1][0] if len(contenders) > 1 else -1
+            clear_rival = rival_gq < 0 or gq - rival_gq >= margin
+            strong_group = (gq >= cutoff and max_q >= cutoff and min_q >= floor and clear_rival)
+            contrast_group = (gq >= cutoff - margin and min_q >= floor and clear_rival
+                              and gq >= best_singleton + margin * 0.75)
+            if strong_group or contrast_group:
+                accepted.extend(top)
+        possible = [i for i, k in keys.items() if i not in accepted and relevance.get(k, -1) >= cutoff]
+        return accepted, possible
+
+    # If every literal anchor belongs to one coherent group discovered on the
+    # same evidence set (and that group aligns with the query), adopt its
+    # compatible members above the floor rather than dropping them piecemeal.
+    core_models = [i for i in core if rows[i].model and i in keys]
+    if core_models and not names_file:
+        core_groups = [g for g in groups if any(i in g for i in core_models)]
+        if len(core_groups) == 1:
+            g = core_groups[0]
+            if (all(i in g for i in core_models) and compatible([rows[j] for j in g])
+                    and group_query_cosine(g, keys, relevance, sim) >= cutoff):
+                anchor_keys = list(dict.fromkeys(keys[i] for i in core_models))
+                for i in g:
+                    if i in keys and keys[i] not in anchors:
+                        q_ok = relevance.get(keys[i], -1) >= floor
+                        c_ok = centroid(keys[i], anchor_keys, sim) >= floor
+                        if (q_ok or c_ok) and compatible([rows[j] for j in core + accepted + [i]]):
+                            accepted.append(i)
+                possible = [i for i in keys if i not in core and i not in accepted
+                            and keys[i] not in anchors and relevance.get(keys[i], -1) >= cutoff
+                            and compatible([rows[j] for j in core + [i]])]
+                return accepted, possible
 
     topic = matching_terms(words)
     candidates = {}
@@ -369,10 +421,11 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
                 windows=[sample([rows[i] for i in part],[],16)
                          for part in (ordered[:cut],ordered[cut:])]
             for batch in [*windows,labels]:
-                q,raw_pairs,n=matrix(backend,[text[k] for k in batch],query if full and topic else topic,embed)
+                ordered_batch=sorted(batch)
+                q,raw_pairs,n=matrix(backend,[text[k] for k in ordered_batch],query if full and topic else topic,embed)
                 pairs.update({(a.casefold(),b.casefold()):v for (a,b),v in raw_pairs.items()})
                 truncated+=n
-                relevance.update(zip(batch,q))
+                relevance.update(zip(ordered_batch,q))
             labels=list(dict.fromkeys(labels+[k for batch in windows for k in batch]))
             mode='local-'+backend
         except (bge_worker.Unavailable,ModelError) as exc:
@@ -392,7 +445,7 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
     groups=linkage(rows,distinct,sim,merge,margin)
     bge = mode=='local-bge'
     marginal = bge_groups(rows,distinct,groups,sim,policy) if bge else {}
-    if broad and bge and len(labels) <= bge_worker.LIMIT and len(distinct) == len(rows):
+    if bge and len(labels) <= bge_worker.LIMIT and len(distinct) == len(rows):
         resolve_rivals(rows,distinct,groups,marginal,sim,policy)
     # A score from the same space can corroborate two different titles.
     # Identical text is not an independent witness.
@@ -428,7 +481,8 @@ def rank(job, rows, embed, *, trace=None, policy=None, weight=1.15, full=False, 
         accepted=groups[0]
         uncertain=[i for i,g in marginal.items() if g is accepted and not any(i in x for x in groups)]
     if bge and not broad:
-        accepted,uncertain=bge_named(rows,distinct,core,groups,sim,relevance,words,policy)
+        names_file = bool(re.search(r'(?<!\.)\b[\w-]+\.[a-z0-9]{1,5}\b', (topic + ' ' + query).casefold()))
+        accepted,uncertain=bge_named(rows,distinct,core,groups,sim,relevance,words,policy,names_file=names_file)
         accepted=returns(rows,accepted,scored)
         uncertain=returns(rows,uncertain,scored)
     elif not broad and not frozen:

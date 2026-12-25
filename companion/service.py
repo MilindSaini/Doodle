@@ -255,7 +255,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '6.5.0'
+        view['build'] = '6.6.1'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

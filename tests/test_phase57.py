@@ -83,7 +83,8 @@ class Queries(unittest.TestCase):
                 for q in ('What was I exploring?', 'What was I working on?'):
                     result = self.ask(q)
                     self.assertEqual({m['label'] for m in result['members'] if m['included']},set(labels))
-                self.c.request('forget', scope={'everything':True}, confirm=True)
+                prep = self.c.request('prepare-forget', scope={'everything':True})
+                self.c.request('confirm-forget', ticket=prep['ticket'])
                 self.c.wait(lambda: not self.c.a.cleaning)
                 self.c.enable()
 
@@ -195,7 +196,8 @@ class Queries(unittest.TestCase):
         self.c.h.request(dict(action='search',question=question(2),session=t.session,
                               generation=t.generation,**self.c.dates),pending.append)
         self.c.wait(lambda:callbacks)
-        self.c.request('forget',scope={'day':self.c.day},confirm=True)
+        prep = self.c.request('prepare-forget',scope={'day':self.c.day})
+        self.c.request('confirm-forget',ticket=prep['ticket'])
         self.c.wait(lambda:not self.c.a.cleaning)
         callbacks[0](dict(refs=[],retrieval='lexical',warning=''))
         self.c.enable()

@@ -62,7 +62,8 @@ V14 = (*V12, 'companion/answers.py', 'doodle_hybrid/topics.py')
 V15 = (*V14, 'companion/intelligence.py')
 V21 = (*V15, 'companion/bge_worker.py', 'doodle_hybrid/discovery.py')
 V25 = (*V21, 'companion/proactive.py')
-RUNTIME = (*V25, 'companion/reminder_preferences.py')
+V26 = (*V25, 'companion/reminder_preferences.py')
+RUNTIME = (*V26, 'companion/replies.py')
 
 
 def source_path(name):
@@ -86,8 +87,8 @@ def restore_release(sources, delta_name):
         sources[name] = restored
 
 
-def package(rollback=False, *, v24=False, v25=False):
-    check(sum((rollback, v24, v25)) <= 1, 'Choose one rollback target.')
+def package(rollback=False, *, v24=False, v25=False, v26=False):
+    check(sum((rollback, v24, v25, v26)) <= 1, 'Choose one rollback target.')
     def read(name):
         path = source_path(name)
         if not rollback:
@@ -99,6 +100,9 @@ def package(rollback=False, *, v24=False, v25=False):
                                         commit + ':' + str(path.relative_to(ROOT))],
                                        cwd=ROOT, timeout=10)
     sources = {name: read(name) for name in (V21 if rollback else RUNTIME) if name != COMPILED}
+    if v24 or v25 or v26:
+        del sources['companion/replies.py']
+        restore_release(sources, '6.6.0-to-6.5.0.json')
     if v24 or v25:
         del sources['companion/reminder_preferences.py']
         restore_release(sources, '6.5.0-to-6.4.0.json')
@@ -187,7 +191,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), set(V25), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), set(V25), set(V26), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]
@@ -223,7 +227,7 @@ class Installation:
         rollback = action == 'rollback-v21'
         if action.startswith('rollback-'):
             check(set(installed) == set(RUNTIME), 'Expected the complete Phase 6 installation.')
-        sources = package(rollback, v24=action == 'rollback-v24', v25=action == 'rollback-v25')
+        sources = package(rollback, v24=action == 'rollback-v24', v25=action == 'rollback-v25', v26=action == 'rollback-v26')
         check(json.loads(sources['gnome/metadata.json'])['uuid'] == UUID and
               f'WantedBy={TARGET}' in sources[UNIT].decode().splitlines() and
               f'BusName={BUS}' in sources[UNIT].decode().splitlines(), 'Inconsistent package.')
@@ -357,7 +361,7 @@ def main(action):
                           Path(os.getenv('XDG_CONFIG_HOME') or home / '.config'))
     if action == 'doctor':
         return layout.doctor()
-    check(action in ('install', 'update', 'uninstall', 'rollback-v21', 'rollback-v24', 'rollback-v25'), 'Unknown operation.')
+    check(action in ('install', 'update', 'uninstall', 'rollback-v21', 'rollback-v24', 'rollback-v25', 'rollback-v26'), 'Unknown operation.')
     check(os.geteuid() != 0, 'Run as the desktop user without sudo.')
     os.umask(0o077)
     if action != 'uninstall':

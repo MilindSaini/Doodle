@@ -80,7 +80,22 @@ const cache = {
         return actor;
     },
 };
-const St = {BoxLayout: Actor, ScrollView: Actor, Icon: Actor, PolicyType: {}, Widget: Actor, Button: Actor, Label: class extends Actor {clutter_text = {};},
+class Entry extends Actor {
+    text = '';
+    cursor = 0;
+    selection = [0, 0];
+    clutter_text = new Actor();
+    constructor(props) {
+        super(props);
+        this.clutter_text.connect = this.connect.bind(this);
+        this.clutter_text.disconnect = this.disconnect.bind(this);
+        this.clutter_text.emit = this.emit.bind(this);
+        this.clutter_text.grab_key_focus = () => this.grab_key_focus();
+    }
+    get_text() { return this.text; }
+    set_text(value) { this.text = value; this.cursor = value.length; this.selection = [value.length, value.length]; this.emit('text-changed'); }
+}
+const St = {BoxLayout: Actor, ScrollView: Actor, Icon: Actor, PolicyType: {}, Widget: Actor, Button: Actor, Entry, Label: class extends Actor {clutter_text = {};},
     ThemeContext: {get_for_stage: () => theme}, Settings: {get: () => motion},
     TextureCache: {get_default: () => cache}, SystemColorScheme: {PREFER_DARK: 1}};
 const monitors = [{x: 0, y: 0, width: 1200, height: 800}, {x: -800, y: -200, width: 800, height: 600}];
@@ -98,7 +113,7 @@ const layout = Object.assign(new Actor(), {monitors, primaryMonitor: monitors[0]
     },
     removeChrome(actor) { assert(chrome.delete(actor)); }});
 const Main = {layoutManager: layout, sessionMode: new Actor(), overview: new Actor({visible: false})};
-const global = {display: Object.assign(new Actor(), {get_monitor_in_fullscreen: i => fullscreen === i}),
+const global = {display: Object.assign(new Actor(), {get_monitor_in_fullscreen: i => fullscreen === i, get_focus_window: () => global._focusWindow ?? null}),
     get_pointer: () => [0, 0, 0],
     stage: {get_key_focus() { return this.focus; }, grab() {
         assert(!grab);
@@ -110,7 +125,7 @@ const source = ['player', 'movement', 'interaction', 'sprites', 'conversation', 
     .map(name => fs.readFileSync('gnome/character/' + name + '.js', 'utf8')
         .replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
 const shell = {PACKAGE_VERSION: '46.0', GLib, Main, St, global, PopupMenu,
-    Clutter: {FixedLayout: Actor, AnimationMode: {}, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, ModifierType: {SHIFT_MASK: 1, BUTTON1_MASK: 256}},
+    Clutter: {FixedLayout: Actor, AnimationMode: {}, EVENT_STOP: true, EVENT_PROPAGATE: false, KEY_Escape: 1, KEY_Down: 2, KEY_Return: 3, KEY_Tab: 4, KEY_ISO_Left_Tab: 5, ModifierType: {SHIFT_MASK: 1, BUTTON1_MASK: 256}},
     Pango: {WrapMode: {WORD_CHAR: 1}, EllipsizeMode: {NONE: 0}}};
 const {Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups} = vm.runInNewContext(
     source + '\n({Character, Player, geometry, walk, restore, bound, positionBubble, recallCard, resultCard, revealGroups})', shell);
@@ -386,7 +401,7 @@ keypress(4);
 assert.equal(global.stage.focus, surface.buttons.get('more'));
 choose('more');
 assert.deepEqual(Array.from(surface.rows, r => r.accessible_name), ['Last observed place', 'Marked work',
-    'Where was I?', 'Mark work', 'AI summary', 'Review AI summary…']);
+    'Where was I?', 'Remember this', 'Summarize my day', 'Review summary…']);
 keypress(2);
 assert.equal(global.stage.focus, surface.rows[1]);
 keypress(1);
@@ -421,7 +436,7 @@ ack('mark', {mark: {...place, goal: 'Fix', note: 'Test'}});
 assert.equal(surface.card.page, 'saved');
 assert.equal(surface.card.note, 'Test');
 choose('more');
-assert.equal(surface.rows[3].accessible_name, 'Remove work');
+assert.equal(surface.rows[3].accessible_name, 'Remove marker');
 choose('unmark');
 ack('unmark', {mark: null});
 assert.equal(surface.card.page, 'removed');
@@ -622,3 +637,138 @@ assert(!local.bubble.visible);
 local.destroy();
 assert.equal(chrome.size + timers.size,0);
 console.log('PASS  Static reminder, intentional Review, Escape and teardown');
+
+// Stage A & B: Onboarding, fictional example, inline St.Entry composer,
+// draft survival across refreshes, Unicode bounds, focus restoration and cleanup.
+{
+    const phaseCalls = [];
+    const savedMap = {};
+    const freshPhase = {
+        hasUsedBefore: false,
+        recording: () => false,
+        permissions: {all: false, entries: new Map()},
+        matches: [],
+        saved: () => savedMap,
+        open: () => phaseCalls.push(['open']),
+        openHistory: () => phaseCalls.push(['history']),
+        askDoodle: () => phaseCalls.push(['settings-ask']),
+        question: data => phaseCalls.push(['question', data]),
+        stopQuestion: () => phaseCalls.push(['stop']),
+        act: (k, p) => phaseCalls.push(['act', k, p]),
+    };
+    const freshOwner = {...extension, _owner: ':1.1', _generation: 1, _view: null, _phase: freshPhase,
+        _canMark: () => Boolean(freshOwner._view) && !freshOwner._pending,
+        _canRemove: () => Boolean(freshOwner._view?.mark),
+        _workAction: (k, id) => { phaseCalls.push([k, id]); return true; },
+        _cancelReview: () => phaseCalls.push(['rules'])};
+    const appActor = new Actor();
+    const appWin = {minimized: false};
+    global._focusWindow = appWin;
+    global.stage.focus = appActor;
+    const starter = new Character(freshOwner, menu, () => {});
+    starter.start();
+    const chat = starter.conversation, b = starter.bubble;
+    // A01: First use stays paused with two actions and zero service/model calls.
+    starter.recall();
+    assert.equal(b.card.heading, 'Hi, I’m Doodle');
+    assert.equal(b.card.privacy, 'Paused');
+    assert.equal(b.card.footer.length, 2);
+    assert(!b.composerSlot.visible);
+    assert.equal(phaseCalls.length, 0);
+    // A02: Fictional example never enters service, history or provider previews.
+    b.buttons.get('example').emit('clicked');
+    assert.equal(b.card.page, 'example');
+    assert.equal(b.card.privacy, 'Example only');
+    assert.match(b.card.body, /Balcony Garden/);
+    assert.equal(phaseCalls.length, 0);
+    b.buttons.get('close').emit('clicked');
+    assert(!b.visible && !freshOwner._view && phaseCalls.length === 0);
+
+    // B01/B02: Inline St.Entry opens without Settings, draft/cursor/selection/focus
+    // survive delayed refreshes, and Unicode length limits are enforced.
+    freshPhase.hasUsedBefore = true;
+    freshOwner._view = {session: 's1', mode: 'titles', current: place, previous: null, mark: null};
+    chat.openAsk(true);
+    assert(!phaseCalls.some(([k]) => k === 'open' || k === 'settings-ask'));
+    assert(b.composerSlot.visible && b.entry);
+    assert.equal(global.stage.focus, b.entry);
+    assert.equal(b.card.privacy, 'Titles');
+    assert(b.card.footer.length <= 2);
+    b.entry.set_text('How long');
+    b.entry.cursor = 4;
+    b.entry.selection = [2, 4];
+    // Delayed status refresh while user is typing.
+    freshOwner._view = {...freshOwner._view, previous: {app: 'Editor', title: 'Other', at: place.at}};
+    chat.refresh();
+    assert.equal(b.entry.get_text(), 'How long');
+    assert.equal(b.entry.cursor, 4);
+    assert.deepEqual(b.entry.selection, [2, 4]);
+    assert.equal(global.stage.focus, b.entry);
+    // Empty and >300 Unicode code points are rejected without truncation or dispatch.
+    b.entry.set_text('   ');
+    b.entry.emit('activate');
+    assert(b.entryError.visible);
+    assert(!phaseCalls.some(([k]) => k === 'question'));
+    b.entry.set_text('😀'.repeat(301));
+    b.entry.emit('activate');
+    assert.match(b.entryError.text, /301\/300/);
+    assert(!phaseCalls.some(([k]) => k === 'question'));
+    // Valid question dispatches once and ignores double-submit while pending.
+    b.entry.set_text('Balcony Garden?');
+    b.entry.emit('activate');
+    assert.equal(phaseCalls.filter(([k]) => k === 'question').length, 1);
+    assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'search', question: 'Balcony Garden?', fromBubble: true});
+    chat.beginQuestion({pending: true, status: 'Checking…'});
+    b.entry.set_text('Duplicate');
+    b.entry.emit('activate');
+    assert.equal(phaseCalls.filter(([k]) => k === 'question').length, 1);
+    // Friendly reply view hides developer jargon and supports disambiguation choices.
+    chat.showQuestion({
+        answer: {fact: 'Local evidence · raw', explanation: 'Details', retrieval: 'Keyword search'},
+        facts: ['Budget A', 'Budget B'],
+        details: ['local-bge', '12 ms'],
+        choices: [{label: 'Grocery budget', question: '"Grocery budget"'}, {label: 'Dinner budget', question: '"Dinner budget"'}],
+        reply: {kind: 'clarify', message: 'Did you mean Grocery budget or Dinner budget?',
+            qualification: '', next_step: '', source: 'activity', evidence_refs: ['a', 'b'],
+            actions: ['clarify', 'show_sources'], coverage: 'partial', review_required: false},
+    });
+    assert(!b.card.body.includes('Local evidence'));
+    assert(!b.card.body.includes('local-bge'));
+    assert.equal(b.card.rows.length, 3);
+    assert.equal(b.card.rows[2][1], 'Both');
+    b.buttons.get('clarify-0').emit('clicked');
+    assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'search', question: '"Grocery budget"', fromBubble: true});
+    b.buttons.get('clarify-both').emit('clicked');
+    assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'search', question: 'both', fromBubble: true});
+    // B03: Review hides composer and never auto-focuses Send once; Escape restores focus only if window unchanged.
+    chat.showQuestion({ticket: 't9', provider: 'nvidia', model: 'm', endpoint: 'https://e.invalid',
+        question: 'Q', facts: ['item'], preview: '{"ok":true}'});
+    assert(!b.composerSlot.visible);
+    assert.notEqual(global.stage.focus, b.buttons.get('send-question'));
+    b.buttons.get('close').grab_key_focus();
+    keypress(shell.Clutter.KEY_Escape);
+    assert(!b.visible && global.stage.focus === appActor);
+    // Do NOT steal focus back if user switched to a different window.
+    chat.openAsk(true);
+    global._focusWindow = {minimized: false};
+    b.entry.emit('key-press-event', {get_key_symbol: () => shell.Clutter.KEY_Escape, get_state: () => 0});
+    assert(!b.visible && global.stage.focus !== appActor);
+    // B05: 100 open/close cycles leave zero leaked timers or handlers.
+    const beforeTimers = timers.size;
+    for (let i = 0; i < 100; i++) {
+        chat.openAsk(true);
+        b.entry.set_text('Cycle ' + i);
+        chat.clear(true);
+    }
+    assert.equal(timers.size, beforeTimers);
+    assert.equal(b.entry, null);
+    assert.equal(b.draft, '');
+    // B04: Hidden character suppresses inline Ask.
+    prefs.set_boolean('visible', false);
+    assert(!chat.canAskInline());
+    prefs.set_boolean('visible', true);
+    global._focusWindow = null;
+    starter.destroy();
+    assert.equal(chrome.size + timers.size, 0);
+    console.log('PASS  Stage A/B onboarding, fictional example, inline St.Entry, draft survival, focus safety and 100 cycles');
+}

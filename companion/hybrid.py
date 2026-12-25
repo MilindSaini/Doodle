@@ -13,7 +13,7 @@ from doodle_hybrid.history import Permission, project
 from . import configuration as cfg
 from .adapters import BLOCK, BROWSERS, filtered, ceiling
 from .events import require, TOKEN, token
-from . import answers, intelligence as intel
+from . import answers, intelligence as intel, replies
 from doodle_hybrid.topics import (FRAME_ROOTS, Narration, compatible, content, document_title,
                                   masked_document_name, shared, validate)
 from .history import day_value, listen
@@ -367,7 +367,10 @@ class Hybrid:
                           scope=conversation_scope(c['scope']), bounds=c['bounds'],
                           deadline=time.monotonic()+lifetime, action=c['action'],
                           periods=c['periods'], partial=c.get('partial',False),
-                          coverage=c.get('coverage',''), ambiguous=subject.ambiguous or not refs)
+                          coverage=c.get('coverage',''), ambiguous=subject.ambiguous or not refs,
+                          pending_choices=c.get('pending_choices'),
+                          pending_action=c.get('action'),
+                          pending_last_single=previous.get('single') or previous.get('pending_last_single'))
         self.schedule_expiry(lifetime)
 
     def schedule_expiry(self,lifetime):
@@ -472,6 +475,7 @@ class Hybrid:
                     self.generation += 1
                     self.worker.cancel()
                     c['sent'] = 'unknown'
+                    c['outcome'] = 'unknown_dispatch'
                     c['warning'] += ' Cancelled. A transmitted request cannot be recalled.'
                     self.show(c['local'])
                 reply({})
@@ -536,7 +540,7 @@ class Hybrid:
                 return
             self.cancel(notify=False, preserve=True)
             self.waiting = reply
-            require(action in ('interpret', 'summary', 'search', 'demo', 'last', 'duration', 'mark', 'object', 'compare'))
+            require(action in ('interpret', 'summary', 'search', 'demo', 'last', 'current', 'duration', 'mark', 'object', 'compare'))
             scope = self.snapshot()
             require((data['session'], data['generation']) == scope[1:3])
             demo = action == 'demo'
@@ -562,13 +566,21 @@ class Hybrid:
                 if raw and action in ('search','compare') and not interpret and len(raw)<=300 and raw.isprintable():
                     query=replace(query,original=raw)
             if query.intent=='choose_pair':
-                return self.finish(dict(status='Choose two recent observations to compare.'))
-            if query.intent=='rephrase':
-                return self.finish(dict(status='Please rephrase in English or name a topic.'))
+                message = 'Choose two recent observations to compare.'
+                return self.finish(dict(status=message,
+                    reply=replies.notice('clarify', message, actions=('clarify',))))
+            deferred_rephrase = query.intent == 'rephrase'
             if query.intent in ('contents','unobservable'):
                 fact = ('Document contents are unavailable. Only permitted labels are observed.'
                         if query.intent == 'contents' else 'I cannot verify actions or completion from observed titles.')
+                friendly = ('I can see the title or file name, not what’s written inside.'
+                            if query.intent == 'contents'
+                            else 'I can’t tell if that was finished from the window title alone.')
+                next_hint = ('I can only look at permitted titles and notes right now.'
+                             if query.intent == 'contents' else '')
                 return self.finish(dict(status=fact,answer=asdict(answers.Answer(fact)),facts=[],
+                    reply=replies.notice('contents_unavailable' if query.intent == 'contents' else 'unobservable',
+                                         friendly, next_step=next_hint),
                     details=['Local evidence only · no model request'],scope='Local',demo=False))
             if action == 'search' or (action == 'compare' and query.intent == 'summary'):
                 if action == 'compare':
@@ -577,7 +589,9 @@ class Hybrid:
                 action = 'summary' if action == 'compare' else query.intent
                 if action == 'compare_days':
                     if not self.service.archive.enabled:
-                        return self.finish(dict(status='Two-day comparisons require saved history.'))
+                        message = 'Two-day comparisons require saved history.'
+                        return self.finish(dict(status=message,
+                            reply=replies.notice('clarify', message, actions=('open_settings',))))
                     if {'today','yesterday'} <= terms(q) or not data.get('first') or data.get('last') == data['first']:
                         data = dict(data,first=(date.today()-timedelta(days=1)).isoformat(),last=date.today().isoformat())
                     action = 'summary'
@@ -585,32 +599,102 @@ class Hybrid:
                     action = 'summary'
                 if action in ('relationship','main','interruptions'):
                     action = 'search'
-                if action == 'clarify':
-                    self.forget_prior()
-                    self.finish(dict(status='Which local date and hours did you mean? Choose Today or Yesterday in Search in.'))
-                    return
+            if query.intent=='clarify' or action == 'clarify':
+                self.forget_prior()
+                message = 'Which local date and hours did you mean? Choose Today or Yesterday in Search in.'
+                self.finish(dict(status=message,
+                    reply=replies.notice('clarify', 'Which day did you mean?',
+                                         next_step='Try today or yesterday, or pick a date in Settings.',
+                                         actions=('clarify',))))
+                return
             refs, subject, anchor = (), None, None
             words = query.words
             prior = self.prior
             valid_prior = (prior and prior['scope'] == conversation_scope(scope)
                            and prior['deadline'] > time.monotonic())
+            anchor_event = data.get('anchorEvent')
+            if (anchor_event and isinstance(anchor_event, str) and TOKEN.fullmatch(anchor_event)
+                    and not (valid_prior and prior.get('single'))):
+                # Honor a single recalled place displayed on the character bubble
+                # without trusting arbitrary text or overriding an active Ask anchor.
+                valid_prior = True
+                prior = dict(refs={anchor_event: time.time()}, single=anchor_event,
+                             bounds={}, action='last', periods=(), partial=False,
+                             ambiguous=False, scope=conversation_scope(scope),
+                             deadline=time.monotonic()+60)
             explicit_ref = query.referent and not (
                 words & {'morning','afternoon','evening'} and not words & {'it','them','that','those'})
             short_time = (q and action in ('duration','when') and valid_prior and
                           prior['action'] in ('search','when','duration') and
                           not words & {'daily','total','today','yesterday','morning','evening','afternoon'})
-            previous_ref = action in ('after','previous') and explicit_ref and not (query.topic - {'before', 'previous', 'came'})
+            previous_ref = action in ('after','previous') and explicit_ref and not (query.topic - {'before', 'previous', 'came', 'right', 'just', 'immediately'})
             trace_prior = (query.intent=='interruptions' and valid_prior and
                            (prior.get('resolved') or not prior['ambiguous']) and
                            (not query.topic or prior.get('identity')==query.identity))
+            chosen_refs = ()
+            chosen_single = False
+            if (valid_prior and prior.get('pending_choices') and not demo and not query.pair
+                    and not interpret and action in ('search','duration','when','rephrase')):
+                opts = prior['pending_choices']
+                cleaned = re.sub(r'[^a-z0-9\s]', ' ', q.casefold()).split()
+                cleaned_set = set(cleaned)
+                choice_words = [w for w in cleaned if w not in {
+                    'i','mean','the','one','please','only','want','meant','about','of','them'}]
+                from doodle_hybrid.engine import matching_terms as _mt
+                count_words = {'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6}
+                if cleaned_set == {'both'} or (choice_words == ['both']):
+                    if len(opts) == 2:
+                        chosen_refs = tuple(o['ref'] for o in opts)
+                elif choice_words and choice_words[0] == 'all':
+                    want_n = count_words.get(choice_words[1]) if len(choice_words) > 1 else len(opts)
+                    if want_n == len(opts):
+                        chosen_refs = tuple(o['ref'] for o in opts)
+                elif choice_words and 'other' in choice_words:
+                    last_single = prior.get('pending_last_single')
+                    if len(opts) == 2 and last_single in {o['ref'] for o in opts}:
+                        chosen_refs = tuple(o['ref'] for o in opts if o['ref'] != last_single)
+                    else:
+                        msg = 'Which one did you mean? ' + ' or '.join(f'“{o["label"]}”' for o in opts) + '?'
+                        self.finish(dict(status=msg, ambiguous=True,
+                            choices=[{'label': o['label'], 'question': f'"{o["label"]}"'} for o in opts],
+                            reply=replies.notice('clarify', msg, actions=('clarify',))))
+                        return
+                elif choice_words and len(choice_words) <= 4:
+                    wanted_mt = _mt(choice_words)
+                    hits_opt = [o for o in opts if wanted_mt and wanted_mt <= _mt(terms(o['label']))]
+                    if len(hits_opt) == 1:
+                        chosen_refs = (hits_opt[0]['ref'],)
+                if chosen_refs:
+                    base_action = prior.get('pending_action') or action
+                    if len(chosen_refs) > 1 or base_action == 'duration':
+                        action = 'duration'
+                    else:
+                        action = 'recent_member'
+                        chosen_single = True
+                    data = {**data, **prior.get('bounds', {})}
+                    subject = dict(prior, ambiguous=False, refs={k: 0 for k in chosen_refs},
+                                   single=chosen_refs[0] if len(chosen_refs)==1 else None,
+                                   resolved=None, all_refs=(), pending_choices=None)
+                    query = replace(query, topic=frozenset(), literal='', intent=action)
+                    refs = chosen_refs
+            if deferred_rephrase and not chosen_refs:
+                message = 'Please rephrase in English or name a topic.'
+                return self.finish(dict(status=message,
+                    reply=replies.notice('clarify', message, actions=('clarify',))))
             if (action == 'search' and words & {'yesterday','today'} and
                     not (words - {'what','about','and','how','today','yesterday','it','that'})):
-                self.finish(dict(status='Which topic did you mean? Include the title or activity with the day.'))
+                message = 'Which topic did you mean? Include the title or activity with the day.'
+                self.finish(dict(status=message,
+                    reply=replies.notice('clarify', 'Which topic did you mean?',
+                                         next_step='Add a title or activity name with the day.',
+                                         actions=('clarify',))))
                 return
             if query.pair:
                 require(all(isinstance(ref,str) and TOKEN.fullmatch(ref) for ref in query.pair)
                         and len(set(query.pair))==2 and not data.get('first'))
                 refs = query.pair
+            elif chosen_refs:
+                pass
             elif trace_prior or (action=='continue' and valid_prior and not query.topic and explicit_ref) or action in ('apps','recent_member') or interpret or previous_ref or ((explicit_ref or short_time) and not demo and not query.topic):
                 requested_day = None
                 if words & {'today','yesterday'}:
@@ -650,11 +734,15 @@ class Hybrid:
                 if action in ('when','duration') and prior['periods'] and not words & {'morning','afternoon','evening'}:
                     query = replace(query,periods=prior['periods'],
                                     words=words.union(prior['periods']))
+            history_off_day = False
             if not demo:
-                if (not data.get('first') and self.service.archive.enabled and
-                        (words & {'today','yesterday'} or query.intent=='overview' and query.periods)):
-                    day = date.today()-timedelta(days=int('yesterday' in words))
-                    data = dict(data, first=day.isoformat(),last=day.isoformat())
+                want_day = (words & {'today','yesterday'} or (query.intent=='overview' and query.periods))
+                if not data.get('first') and want_day:
+                    if self.service.archive.enabled:
+                        day = date.today()-timedelta(days=int('yesterday' in words))
+                        data = dict(data, first=day.isoformat(),last=day.isoformat())
+                    elif 'today' in words or 'yesterday' in words:
+                        history_off_day = True
             semantic, provider, sharing, summaries = scope[-2]
             if subject and action=='continue':
                 action='recent_member'
@@ -664,7 +752,7 @@ class Hybrid:
             if query.intent in ('compare_days','main') or (query.intent=='interruptions' and
                                                           (trace_prior or not query.topic)):
                 semantic = False
-            if query.intent in ('main','interruptions','compare_days') or query.pair:
+            if query.intent in ('main','interruptions','compare_days','current') or query.pair:
                 provider='off'
             if refs and not interpret and provider in HOSTED:
                 # Local referents may depend on evidence withheld from this provider.
@@ -692,10 +780,12 @@ class Hybrid:
                 (query.topic and not query.goal and (query.literal or not (action=='when' and 'last' in words)))))
             self.context = dict(scope=scope, bounds=bounds, query=query, analyze=bool(analyze),
                                 cutoff=subject.get('cutoff',time.time()) if subject else time.time(), refs=refs, sharing=sharing, subject=subject, anchor=anchor,
-                                periods=query.periods,
+                                periods=query.periods, history_off_day=history_off_day,
+                                now_dt=datetime.now(), live_active=bool(self.service.timeline.current and getattr(self.service.timeline, 'active', True)),
                                 stats=dict(candidates=0, eligible=0, sources=set(), access={}),
                                 label='Fictional connection test' if demo else 'Live session', provider=provider if active else 'off', profile=profile,
-                                semantic=semantic, started=time.monotonic(), demo=demo, question=q, warning=warning, action=action)
+                                semantic=semantic, started=time.monotonic(), demo=demo, question=q, warning=warning, action=action,
+                                chosen_single=chosen_single)
             if trace_prior:
                 self.context['trace_refs'] = set(prior['refs'])
             self.arm(time.time()+90)
@@ -816,6 +906,8 @@ class Hybrid:
         if c['action'] == 'duration':
             if extra:
                 self.arm(min(c['expires'], extra + MAX_AGE))
+            if c.get('refs') and c.get('subject'):
+                c['chosen_seconds'] = records
             fact = (f'{records//60} min {records%60} s of recorded foreground time.'
                     if records else 'No measured foreground time. Observation times alone don’t show duration.')
             return self.show(Result((), 'direct'), duration=fact)
@@ -978,17 +1070,21 @@ class Hybrid:
             subject = intel.resolve(rows,signals,bool(query.literal),decision)
             if query.language=='en' and not query.literal and not subject.ambiguous:
                 core=[r for r in rows if r.ref in subject.accepted]
-                # A short, common single-token prefix shared by otherwise
-                # unrelated titles is insufficient to choose a task.
-                if (len(query.topic)==1 and len(core)>=3 and len(core)*2>len(rows)
-                        and not any(r.marked or r.group for r in core)
-                        and not shared(core,set(),rows)):
-                    # A high pair score can come entirely from that one word.
-                    # Distinct bare modifiers offer no independent corroboration.
-                    modifiers = [terms(r.content or r.label)-query.topic for r in core]
-                    bare = (all(r.direct for r in core) and all(len(m)==1 for m in modifiers)
-                            and len(set.union(*modifiers))==len(core))
-                    subject.ambiguous = bare or not (decision or {}).get('groups')
+                # A single common generic term shared by distinct titles with
+                # disjoint modifiers and no confirmed goal or coherent group
+                # (e.g. "Grocery budget" vs "Dinner budget") is ambiguous.
+                distinct_core = list({(r.content or r.label).casefold(): r for r in core}.values())
+                if (len(query.topic)==1 and len(distinct_core)>=2
+                        and not any(r.marked or r.group for r in distinct_core)
+                        and not shared(distinct_core,set(),rows)):
+                    modifiers = [terms(r.content or r.label)-query.topic for r in distinct_core]
+                    bare = (all(r.direct for r in distinct_core)
+                            and all(len(m)==1 for m in modifiers)
+                            and len(set.union(*modifiers))==len(distinct_core))
+                    if len(distinct_core)>=3 and len(core)*2>len(rows):
+                        subject.ambiguous = bare or not (decision or {}).get('groups')
+                    elif bare:
+                        subject.ambiguous = True
                 if core and not subject.ambiguous and not query.exclusions:
                     # Offer nearby candidates for manual repair without
                     # granting them inferred membership or possible seconds.
@@ -1029,11 +1125,21 @@ class Hybrid:
             return
         rows = sorted((r for r in c['corpus'] if r.ref in sub.reasons),key=lambda r:r.at)
         if sub.ambiguous:
-            # Offer two distinct alternatives without calculating a combined time.
-            first = rows[0]
-            second = next((r for r in rows[1:] if not compatible([first,r])),rows[-1])
+            # Offer distinct alternatives without calculating a combined time.
+            seen = {}
+            for r in rows:
+                seen.setdefault(r.label.casefold(), r)
+            opts = list(seen.values())[:6]
+            first = opts[0]
+            second = next((r for r in opts[1:] if not compatible([first,r])), opts[-1])
             result = replace(result,hits=(first,second))
-            c['choice'] = f'Which did you mean? “{first.label}” or “{second.label}”?'
+            if len(opts) == 2:
+                c['choice'] = f'I found two matches: “{first.label}” or “{second.label}”. Which did you mean, or both?'
+            else:
+                names = ', '.join(f'“{r.label}”' for r in opts)
+                c['choice'] = f'I found {len(opts)} matches: {names}. Which did you mean?'
+            c['pending_choices'] = [{'ref': r.ref, 'label': r.label, 'at': r.at} for r in opts]
+            c['choices'] = [{'label': r.label, 'question': f'"{r.label}"'} for r in opts]
         else:
             members,m = intel.measure(rows,stats['blocks'],sub,bool(c['bounds'].get('first')))
             accepted = sub.accepted
@@ -1232,6 +1338,10 @@ class Hybrid:
         elif c['action'] in ('after','apps','recent_member'):
             if self.prior and result.hits:
                 self.prior['single'] = result.hits[-1].ref
+                if c.get('chosen_single'):
+                    hit = result.hits[-1]
+                    self.prior.update(refs={hit.ref: hit.at}, single=hit.ref, ambiguous=False,
+                                      resolved=None, all_refs=(), pending_choices=None, action='search')
         else:
             self.remember(result.hits, decision)
         if c.get('subject'):
@@ -1248,6 +1358,13 @@ class Hybrid:
             out['related']=c['related']
         if 'measurement' in c:
             out.update(measurement=c['measurement'],members=c['members'],revision=c['revision'],canUndo='undo' in c)
+        elif 'chosen_seconds' in c:
+            secs = c['chosen_seconds']
+            out['measurement'] = dict(seconds=secs, literal=secs, excluded=0, overlap=0, blocked=0, possible=0)
+        if c.get('choices') and not prose:
+            out['choices'] = c['choices']
+        if c.get('outcome'):
+            out['outcome'] = c['outcome']
         if 'overview' in stats:
             out['overview'] = stats['overview']
         out['ambiguous'] = bool(self.prior and self.prior['ambiguous'])
@@ -1265,6 +1382,10 @@ class Hybrid:
             c['elapsed'] = elapsed
             out.update(ticket=p.nonce, preview=p.payload.decode(), endpoint=p.endpoint,
                        review=[line(r) for r in review], model=p.model, provider=p.provider, question=c['query'].original)
+        out['reply'] = replies.from_hybrid(
+            context=c, answer=answer, hits=result.hits, decision=decision,
+            duration=duration, review_ticket=out.get('ticket'),
+            note=c.get('note', ''), saved=bool(c['bounds'].get('first')))
         self.finish(out)
 
     def consume(self, data):
@@ -1306,8 +1427,11 @@ class Hybrid:
                 require(value.get('source') == plan.provider)
                 decision = validate(value.get('decision'), aliases)
                 if isinstance(decision,Narration) and not decision.evidence:
+                    c['outcome'] = 'abstained'
                     return self.show(replace(c['local'],warning='Model abstained. Showing local evidence.'))
+                c['outcome'] = 'valid'
             except (TypeError,ValueError,KeyError):
+                c['outcome'] = value.get('outcome') if value.get('outcome') in replies.VALID_OUTCOMES else 'unverified'
                 warning = value.get('warning', value.get('status'))
                 if warning not in ('Rate limited', 'Key rejected', 'Access denied', 'Credits required',
                                    'Model missing from catalogue', 'Endpoint or model unavailable','Provider timed out',
@@ -1322,6 +1446,7 @@ class Hybrid:
             c['citations'] = {key:i for i,key in enumerate(cited,1)}
             hits = tuple(aliases[k] for k in cited)
             if not hits:
+                c['outcome'] = 'abstained'
                 return self.show(replace(c['local'], warning='Not enough model evidence. Showing local matches.'),
                                  decision=decision)
             self.show(replace(c['local'],hits=hits), decision=decision)

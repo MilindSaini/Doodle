@@ -141,6 +141,7 @@ def confirm(job):
     model = profile['model']
     client = adapter(provider, **profile)
     error = ''
+    outcome = ''
     sent = False
     metrics = {}
     receipt = None
@@ -182,9 +183,18 @@ def confirm(job):
                 metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
         except TimeoutError:
             error = 'Provider timed out'
+            outcome = 'timeout'
             raise
         except RequestError as exc:
             error = str(exc)
+            outcome = {
+                'Rate limited': 'rate_limited',
+                'Key rejected': 'auth_error',
+                'Access denied': 'auth_error',
+                'Credits required': 'quota_error',
+                'Model missing from catalogue': 'model_missing',
+                'Endpoint or model unavailable': 'transport_error',
+            }.get(error, 'transport_error')
             raise
 
     # Reconstitute the frozen preview from the service's private pipe. No client
@@ -204,8 +214,29 @@ def confirm(job):
     meta = dict(metrics=metrics, catalogue=receipt if sent and result.decision else None)
     # Transport only validated statements. The service validates them again.
     if isinstance(result.decision, Narration):
-        return dict(decision=asdict(result.decision), source=result.source, sent=sent, **meta)
-    return dict(decision=dict(asdict(result.decision), evidence=list(result.decision.evidence)) if result.decision else None, source=result.source, sent=sent,
+        if result.decision.evidence:
+            return dict(decision=asdict(result.decision), source=result.source, sent=sent,
+                        outcome='valid', **meta)
+        return dict(decision=asdict(result.decision), source=result.source, sent=sent,
+                    outcome='abstained', **meta)
+    if not outcome:
+        w = (result.warning or '').casefold()
+        if result.decision and result.decision.evidence:
+            outcome = 'valid'
+        elif result.decision:
+            outcome = 'abstained'
+        elif 'lacked support' in w:
+            outcome = 'unverified'
+        elif 'format' in w or 'safety check' in w:
+            outcome = 'malformed'
+        elif 'ollama' in w:
+            outcome = 'auth_error'
+        elif sent:
+            outcome = 'unverified'
+        else:
+            outcome = 'transport_error'
+    return dict(decision=dict(asdict(result.decision), evidence=list(result.decision.evidence)) if result.decision else None,
+                source=result.source, sent=sent, outcome=outcome,
                 warning=error or result.warning, **meta)
 
 

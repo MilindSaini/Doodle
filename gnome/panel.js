@@ -135,7 +135,7 @@ class Panel {
         this.relationHelp = row('');
         this.relationHelp.visible = false;
         this.relationshipItems = new Map();
-        for (const [action,label] of [['separate','Separate from this goal'],['related','Related to this goal'],
+        for (const [action,label] of [['separate','Different task'],['related','Part of this task'],
             ['undo','Undo relationship'],['end-break','End break']]) {
             const item = menu.addAction(label, () => this.declare(action));
             item.visible = false;
@@ -146,7 +146,7 @@ class Panel {
         this.activityRequest = 0;
         this.activityItem = extension._more.menu.addAction('Current activity', () => this.showActivities('activity'));
         extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
-        extension._more.menu.addAction('Ask Doodle…', () => this.askDoodle());
+        extension._more.menu.addAction('Ask Doodle', () => this.askDoodle());
         for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend'])
             this.settingIds.push(this.settings.connect('changed::' + key, () => {
                 if (this.questionOpen)
@@ -261,8 +261,21 @@ class Panel {
     }
 
     askDoodle() {
-        this.owner._character?.conversation?.clear(true);
+        const pet = this.owner._character;
+        if (pet?.active && pet.settings.get_boolean('bubbles') && !pet.fullscreen && pet.conversation) {
+            if (pet.menu.isOpen)
+                pet.menu.close();
+            pet.conversation.openAsk(true);
+            return;
+        }
+        pet?.conversation?.clear(true);
         this.focusQuestion = true;
+        this.open();
+    }
+
+    openHistory() {
+        this.owner._character?.conversation?.clear(true);
+        this.focusHistory = true;
         this.open();
     }
 
@@ -325,16 +338,29 @@ class Panel {
             this.publish(o._view);
             return;
         }
-        const adjusting = ['adjust', 'undo-adjust'].includes(data.action);
-        const continuation = adjusting || ['confirm', 'exclude'].includes(data.action);
+        const {fromBubble, ...payload} = data;
+        const adjusting = ['adjust', 'undo-adjust'].includes(payload.action);
+        const continuation = adjusting || ['confirm', 'exclude'].includes(payload.action);
         if (continuation) {
             const field = adjusting ? 'revision' : 'ticket';
-            if (!this.questionOpen || !data[field] || this.questionResult?.[field] !== data[field])
+            if (!this.questionOpen || !payload[field] || this.questionResult?.[field] !== payload[field])
                 return;
         } else {
+            // Clean up any previous subscription and timer before subscribing again.
+            if (this.questionTimer)
+                GLib.Source.remove(this.questionTimer);
+            if (this.questionSignal && this.questionBus)
+                this.questionBus.signal_unsubscribe(this.questionSignal);
+            this.questionTimer = this.questionSignal = 0;
+            this.questionBus = null;
             if (this.settingsOnly)
                 this.stopQuestion();
-            chat?.clear(true);
+            else if (fromBubble && chat?.beginQuestion) {
+                if (this.questionOpen)
+                    this.history({op: 'hybrid', action: 'dismiss'}, () => {});
+            } else {
+                chat?.clear(true);
+            }
             this.settingsOnly = hidden;
             if (this.returning?.away)
                 this.cancelReturn(false,'busy');
@@ -350,15 +376,19 @@ class Panel {
         const serial = ++this.questionSerial;
         const generation = o._generation;
         this.questionResult = null;
-        this.sending = data.action === 'confirm';
+        this.sending = payload.action === 'confirm';
         this.hybridStatus = 'Working…';
         this.publish(o._view);
-        if (!this.settingsOnly)
-            chat.showQuestion({pending: true, sending: this.sending, status: data.action === 'confirm' ?
-            'Waiting for the provider…' : 'Checking permitted observations…'});
-        if (!continuation)
-            data = {...data, englishVersion: 1};
-        this.history({...data, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {
+        if (!this.settingsOnly) {
+            const pendingState = {pending: true, sending: this.sending, status: payload.action === 'confirm' ?
+                'Waiting for the provider…' : 'Checking permitted observations…'};
+            if (fromBubble && chat?.beginQuestion)
+                chat.beginQuestion(pendingState);
+            else
+                chat.showQuestion(pendingState);
+        }
+        const outbound = continuation ? payload : {...payload, englishVersion: 1};
+        this.history({...outbound, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {
             if (serial !== this.questionSerial || !this.questionOpen)
                 return;
             if (!o._canStart() || generation !== o._generation || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
@@ -629,18 +659,18 @@ class Panel {
 
     captureChoice() {
         const v = this.owner._view, stats = this.reminderStats;
-        const active = v?.build === '6.5.0' && v.active && stats?.away?.selectable && stats.choice;
+        const active = v?.build === '6.6.1' && v.active && stats?.away?.selectable && stats.choice;
         this.choiceScope = v ? {session:v.session,generation:v.generation,
             event:v.current?.event_id, candidate:stats?.choice, window:this.owner._window} : null;
         this.relationHelp.visible = Boolean(active || stats?.away?.onBreak);
         this.relationHelp.text = stats?.away?.onBreak ? 'On break · observation unchanged' :
-            stats?.away?.relationship === 'unknown' ? 'Choose Separate from this goal to enable a check-in here.' :
+            stats?.away?.relationship === 'unknown' ? 'Choose Different task to enable a check-in here.' :
             'This activity is ' + stats?.away?.relationship;
         for (const [key,item] of this.relationshipItems) {
             item.visible = key === 'end-break' ? Boolean(stats?.away?.onBreak) :
                 Boolean(active && (key !== 'undo' || stats.undo));
             if (['separate','related'].includes(key) && item.label)
-                item.label.text = (key === 'separate' ? 'Separate from this goal · ' : 'Related to this goal · ') +
+                item.label.text = (key === 'separate' ? 'Different task · ' : 'Part of this task · ') +
                     (stats?.away?.paired ? 'linked activities' : 'this visit');
         }
     }
@@ -760,7 +790,7 @@ class Panel {
             this.activityItem.label.text = 'Current activity';
         }
         // Drop pending time even when no window changed at the quiet boundary.
-        if ((switched || changed) && this.owner._view?.build === '6.5.0')
+        if ((switched || changed) && this.owner._view?.build === '6.6.1')
             this.command({op:'reminder-stats', session:this.owner._view.session});
         if (this.quietRange) {
             const minute = this.quietRange[quiet ? 1 : 0];
@@ -811,7 +841,7 @@ class Panel {
         if (this.returnTimer)
             GLib.Source.remove(this.returnTimer);
         this.returnTimer = 0;
-        if (hard && o._view?.build === '6.5.0' && this.enabled())
+        if (hard && o._view?.build === '6.6.1' && this.enabled())
             this.history({op:'reminder',action:'cancel',reason,session:o._view.session,
                 generation:o._generation}, () => {});
         else if (r)
@@ -829,7 +859,7 @@ class Panel {
             return false;
         };
         if (!o._live || o._sleeping || o._locked || o._blank || !v?.active ||
-            v.build !== '6.5.0' || v.session !== r.request.session ||
+            v.build !== '6.6.1' || v.session !== r.request.session ||
             o._generation !== r.request.generation || v.current?.event_id !== r.request.event ||
             !o._window || o._window !== focused() || this.assistance(r.away) !== r.mode)
             return veto('focus_changed');
@@ -896,9 +926,9 @@ class Panel {
         this.cancelReturn();
         const away = hint?.kind === 'away';
         const mode = this.assistance(away);
-        if (stats && stats.mode === this.assistance() && view.build === '6.5.0')
+        if (stats && stats.mode === this.assistance() && view.build === '6.6.1')
             this.setReturnStats(stats);
-        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.5.0')
+        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.6.1')
             return;
         const r = this.returning = {mode, away, limit:hint.limit, window:hint.window === true, quick:Boolean(stats?.quick), revision:this.owner._character.conversation.revision,
             request:{op:'reminder', ...(away ? {kind:'away'} : {}), session:view.session, generation:view.generation,
@@ -1081,13 +1111,37 @@ class Panel {
         const o = this.owner;
         const running = Boolean(view?.session && o._mode !== 'off');
         const connected = running && o._focusConnected();
-        const state = !o._owner || o._failed ? 'Service unavailable' : o._starting ? 'Connecting' :
-            !running ? 'Paused' : !connected ? 'Reconnecting focus listener' :
-            o._idle ? 'Idle' : view.mode === 'titles' ? 'Running · titles allowed' : 'Running · app names only';
+        const overview = Boolean(Main.overview?.visible);
+        let state;
+        if (!o._owner || o._failed)
+            state = 'Service unavailable';
+        else if (o._starting)
+            state = 'Connecting';
+        else if (o._locked || o._sleeping || o._blank)
+            state = 'Locked or asleep';
+        else if (!running)
+            state = 'Paused';
+        else if (overview)
+            state = 'Waiting for you to leave Overview';
+        else if (o._idle)
+            state = 'Idle';
+        else if (!connected)
+            state = 'Reconnecting focus listener';
+        else if (!o._window)
+            state = 'No focused window';
+        else if (o._pending || o._timer)
+            state = 'Stabilizing';
+        else if (!view.active)
+            state = this.counts?.filtered ? 'Privacy restriction' : 'App approval needed';
+        else
+            state = view.mode === 'titles' ? 'Observing · titles allowed' : 'Observing · app names only';
+        const historyState = this.storage || (this.recording() ? 'History paused' : 'History off');
         const ready = !view && o._mode === 'off' && !o._needsReset && o._canStart();
-        return {state, connected, running, ...this.counts, ...this.backendHealth,
+        const hideIdentity = Boolean(overview || o._locked || o._sleeping || o._blank || !running || !view?.active);
+        return {state, connected, running, overview, historyState, ...this.counts, ...this.backendHealth,
             startRevision: ready ? this.accessRevision : null,
-            hint: running ? this.status(view.mode) : o._pauseReason || 'Start fresh from the panel',
+            hint: hideIdentity ? (overview ? 'Leave Overview to resume observation.' : (o._pauseReason || 'Start fresh from the panel')) :
+                this.status(view.mode),
             historyEnabled: this.recording(), saveTitles: this.settings.get_boolean('history-titles')};
     }
 
@@ -1141,15 +1195,18 @@ class Panel {
     }
 
     hideHistory() {
+        const hadTicket = Boolean(this.eraseTicket);
         this.historyGeneration++;
         this.storage = '';
+        this.eraseTicket = null;
+        if (hadTicket)
+            this.history({op: 'cancel-forget'}, () => {});
         this.publish(null, false, undefined, {});
     }
 
-    forget(scope) {
-        this.owner._setMode('off');
-        this.owner._answer.text = 'Deletion unconfirmed';
-        this.history({op: 'forget', scope, confirm: true});
+    forget() {
+        // One-click deletion was removed in 6.6.1. Route to Settings → History confirmation.
+        this.openHistory();
     }
 
     history(data, deliver = null) {
@@ -1301,9 +1358,9 @@ class Panel {
                 this.setReturnStats(result?.reason ? result : {reason:'unavailable'});
                 this.publish(o._view);
             };
-            if (!v || v.build !== '6.5.0' || v.mode !== 'titles' ||
+            if (!v || v.build !== '6.6.1' || v.mode !== 'titles' ||
                 (!this.enabled() && op.startsWith('quick-')))
-                return show({reason:!v ? 'paused' : v.build !== '6.5.0' ? 'unavailable' :
+                return show({reason:!v ? 'paused' : v.build !== '6.6.1' ? 'unavailable' :
                     v.mode !== 'titles' ? 'titles_required' : 'off'});
             if (op === 'unmute-work') {
                 if (data?.revision && data.revision === this.reminderStats?.muteRevision)
@@ -1327,12 +1384,48 @@ class Panel {
             return;
         }
         if (op === 'history') {
-            if (this.owner._sleeping || !this.owner._live)
+            if (this.owner._sleeping || this.owner._locked || this.owner._blank || !this.owner._live)
                 return;
-            if (data.op === 'forget' && data.confirm === true)
-                this.forget(data.scope);
-            else if (['resume', 'page', 'context', 'status', 'preview', 'confirm'].includes(data.op))
+            if (data.op === 'prepare-forget') {
+                this.eraseTicket = null;
+                this.history({op: 'prepare-forget', scope: data.scope}, value => {
+                    if (value.ticket && this.child && this.owner._live &&
+                        !this.owner._locked && !this.owner._blank && !this.owner._sleeping)
+                        this.eraseTicket = value.ticket;
+                    if (this.child)
+                        this.publish(this.owner._view, false, undefined, {erasePrepare: value});
+                });
+            } else if (data.op === 'confirm-forget') {
+                if (!this.eraseTicket || data.ticket !== this.eraseTicket) {
+                    this.eraseTicket = null;
+                    if (this.child)
+                        this.publish(this.owner._view, false, undefined,
+                            {status: 'Deletion confirmation required in Settings'});
+                    return;
+                }
+                const ticket = this.eraseTicket;
+                this.eraseTicket = null;
+                this.owner._setMode('off');
+                this.owner._answer.text = 'Checking deletion…';
+                this.history({op: 'confirm-forget', ticket}, value => {
+                    this.owner._answer.text = value.status || 'I couldn’t confirm whether the deletion finished.';
+                    this.owner._status.text = value.status || 'Deletion status unknown';
+                    if (this.child)
+                        this.publish(this.owner._view, false, undefined, value);
+                });
+            } else if (data.op === 'cancel-forget') {
+                this.eraseTicket = null;
+                this.history({op: 'cancel-forget'}, () => {});
+            } else if (data.op === 'clear-quarantine') {
+                this.history({op: 'clear-quarantine'});
+            } else if (data.op === 'forget') {
+                // Reject legacy bare confirm:true deletion over the Settings bridge.
+                if (this.child)
+                    this.publish(this.owner._view, false, undefined,
+                        {status: 'Open Settings → History to confirm deletion'});
+            } else if (['resume', 'page', 'context', 'status', 'preview', 'confirm'].includes(data.op)) {
                 this.history(data);
+            }
             return;
         }
         if (op === 'refresh-signals' && session === this.owner._view?.session) {
@@ -1377,7 +1470,7 @@ class Panel {
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
             reminderStats: this.reminderStats ? {...this.reminderStats,choice:undefined} : null,
-            shellBuild: '6.5.0',
+            shellBuild: '6.6.1',
             observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
@@ -1387,11 +1480,12 @@ class Panel {
                 review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,
             clearQuestion: this.clearQuestion || this.next?.clearQuestion,
             focusQuestion: this.focusQuestion || this.next?.focusQuestion,
+            focusHistory: this.focusHistory || this.next?.focusHistory,
             broad: Boolean(view && this.broad), accessRevision:this.accessRevision,
             sessionAll: Boolean(view && this.permissions?.sessionAll),
             activities: activities ?? this.next?.activities,
             focusGoals: this.focusGoals || this.next?.focusGoals, summary: this.showSummary || this.next?.summary, history: history ?? this.next?.history, apps: apps ?? this.next?.apps, present: present || Boolean(this.next?.present)};
-        this.clearQuestion = this.focusQuestion = this.showSummary = this.focusGoals = false;
+        this.clearQuestion = this.focusQuestion = this.focusHistory = this.showSummary = this.focusGoals = false;
         if (this.writingView)
             return;
         const send = () => {

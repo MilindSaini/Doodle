@@ -19,7 +19,49 @@ async function waitFor(description, ready, attempts = 50) {
     throw new Error('Timed out waiting for ' + description);
 }
 
-// This driver runs only inside the disposable compositor created by shell_smoke.py.
+async function ensureReadyForInput(mouse, targetWindow = null) {
+    if (GLib.getenv('DOODLE_TEST_DISPLAY') !== '1' || !GLib.getenv('DOODLE_TEST_ROOT'))
+        throw Error('Expected private test compositor');
+    const move = async (x, y) => {
+        await waitFor('pointer at interior', () => {
+            const [px, py] = global.get_pointer();
+            if (Math.abs(px - x) < 1 && Math.abs(py - y) < 1)
+                return true;
+            mouse.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+            return false;
+        });
+    };
+    await move(640, 400);
+    if (Main.overview.visible)
+        Main.overview.hide();
+    await waitFor('overview hidden and grab clear', () =>
+        !Main.overview.visible && !global.stage.get_grab_actor());
+    if (targetWindow) {
+        targetWindow.activate(global.get_current_time());
+        await waitFor('target window focused', () =>
+            !Main.overview.visible && !global.stage.get_grab_actor() &&
+            global.display.get_focus_window() === targetWindow);
+    }
+    return move;
+}
+
+    async function waitWithDiag(phase, description, ready, attempts = 70) {
+        GLib.file_set_contents(GLib.get_home_dir() + '/stage', description);
+        for (let attempt = 0; attempt < attempts; attempt++) {
+            if (ready())
+                return;
+            await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            }));
+        }
+        const h = phase?.observationHealth?.(phase.owner?._view) ?? {};
+        const focus = global.display.get_focus_window();
+        throw new Error(`Timed out waiting for ${description} | overview=${Main.overview.visible} ` +
+            `grab=${Boolean(global.stage.get_grab_actor())} focus=${focus?.get_title?.() ?? 'none'} ` +
+            `state=${h.state} connected=${h.connected} stable=${h.stable} dispatched=${h.dispatched} ` +
+            `accepted=${h.accepted} storage=${h.storage}`);
+    }
 async function exercisePointer(pet) {
     if (GLib.getenv('DOODLE_TEST_DISPLAY') !== '1' || !GLib.getenv('DOODLE_TEST_ROOT'))
         throw Error('Expected private test compositor');
@@ -143,13 +185,31 @@ export default class SmokeTest extends WhereWasI {
             if (switching)
                 await waitFor('both documents', () => labels.every(name => find(name)?.get_compositor_private()?.mapped));
             else
-                Main.activateWindow(find('Synthetic document'));
+                await waitFor('single document', () => find('Synthetic document')?.get_compositor_private()?.mapped);
+            await ensureReadyForInput(mouse, switching ? find(labels[0]) : find('Synthetic document'));
+            // O01 negative check (guarded): verify Overview blocks title observation on the first run.
+            if (!switching) {
+                Main.overview.show();
+                await waitFor('overview shown', () => Main.overview.visible);
+                const beforeDispatched = this._phase.counts.dispatched;
+                GLib.file_set_contents(root + '/fixture-title', 'OVERVIEW_BLOCKED_CANARY');
+                await delay(900);
+                const healthInOverview = this._phase.observationHealth(this._view);
+                if (this._phase.counts.dispatched !== beforeDispatched ||
+                    (this._view && !healthInOverview.overview))
+                    throw Error('Overview did not suppress title observation');
+                GLib.file_set_contents(root + '/fixture-title', 'Synthetic document');
+                await ensureReadyForInput(mouse, find('Synthetic document'));
+            }
             for (const [index, label] of labels.entries()) {
-                mouse.notify_absolute_motion(GLib.get_monotonic_time(), 600 + index, 400);
+                const move = await ensureReadyForInput(mouse, switching ? find(label) : find('Synthetic document'));
+                // Simulate active user presence on each visit so Mutter's 60 s idle timer
+                // does not classify active multi-minute reading as idle.
+                await move(640 + (index % 2 ? 10 : -10), 400);
                 if (switching) {
                     const target = find(label);
-                    target.activate(global.get_current_time());
-                    await waitFor('fixture focus ' + index, () => global.display.get_focus_window() === target);
+                    await waitWithDiag(this._phase, 'fixture focus ' + index,
+                        () => global.display.get_focus_window() === target);
                 } else
                     GLib.file_set_contents(root + '/fixture-title', label);
                 if (!index) {
@@ -158,7 +218,8 @@ export default class SmokeTest extends WhereWasI {
                     this._phase.command({op:'start-saved', data:{revision, mode:'titles'}, session:null});
                     this._phase.appPage = false;
                 }
-                await waitFor('approved title ' + index, () => this._view?.current?.title === label);
+                await waitWithDiag(this._phase, 'approved title ' + index,
+                    () => this._view?.current?.title === label, 80);
                 await delay(4400);
             }
             const result = await new Promise(resolve => this._phase.history(
@@ -183,7 +244,8 @@ export default class SmokeTest extends WhereWasI {
             return this.capture(labels);
         }
         await exercisePointer(pet);
-        await waitFor('paused answer', () => pet.bubble.actor.mapped && pet.bubble.card.body.includes('paused'));
+        await waitFor('paused answer', () => pet.bubble.actor.mapped && pet.bubble.card.privacy === 'Paused' &&
+            /Hi, I’m Doodle|paused/i.test(pet.bubble.card.body));
         pet.bubble.buttons.get('close').emit('clicked', 1);
 
         this._phase.showActivities('checkin');
@@ -225,7 +287,10 @@ export default class SmokeTest extends WhereWasI {
             await waitFor('app only', () => this._view?.current?.app_id === id && !this._view.current.title);
             this._setMode('titles');
             await waitFor('title', () => this._view?.current?.title === 'Synthetic document');
-            this._phase.question({action: 'search', question: 'Synthetic'});
+            this._phase.askDoodle();
+            await waitFor('inline St.Entry composer', () => pet.bubble.composerSlot.visible && pet.bubble.entry?.mapped);
+            pet.bubble.entry.set_text('Synthetic');
+            pet.bubble.entry.clutter_text.emit('activate');
             await waitFor('offline question', () => pet.bubble.card?.page === 'question' &&
                 pet.bubble.card?.body?.includes('Synthetic document'));
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
@@ -241,6 +306,7 @@ export default class SmokeTest extends WhereWasI {
                 throw Error('Missing undo for local exclusion');
             pet.bubble.buttons.get('undo-adjust').emit('clicked', 1);
             await waitFor('local undo', () => pet.bubble.card?.body?.includes('Synthetic document'));
+            pet.bubble.buttons.get('why-question').emit('clicked', 1);
             pet.bubble.buttons.get('details-question').emit('clicked', 1);
             if (!pet.bubble.card.body.includes('Keyword search'))
                 throw Error('Missing question details');
@@ -256,6 +322,7 @@ export default class SmokeTest extends WhereWasI {
                 pet.bubble.card.body?.includes('Postcard'));
             if (/\[link\]|Canary Folder/.test(pet.bubble.card.body))
                 throw Error('Unexpected folder data in local search');
+            pet.bubble.buttons.get('why-question').emit('clicked', 1);
             pet.bubble.buttons.get('details-question').emit('clicked', 1);
             pet.bubble.buttons.get('cancel').emit('clicked', 1);
             for (const title of ['Rainwater design handbook', 'Rainwater collection tank sizes']) {
@@ -276,7 +343,7 @@ export default class SmokeTest extends WhereWasI {
             const ticket = this._phase.questionResult.ticket;
             review.grab_key_focus();
             await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
-            if (pet.bubble.card.preview || !ticket || this._view.build !== '6.5.0')
+            if (pet.bubble.card.preview || !ticket || this._view.build !== '6.6.1')
                 throw Error('Unexpected review or build');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
             const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -293,9 +360,8 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('send-question').emit('clicked', 1);
             const prose = 'The titles suggest a likely interest in collecting rainwater.';
             await waitFor('reviewed model prose', () => pet.bubble.label?.text.includes(prose));
-            for (const part of ['AI interpretation', 'Local evidence', 'Possible next step'])
-                if (!pet.bubble.label.text.includes(part))
-                    throw Error('Missing answer layer');
+            if (/Local evidence|local-bge/i.test(pet.bubble.label.text))
+                throw Error('Internal label leaked onto main answer card');
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
             if (!pet.bubble.label.text.includes('Rainwater collection tank sizes'))
                 throw Error('Missing support');

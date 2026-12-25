@@ -88,7 +88,8 @@ class HybridIntegration(HybridHarness, unittest.TestCase):
         answer = self.ask(first=day,last=day,goal=state['goals'][0]['id'])
         self.assertEqual(len(answer['facts']),1)
         self.assertNotIn('unrelated', str(answer))
-        self.request('forget', scope={'everything':True}, confirm=True)
+        prep = self.request('prepare-forget', scope={'everything':True})
+        self.request('confirm-forget', ticket=prep['ticket'])
         self.assertIsNone(self.h.context)
 
     def test_untrusted_policy_flags_and_demo(self):

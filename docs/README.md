@@ -13,9 +13,15 @@ Read the [current architecture](architecture.md) for service boundaries and data
 
 ## Current release
 
-[Phase 6.4 away check-ins](reports/phase-6-4-away-check-in.md) covers the 26 isolated cases, performance, remaining owner tests and rollback to extension 24.
+[Doodle 6.6.1 stabilization repair (extension 28)](reports/phase-6-6-1-repair.md) fixes deletion safety, Overview capture gating, unified today summaries, named/broad BGE alignment, conversational references, grammar and typed provider outcomes.
 
-## Previous release
+## Previous releases
+
+[STARTER everyday assistant (6.6.0, extension 27)](reports/starter-everyday-assistant.md) covers stages A–C, verification evidence, remaining limitations and rollback to extension 26.
+
+[Phase 6.5 reminder preferences](reports/phase-6-5-preferences.md) covers timing preferences, quiet hours, scoped mutes and rollback to extension 25.
+
+[Phase 6.4 away check-ins](reports/phase-6-4-away-check-in.md) covers the 26 isolated cases, performance, remaining owner tests and rollback to extension 24.
 
 [Phase 6.1–6.3 return assistance](reports/phase-6-return-assistance.md) covers the [version 24 switch](../README.md#broader-observation), version 22 and the [version 23 fixes](reports/phase-6-return-assistance.md#version-23). Use its rollback instructions to restore version 21.
 
