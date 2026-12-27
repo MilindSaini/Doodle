@@ -195,11 +195,13 @@ export default class SmokeTest extends WhereWasI {
                 GLib.file_set_contents(root + '/fixture-title', 'OVERVIEW_BLOCKED_CANARY');
                 await delay(900);
                 const healthInOverview = this._phase.observationHealth(this._view);
-                if (this._phase.counts.dispatched !== beforeDispatched ||
-                    (this._view && !healthInOverview.overview))
+                if (this._phase.counts.dispatched !== beforeDispatched || !healthInOverview.overview ||
+                    this._view?.current?.title === 'OVERVIEW_BLOCKED_CANARY')
                     throw Error('Overview did not suppress title observation');
                 GLib.file_set_contents(root + '/fixture-title', 'Synthetic document');
                 await ensureReadyForInput(mouse, find('Synthetic document'));
+                if (this._view?.current?.title === 'OVERVIEW_BLOCKED_CANARY')
+                    throw Error('Overview canary leaked after leaving Overview');
             }
             for (const [index, label] of labels.entries()) {
                 const move = await ensureReadyForInput(mouse, switching ? find(label) : find('Synthetic document'));
@@ -246,8 +248,81 @@ export default class SmokeTest extends WhereWasI {
         await exercisePointer(pet);
         await waitFor('paused answer', () => pet.bubble.actor.mapped && pet.bubble.card.privacy === 'Paused' &&
             /Hi, I’m Doodle|paused/i.test(pet.bubble.card.body));
-        pet.bubble.buttons.get('close').emit('clicked', 1);
-
+        const snapshots = [];
+        const calls = () => {
+            const path = GLib.get_home_dir() + '/fixture-calls';
+            return GLib.file_test(path, GLib.FileTest.EXISTS) ?
+                new TextDecoder().decode(GLib.file_get_contents(path)[1]).trim().split('\n').map(line => JSON.parse(line)[0]) : [];
+        };
+        const approved = [];
+        const send = key => {
+            const review = this._phase.questionResult;
+            if (calls().length !== approved.length || review.provider !== 'ollama' ||
+                review.model !== 'fixture:1b' || review.preview !== pet.bubble.card.preview)
+                throw Error('Unexpected dispatch before review');
+            approved.push(review.preview);
+            pet.bubble.buttons.get(key).emit('clicked',1);
+        };
+        const invalidRetry = async key => {
+            const result = this._phase.questionResult;
+            pet.bubble.buttons.get('retry-question').emit('clicked',1);
+            await waitFor('new preview', () => pet.bubble.buttons?.has(key));
+            const next = this._phase.questionResult;
+            if (next.turnId !== result.turnId || next.attemptId === result.attemptId ||
+                next.preview !== approved.at(-1))
+                throw Error('Retry changed the original question or scope');
+            send(key);
+            await waitFor('unverified attempt', () => this._phase.questionResult?.reply?.state === 'failed');
+            if (!pet.bubble.card.body.includes('Earlier answer') || /booking|submitted/.test(pet.bubble.card.body) ||
+                JSON.stringify(calls()) !== JSON.stringify(approved) ||
+                this._phase.settings.get_string('hybrid-reasoning') !== 'ollama')
+                throw Error('Attempt, disclosure or retained answer mismatch');
+        };
+        const record = expected => {
+            const result = this._phase.questionResult;
+            if (JSON.stringify(calls()) !== JSON.stringify(approved) ||
+                result.reply.provenance.requested_writer !== 'ollama' ||
+                result.reply.provenance.actual_writer !== 'ollama' ||
+                pet.bubble.label.text.split(expected).length !== 2 ||
+                !pet.bubble.card.meta.includes('fixture:1b'))
+                throw Error('A validated answer or source was lost');
+            snapshots.push({hybridReply: result.reply, expected});
+        };
+        pet.conversation.submitQuestion('Ask the venue whether tables are included.');
+        await waitFor('paused note offer', () => pet.bubble.buttons?.has('save-session-note'));
+        pet.bubble.buttons.get('save-session-note').emit('clicked', 1);
+        await waitFor('paused note saved', () => this._phase.questionResult?.ok);
+        pet.conversation.submitQuestion('Show my notes');
+        await waitFor('paused note recall', () => pet.bubble.card?.body?.includes('tables'));
+        this._phase.settings.set_string('hybrid-reasoning', 'ollama');
+        Gio.Settings.sync();
+        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT,200,() => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        pet.conversation.openAsk(true);
+        const start = GLib.get_monotonic_time();
+        pet.conversation.submitQuestion('What is a terrarium?');
+        if (!pet.bubble.card.pending)
+            throw Error('Missing pending state');
+        GLib.file_set_contents(GLib.get_home_dir() + '/ack', String((GLib.get_monotonic_time()-start)/1000));
+        await waitFor('general preview', () => pet.bubble.buttons?.has('send-gen'));
+        if (pet.bubble.card.preview.includes('tables'))
+            throw Error('Independent question included a note');
+        send('send-gen');
+        await waitFor('general answer', () => pet.bubble.buttons?.has('retry-question'));
+        record('miniature garden');
+        await invalidRetry('send-gen');
+        const turn = this._phase.questionResult.turnId;
+        pet.bubble.buttons.get('retry-question').emit('clicked',1);
+        await waitFor('retry preview', () => pet.bubble.buttons?.has('send-gen'));
+        if (this._phase.questionResult.turnId !== turn)
+            throw Error('Retry lost turn');
+        pet.bubble.buttons.get('stop-question').emit('clicked',1);
+        await waitFor('review cancelled', () => this._phase.questionResult?.reply?.state === 'stopped' && pet.bubble.card?.body?.includes('Earlier answer'));
+        pet.bubble.buttons.get('cancel').emit('clicked',1);
+        this._phase.settings.set_string('hybrid-reasoning', 'off');
+        Gio.Settings.sync();
         this._phase.showActivities('checkin');
         await waitFor('manual check-in', () => pet.conversation.page === 'checkin');
         pet.bubble.buttons.get('skip').emit('clicked', 1);
@@ -338,34 +413,42 @@ export default class SmokeTest extends WhereWasI {
             pet.recall();
             pet.bubble.buttons.get('more').emit('clicked', 1);
             pet.bubble.buttons.get('ai').emit('clicked', 1);
-            await waitFor('real summary', () => pet.bubble.buttons?.has('review-question'));
-            const review = pet.bubble.buttons.get('review-question');
+            await waitFor('direct review', () => pet.bubble.buttons?.has('send-question'));
             const ticket = this._phase.questionResult.ticket;
-            review.grab_key_focus();
-            await waitFor('review keyboard focus', () => global.stage.get_key_focus() === review);
-            if (pet.bubble.card.preview || !ticket || this._view.build !== '6.6.1')
-                throw Error('Unexpected review or build');
+            if (!ticket || this._view.build !== '6.7.2' ||
+                global.stage.get_key_focus() === pet.bubble.buttons.get('send-question'))
+                throw Error('Review must require a separate send');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
             const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-            for (const key of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED])
-                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Return, key);
-            await waitFor('keyboard review', () => pet.bubble.buttons?.has('send-question'));
-            if (this._phase.questionResult?.ticket !== ticket ||
-                global.stage.get_key_focus() === pet.bubble.buttons.get('send-question'))
-                throw Error('Review must preserve its ticket and require a separate send');
             if (!pet.bubble.card.preview.includes('Rainwater design handbook'))
                 throw Error('Summary did not review real observations');
             if (/Postcard|Canary Folder|\[link\]/.test(pet.bubble.card.preview))
                 throw Error('Local-only evidence reached a provider preview');
-            pet.bubble.buttons.get('send-question').emit('clicked', 1);
+            send('send-question');
             const prose = 'The titles suggest a likely interest in collecting rainwater.';
             await waitFor('reviewed model prose', () => pet.bubble.label?.text.includes(prose));
+            record(prose);
             if (/Local evidence|local-bge/i.test(pet.bubble.label.text))
                 throw Error('Internal label leaked onto main answer card');
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
             if (!pet.bubble.label.text.includes('Rainwater collection tank sizes'))
                 throw Error('Missing support');
+            pet.bubble.buttons.get('answer-question').emit('clicked',1);
+            await invalidRetry('send-question');
             pet.bubble.buttons.get('cancel').emit('clicked', 1);
+            this._phase.question({action:'search', question:'How long on rainwater?'});
+            await waitFor('typed duration review', () => pet.bubble.buttons?.has('send-question'));
+            const seconds = this._phase.questionResult.measurement.seconds;
+            send('send-question');
+            await waitFor('duration explanation', () => !this._phase.questionPending && !this._phase.questionResult?.ticket);
+            if (!pet.bubble.label?.text.includes(prose))
+                throw Error('Duration failed ' + this._phase.questionResult?.status + JSON.stringify(JSON.parse(approved.at(-1)).messages[1]));
+            record(prose);
+            if (seconds !== this._phase.questionResult.measurement.seconds)
+                throw Error('Model changed duration');
+            await invalidRetry('send-question');
+            GLib.file_set_contents(GLib.get_home_dir() + '/verified-replies.json', JSON.stringify(snapshots));
+            pet.bubble.buttons.get('cancel').emit('clicked',1);
             pet.recall();
             pet.bubble.buttons.get('more').emit('clicked', 1);
             pet.bubble.buttons.get('mark').emit('clicked', 1);
@@ -449,6 +532,25 @@ export default class SmokeTest extends WhereWasI {
             await waitFor('local evidence', () => pet.bubble.card?.intro === 'You marked Community poster.');
             pet.bubble.buttons.get('why').emit('clicked', 1);
             await waitFor('quick explanation', () => pet.bubble.card?.meta?.includes('15 active seconds'));
+            if (!awayCheck) {
+                pet.bubble.buttons.get('ask-about-reminder').emit('clicked',1);
+                await waitFor('anchored composer', () => pet.bubble.entry?.mapped && pet.conversation.reminderRef);
+                pet.conversation.submitQuestion('What should I pick up next?');
+                await waitFor('anchored result', () => !this._phase.questionPending && this._phase.questionResult?.answer);
+                if (!JSON.stringify(this._phase.questionResult.facts).includes('Community poster') ||
+                    JSON.stringify(this._phase.questionResult.facts).includes('Away item'))
+                    throw Error('Reminder ask lost the reviewed activity');
+                if (this._phase.questionResult.ticket) {
+                    await waitFor('bound review', () => pet.bubble.buttons?.has('stop-question'));
+                    if (pet.bubble.card.preview.includes('Away item') || !pet.bubble.card.preview.includes('Community poster'))
+                        throw Error('Reminder preview changed subject');
+                    pet.bubble.buttons.get('stop-question').emit('clicked',1);
+                    await waitFor('cancelled anchored review', () => this._phase.questionResult?.reply?.state === 'stopped');
+                }
+                if (calls().length !== approved.length)
+                    throw Error('Unexpected generation from a reminder');
+                pet.bubble.buttons.get('cancel').emit('clicked',1);
+            }
             if (awayCheck) {
                 fixture('Community poster');
                 await waitFor('returned without duplicate', () => this._view?.current?.tab_label === 'Community poster'

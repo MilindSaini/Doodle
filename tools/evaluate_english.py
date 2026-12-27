@@ -246,6 +246,15 @@ def evaluate(backend,verbose):
                         variant('frozen-discovery' if broad else 'frozen-named',found,frozen_top,result['embedded'])
                     if verbose:
                         print(split,topic,trace,r['answer']['fact'])
+                        print('scenario',json.dumps(dict(split=split,topic=topic,
+                            question='broad' if broad else 'named',
+                            correct=len(actual & want),extra=len(actual-want),missed=len(want-actual),
+                            missed_s=sum(seconds[i] for i in want-actual),
+                            extra_s=sum(seconds[i] for i in actual-want),
+                            clarified=bool(r.get('ambiguous') or r.get('choices')),
+                            corrected_exact=None if broad or not want else
+                                corrected.get('measurement',{}).get('seconds')==sum(seconds[i] for i in want),
+                            stable=actual=={labels.index(m['label']) for m in repeated.get('members',[]) if m['included']})))
                     if not broad:
                         for method in ['tfidf','fts']:
                             start=perf_counter()

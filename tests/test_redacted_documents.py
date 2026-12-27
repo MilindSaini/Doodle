@@ -88,7 +88,11 @@ class AskDocuments(HybridHarness, unittest.TestCase):
                 self.assertIn('Lecture hidden.txt', str(job['rows']))
                 self.assertNotIn('[link]', str(job))
                 self.assertNotIn('hidden', str(job['projection']))
-                self.assertIn('Lecture public', result['preview'])
-                self.assertNotIn('hidden', result['preview'])
+                # Clarify an ambiguous pair before offering any send.
+                self.assertTrue(result['choices'])
+                self.assertNotIn('ticket', result)
+                selected = self.ask(question='"Lecture public"', englishVersion=1)
+                self.assertIn('Lecture public', selected['preview'])
+                self.assertNotIn('hidden', selected['preview'])
         self.keys.assert_not_called()
         self.http.assert_not_called()

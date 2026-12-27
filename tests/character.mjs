@@ -668,12 +668,12 @@ console.log('PASS  Static reminder, intentional Review, Escape and teardown');
     const starter = new Character(freshOwner, menu, () => {});
     starter.start();
     const chat = starter.conversation, b = starter.bubble;
-    // A01: First use stays paused with two actions and zero service/model calls.
+    // A01: First use stays paused with inline composer ready for notes and zero service/model calls.
     starter.recall();
     assert.equal(b.card.heading, 'Hi, I’m Doodle');
     assert.equal(b.card.privacy, 'Paused');
     assert.equal(b.card.footer.length, 2);
-    assert(!b.composerSlot.visible);
+    assert(b.composerSlot.visible && b.entry);
     assert.equal(phaseCalls.length, 0);
     // A02: Fictional example never enters service, history or provider previews.
     b.buttons.get('example').emit('clicked');
@@ -740,6 +740,18 @@ console.log('PASS  Static reminder, intentional Review, Escape and teardown');
     assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'search', question: '"Grocery budget"', fromBubble: true});
     b.buttons.get('clarify-both').emit('clicked');
     assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'search', question: 'both', fromBubble: true});
+    for (const [action, button, flag] of [
+        ['open_note_settings', 'note-settings', 'focusNotes'],
+        ['open_reminders', 'reminder-settings', 'focusReminders'],
+    ]) {
+        for (const answer of [undefined, {fact: 'Local'}]) {
+            freshPhase[flag] = false;
+            chat.showQuestion({answer, reply: {state: 'blocked', message: 'Setup', actions: [action]}});
+            b.buttons.get(button).emit('clicked');
+            assert(freshPhase[flag]);
+            assert.equal(phaseCalls.at(-1)[0], 'open');
+        }
+    }
     // B03: Review hides composer and never auto-focuses Send once; Escape restores focus only if window unchanged.
     chat.showQuestion({ticket: 't9', provider: 'nvidia', model: 'm', endpoint: 'https://e.invalid',
         question: 'Q', facts: ['item'], preview: '{"ok":true}'});

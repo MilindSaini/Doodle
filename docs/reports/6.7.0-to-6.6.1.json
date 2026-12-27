@@ -1,0 +1,453 @@
+{
+  "companion/service.py": {
+    "from": "9a4227c66820168059533ae2220f64f83a5a0e7b963a97c46abf14b94f7481d0",
+    "to": "3a9a075bca69c0461bb260425aad616af39e47144ed2ec18039a4f4b64964260",
+    "changes": [
+      [
+        226,
+        230,
+        "            # Opening Settings itself invalidates focus. Cancel the outstanding\n            # ticket and worker, but retain the last completed local subject.\n            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))\n"
+      ],
+      [
+        258,
+        259,
+        "        view['build'] = '6.6.1'\n"
+      ]
+    ]
+  },
+  "gnome/metadata.json": {
+    "from": "b2638b32956eb43094ccbbda2ac0d3387dc830d404243b410a2d9943ec6acd29",
+    "to": "f662aa3b9b52ac706fcb513129c03f411fed16743ca198d31859db5e97b85e63",
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 28\n"
+      ]
+    ]
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "from": "84bdf341b5a32611b73c90eb314f724f73c8b22f5693c77d75765c20859d6d46",
+    "to": "09d18249aa97f6087d0aedeb0ea85bae0ebf4f26b10f08302b59afa15789fcec",
+    "changes": [
+      [
+        48,
+        51,
+        ""
+      ]
+    ]
+  },
+  "gnome/panel.js": {
+    "from": "e9a1421e51b395e80df1364ceb24eb9b7f8d67c9b295aae0845acce499714c5e",
+    "to": "7eb7daaf92d6203720e09d848fbe430b630b18096a7985d7d034953b7b5d6bcb",
+    "changes": [
+      [
+        317,
+        318,
+        "            this.history({op: 'hybrid', action: 'cancel'}, reply => {\n"
+      ],
+      [
+        320,
+        329,
+        ""
+      ],
+      [
+        351,
+        354,
+        "        const continuation = adjusting || ['confirm', 'exclude'].includes(payload.action);\n"
+      ],
+      [
+        389,
+        390,
+        "        this.sending = payload.action === 'confirm';\n"
+      ],
+      [
+        393,
+        395,
+        "            const pendingState = {pending: true, sending: this.sending, status: payload.action === 'confirm' ?\n                'Waiting for the provider\u2026' : 'Checking permitted observations\u2026'};\n"
+      ],
+      [
+        672,
+        673,
+        "        const active = v?.build === '6.6.1' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        803,
+        804,
+        "        if ((switched || changed) && this.owner._view?.build === '6.6.1')\n"
+      ],
+      [
+        854,
+        855,
+        "        if (hard && o._view?.build === '6.6.1' && this.enabled())\n"
+      ],
+      [
+        872,
+        873,
+        "            v.build !== '6.6.1' || v.session !== r.request.session ||\n"
+      ],
+      [
+        939,
+        940,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.6.1')\n"
+      ],
+      [
+        941,
+        942,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.6.1')\n"
+      ],
+      [
+        1234,
+        1235,
+        "                    (generation !== this.historyGeneration && data.op !== 'forget') ||\n"
+      ],
+      [
+        1241,
+        1244,
+        "                    value = {status: data.op === 'forget' ? 'Deletion unconfirmed' : 'History unavailable'};\n"
+      ],
+      [
+        1322,
+        1330,
+        "            if (['adjust', 'undo-adjust', 'abort', 'focus-review', 'confirm', 'exclude', 'cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)\n                && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))\n"
+      ],
+      [
+        1379,
+        1380,
+        "            if (!v || v.build !== '6.6.1' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1381,
+        1382,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.6.1' ? 'unavailable' :\n"
+      ],
+      [
+        1426,
+        1426,
+        "                this.owner._setMode('off');\n"
+      ],
+      [
+        1428,
+        1436,
+        "                    this.owner._answer.text = value.status || 'I couldn\u2019t confirm whether the deletion finished.';\n                    this.owner._status.text = value.status || 'Deletion status unknown';\n"
+      ],
+      [
+        1437,
+        1438,
+        "                        this.publish(this.owner._view, false, undefined, value);\n"
+      ],
+      [
+        1496,
+        1497,
+        "            shellBuild: '6.6.1',\n"
+      ],
+      [
+        1499,
+        1500,
+        ""
+      ]
+    ]
+  },
+  "companion/settings.py": {
+    "from": "f0c067e5611299513ae2eedfec81e5368ebe3eb9cb160198c7e830e50306faca",
+    "to": "4b262ba2757d74efc7939f689472640feaf4a6c7fcf6a813089ea25ed5bbb7a5",
+    "changes": [
+      [
+        72,
+        73,
+        "        page = Adw.PreferencesPage(title='Advanced', icon_name='applications-science-symbolic')\n"
+      ],
+      [
+        373,
+        387,
+        ""
+      ],
+      [
+        925,
+        928,
+        "                self.away_choice.set_visible(shell == '6.6.1' and service == '6.6.1')\n            versions = f'Settings 6.6.1 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.6.1' or (message.get('view') and service != '6.6.1'):\n"
+      ],
+      [
+        1145,
+        1146,
+        "        page = Adw.PreferencesPage(title='Reminders & look', icon_name='preferences-desktop-symbolic')\n"
+      ],
+      [
+        1225,
+        1226,
+        "        page = Adw.PreferencesPage(title='What Doodle can see', icon_name='view-list-symbolic')\n"
+      ],
+      [
+        1554,
+        1570,
+        "        heading = 'Delete all saved activity?' if key == 'everything' else f'Delete {label}?'\n        body = ('This deletes your saved visits and associated saved goals and notes. '\n                'Doodle will pause. You can\u2019t undo this. Forensic erasure is not guaranteed.')\n"
+      ],
+      [
+        1625,
+        1629,
+        "            self.quarantine_button.set_visible('needs review' in (result.get('status') or '').casefold())\n"
+      ]
+    ]
+  },
+  "companion/history.py": {
+    "from": "339dc7f98d60e965df8ce2f958215960ba210904d7636a0b1f495e84b52e26e5",
+    "to": "e1cbf362cdea2f4260be7352137efe11ff3faf699cbcf7bc48af478ea93f2e17",
+    "changes": [
+      [
+        6,
+        7,
+        "from .activities import Activities, recent\n"
+      ],
+      [
+        855,
+        856,
+        ""
+      ],
+      [
+        860,
+        861,
+        "            reply(dict(status='Deletion unconfirmed'))\n"
+      ],
+      [
+        866,
+        867,
+        "                reply(dict(status='Deletion unconfirmed'))\n"
+      ],
+      [
+        870,
+        871,
+        "                reply(dict(status='Deletion unconfirmed'))\n"
+      ],
+      [
+        875,
+        876,
+        "            reply(dict(status='Deletion confirmed \u00b7 paused'))\n"
+      ],
+      [
+        993,
+        994,
+        "                    reply(dict(status=self.status(), cleared=True))\n"
+      ],
+      [
+        995,
+        996,
+        "                    reply(dict(status='Could not clear legacy pending deletion'))\n"
+      ],
+      [
+        1083,
+        1084,
+        "            reply(dict(status=self.status()))\n"
+      ],
+      [
+        1251,
+        1377,
+        ""
+      ]
+    ]
+  },
+  "gnome/character/conversation.js": {
+    "from": "a6ab29cb28a12d3b12fca001fe793203aa6e549ed8b57257792593805a6fc139",
+    "to": "efd2a38aefa4ae7f0273f2b483490bfa6753e6c3836a921ef2b7e87eefb54c39",
+    "changes": [
+      [
+        92,
+        93,
+        "        return Boolean(this.owner._view || p.recording?.());\n"
+      ],
+      [
+        298,
+        313,
+        ""
+      ],
+      [
+        315,
+        316,
+        "        const card = {page: 'question', heading: q.ticket ? 'Review activity question' : 'Ask Doodle',\n"
+      ],
+      [
+        320,
+        321,
+        ""
+      ],
+      [
+        324,
+        365,
+        ""
+      ],
+      [
+        495,
+        496,
+        "                footer:[['why','Why?'],['close','Close']],\n"
+      ],
+      [
+        511,
+        512,
+        "            footer:[['why','Why?'],['close','Close']],\n"
+      ],
+      [
+        570,
+        576,
+        ""
+      ],
+      [
+        598,
+        610,
+        ""
+      ],
+      [
+        830,
+        833,
+        "            card.body = 'Hi, I\u2019m Doodle. I can help you pick up where you left off.';\n            card.footer = [['example', 'Try an example'], ['open-settings', 'Choose what to remember']];\n"
+      ]
+    ]
+  },
+  "companion/hybrid.py": {
+    "from": "6558f8d708e5941138295bf287d3fa0c7684f34065cab2626874e92780067f55",
+    "to": "b2fca6aac6ad7896c3de4d85ac6a7e506ac5214f6be69e9e3401692fe4fd8396",
+    "changes": [
+      [
+        16,
+        18,
+        ""
+      ],
+      [
+        285,
+        288,
+        ""
+      ],
+      [
+        291,
+        292,
+        "            for key in (*KEYS,'hybrid-backend'):\n"
+      ],
+      [
+        387,
+        391,
+        "    def cancel(self, notify=True, *, preserve=False):\n        if not preserve:\n"
+      ],
+      [
+        393,
+        401,
+        "        self.generation += 1\n"
+      ],
+      [
+        402,
+        404,
+        "        self.worker.cancel()\n"
+      ],
+      [
+        416,
+        862,
+        "        self.finish(dict(status='Request cancelled or expired.'))\n"
+      ],
+      [
+        925,
+        930,
+        ""
+      ],
+      [
+        934,
+        1009,
+        ""
+      ],
+      [
+        1301,
+        1303,
+        ""
+      ],
+      [
+        1304,
+        1305,
+        "                    not words & {'explain','interpret','suggest','connections','connects','why'}):\n"
+      ]
+    ]
+  },
+  "companion/hybrid_worker.py": {
+    "from": "5f05252c1674161a6d92dfcdc6f85ee8739958bae87870b553b8a635db553b2e",
+    "to": "0236f5f87b3f2f03319918b020e94f81cd5406c04fe31f9afeebb8e50d8c2649",
+    "changes": [
+      [
+        152,
+        153,
+        "        nonlocal error, sent, receipt\n"
+      ],
+      [
+        242,
+        347,
+        ""
+      ],
+      [
+        350,
+        356,
+        "        reply = confirm(job) if job['action'] == 'confirm' else rank(job)\n"
+      ]
+    ]
+  },
+  "companion/answers.py": {
+    "from": "ceb5394d5c5c01f6c430675986953dc186b7f3649607f6193850948489817fb4",
+    "to": "21c1f65899d6b8accb8770ffb15538ed1275afe4ce169d776248064f74450c40",
+    "changes": [
+      [
+        172,
+        173,
+        "        return 'when'\n"
+      ],
+      [
+        218,
+        219,
+        "        words -= {'where','leave','left'}\n"
+      ],
+      [
+        332,
+        333,
+        "    prefer_mark = action == 'last' and {'where','was'} <= q and 'latest' not in q\n"
+      ]
+    ]
+  },
+  "companion/replies.py": {
+    "from": "c76585e261daf98e2eedcc78288f2bfda131cc96bdfce20cdd5ebd539b591061",
+    "to": "961224ea062dd5b089fe97d241268313ce9c2c7350c104128042af898fe4a332",
+    "changes": [
+      [
+        5,
+        9,
+        "ALLOWED_ACTIONS = frozenset({'show_sources', 'clarify', 'open_settings', 'review_send', 'share_text'})\n"
+      ],
+      [
+        105,
+        108,
+        "                outcome='local_only'):\n    safe_source = source if source in ('activity', 'history', 'demo', 'none') else 'none'\n"
+      ],
+      [
+        110,
+        113,
+        ""
+      ],
+      [
+        124,
+        125,
+        "    return {\n"
+      ],
+      [
+        135,
+        137,
+        ""
+      ],
+      [
+        138,
+        154,
+        ""
+      ],
+      [
+        157,
+        159,
+        "           coverage='none', outcome='local_only'):\n"
+      ],
+      [
+        161,
+        164,
+        "                       coverage=coverage, outcome=outcome)\n"
+      ]
+    ]
+  }
+}

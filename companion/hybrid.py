@@ -14,6 +14,8 @@ from . import configuration as cfg
 from .adapters import BLOCK, BROWSERS, filtered, ceiling
 from .events import require, TOKEN, token
 from . import answers, intelligence as intel, replies
+from . import answer_policy as policy_mod, answer_contracts as contracts
+from .conversation_state import ConversationState, TURN_TTL
 from doodle_hybrid.topics import (FRAME_ROOTS, Narration, compatible, content, document_title,
                                   masked_document_name, shared, validate)
 from .history import day_value, listen
@@ -24,6 +26,7 @@ from .worker import Worker
 
 KEYS = ('hybrid-minilm', 'hybrid-reasoning', 'hybrid-sharing', 'hybrid-summaries')
 HOSTED = ('nvidia', 'openrouter')
+ORDINALS = ('first','second','third','fourth','fifth','sixth')
 
 
 def conversation_scope(snapshot):
@@ -36,7 +39,7 @@ def live_rows(timeline, book, goal, marked, event):
     view = (timeline.view(restricted=True) if getattr(timeline, 'broad', False) else timeline.view())
     marker = (view.get('mark') or {}).get('event_id')
     rows = view['recent']
-    if marked and marker and all(r['event_id'] != marker for r in rows):
+    if marker and (marked or event == marker) and all(r['event_id'] != marker for r in rows):
         rows.append(view['mark'])
     for row in rows:
         key = row['event_id']
@@ -127,8 +130,23 @@ def scoped(rows, *, action, today, saved, provider, references, plan, analyze, a
     stats['active_goal'] = active_goal
     if not analyze:
         stats['anchor'] = anchor
-        records, extra = answers.select(stream, action, plan, today, saved, stats)
-        return records, extra, stats, []
+        origins = stats['origins'] = {}
+        def observed():
+            for raw, row in stream:
+                if (row.ref and row.model and not raw.get('local_filename') and
+                        (provider == 'ollama' or provider in HOSTED and row.cloud_allowed)):
+                    if len(origins) < MAX_ROWS:
+                        origins[row.ref] = (raw['app_id'], raw['app'])
+                        if action == 'duration' and (not topic or answers.topic_overlap(topic, row, raw['app']) == topic
+                                ) and answers.within(row.at, words, today):
+                            stats.setdefault('selected', []).append(row)
+                yield raw, row
+        records, extra = answers.select(observed(), action, plan, today, saved, stats)
+        candidates = stats.get('selected', []) if action == 'duration' else records
+        eligible = [replace(r, marked=False, seconds=0, group='', separate=(), goal_match=False)
+                    for r in candidates if r.ref in origins][:4]
+        stats['eligible'] = len(eligible)
+        return records, extra, stats, eligible
 
     # Independent bounded accumulators. Never truncate to the local top N and
     # then remove withheld rows. No goal text, app identity or notes leave here.
@@ -281,12 +299,27 @@ class Hybrid:
         self.waiting = self.plan = self.context = self.prior = None
         self.prior_timer = 0
         self.catalogue = None
+        self.gen_timer = 0
+        self.gen_plan = None
+        self.gen_context = None
+        self.conversation = ConversationState(wall=time.time, mono=time.monotonic)
         self.timer = self.poll = self.generation = 0
         settings = service.archive.settings
         if settings and settings.props.settings_schema.has_key(KEYS[0]):
-            for key in (*KEYS,'hybrid-backend'):
+            for key in (*KEYS,'hybrid-backend','general-cloud-text','share-notes-cloud','ollama-auto-local','ollama-auto-model','credential-revision','brief-answers'):
                 if settings.props.settings_schema.has_key(key):
-                    settings.connect('changed::' + key, lambda *_: self.cancel())
+                    settings.connect('changed::' + key, self.settings_changed)
+
+    def settings_changed(self, settings=None, key=None):
+        self.cancel(preserve=True)
+        if key == 'credential-revision':
+            self.conversation.clear(keep_notes=True)
+        self.forget_prior()
+        # Keep authored notes separate from approvals and old model output.
+        for t in self.conversation.turns:
+            t.last_valid_message = ''
+            t.last_valid_reply = t.last_valid_source = None
+        self.catalogue = None
 
     def forget_prior(self):
         self.prior = None
@@ -380,13 +413,26 @@ class Hybrid:
             return False
         self.prior_timer = GLib.timeout_add(max(1,int(lifetime*1000)), expire)
 
-    def cancel(self, notify=True, *, preserve=False):
-        if not preserve:
+    def cancel(self, notify=True, *, preserve=False, keep_general=False, keep_notes=False):
+        gc = self.gen_context
+        preserving_gen = bool(keep_general and gc and gc.get('source_kind') in ('none', 'general', 'note'))
+        if not preserve and not preserving_gen:
             self.catalogue = None
             self.forget_prior()
-        self.generation += 1
+            self.conversation.clear(keep_notes=keep_notes)
+        if not preserving_gen:
+            if self.gen_timer:
+                GLib.source_remove(self.gen_timer)
+                self.gen_timer = 0
+            self.gen_plan = self.gen_context = None
+        if preserving_gen:
+            if not self.context:
+                return
+        else:
+            self.generation += 1
         self.engine.invalidate()
-        self.worker.cancel()
+        if not preserving_gen:
+            self.worker.cancel()
         for timer in (self.timer, self.poll):
             if timer:
                 GLib.source_remove(timer)
@@ -399,7 +445,529 @@ class Hybrid:
                 self.service.notify([t.session, t.generation, 'hybrid', 'clear'])
             except GLib.Error:
                 pass  # The bus may be closing. The UI also enforces its own deadline.
-        self.finish(dict(status='Request cancelled or expired.'))
+        if not preserving_gen:
+            self.finish(dict(status='Request cancelled or expired.'))
+
+    def _read_policy(self, *, task='activity', source_kind='none', has_eligible_evidence=True,
+                     broader_only=False, source_rev='', force_builtin_once=False):
+        a = self.service.archive
+        prefs = a.settings
+        schema = prefs.props.settings_schema if prefs else None
+        def flag(name):
+            return bool(prefs and schema and schema.has_key(name) and prefs.get_boolean(name))
+        writer = prefs.get_string('hybrid-reasoning') if (prefs and schema and schema.has_key('hybrid-reasoning')) else 'off'
+        sharing = flag('hybrid-sharing')
+        summaries = flag('hybrid-summaries')
+        general_cloud = flag('general-cloud-text')
+        notes_cloud = flag('share-notes-cloud')
+        local_auto = flag('ollama-auto-local')
+        pending_delete = bool(a.pending() or a.quarantined_erase)
+        config_ok = True
+        try:
+            config = cfg.load()
+        except (ValueError, OSError, TypeError):
+            config = cfg.defaults()
+            config_ok = False
+        def setting(key):
+            return prefs.get_string(key) if schema and schema.has_key(key) else ''
+        model = config['profiles'].get('ollama', {}).get('model')
+        local_auto = bool(local_auto and model and setting('ollama-auto-model') == model)
+        source_rev = (source_rev, setting('credential-revision'), flag('brief-answers'))
+        decision = policy_mod.resolve_writer(
+            writer_setting=writer, config=config, config_ok=config_ok,
+            pending_delete=pending_delete, task=task,
+            sharing=sharing, summaries=summaries,
+            general_cloud=general_cloud, notes_cloud=notes_cloud,
+            local_auto=local_auto, source_kind=source_kind,
+            has_eligible_evidence=has_eligible_evidence,
+            broader_only=broader_only, source_rev=source_rev,
+            force_builtin_once=force_builtin_once,
+        )
+        return decision, config, config_ok, pending_delete
+
+    def _gen_reply(self, *, turn, message, decision, kind='general', state='answered',
+                   outcome='local_only', qualification='', next_step='', actions=(),
+                   review_ticket=None, payload=None, endpoint=None, earlier='', draft_text='',
+                   coverage='full', source='general', evidence_refs=()):
+        actual = decision.actual_writer if (state == 'answered' and outcome == 'valid') else 'off'
+        prov = {
+            'requested_writer': decision.requested_writer,
+            'actual_writer': actual,
+            'model': decision.model if (actual != 'off' or state in ('review', 'blocked')) else '',
+            'retrieval': 'none' if source == 'general' else source,
+            'scope': source,
+            'coverage': coverage,
+        }
+        reply_obj = replies.build_reply(
+            kind=kind, message=message, qualification=qualification, next_step=next_step,
+            source=source, evidence_refs=evidence_refs, actions=actions, coverage=coverage,
+            review_required=bool(review_ticket), outcome=outcome,
+            turn_id=turn.turn_id, attempt_id=turn.attempt_id, state=state,
+            provenance=prov, retry_allowed=bool(turn.retryable and not turn.is_write_action),
+            earlier_answer=earlier,
+        )
+        self.conversation.finish_attempt(
+            turn.turn_id, turn.attempt_id, state=state,
+            message=message if state == 'answered' else '',
+            reply=reply_obj if state == 'answered' else None,
+            source=prov if state == 'answered' else None,
+            draft_text=draft_text if state == 'answered' else '',
+            actual_writer=actual, model=decision.model,
+            evidence_refs=evidence_refs,
+        )
+        out = dict(
+            status=message, independent=True,
+            expires=(turn.expires_wall if state == 'answered' else
+                     min(turn.expires_wall, time.time() + 90)),
+            reply=reply_obj,
+            turnId=turn.turn_id,
+            attemptId=turn.attempt_id,
+            outcome=outcome,
+            englishVersion=1,
+        )
+        if review_ticket:
+            out.update(
+                confirmAction='confirm-gen', ticket=review_ticket,
+                preview=payload,
+                endpoint=endpoint,
+                provider=decision.requested_writer,
+                model=decision.model,
+                question=turn.question,
+                review=[],
+            )
+        if state == 'answered' and actual != 'off':
+            out['ai'] = True
+        return out
+
+    def _run_gen(self, *, turn, decision, config, contract, source_text='', source_kind='general',
+                 evidence_refs=(), reply_cb, allow_review=True):
+        if decision.mode == 'blocked':
+            acts = (['open_note_settings'] if decision.blocked_reason == 'notes_cloud_off'
+                    else ['change_model', 'open_settings'])
+            if decision.can_use_builtin_once and contract != 'draft':
+                acts.insert(0, 'use_builtin_once')
+            if turn.retryable:
+                acts.append('retry_answer')
+            reply_cb(self._gen_reply(
+                turn=turn, message=decision.warning, decision=decision,
+                kind=contract, state='blocked', outcome='local_only',
+                actions=acts, source=source_kind, evidence_refs=evidence_refs,
+                earlier=turn.last_valid_message,
+            ))
+            return
+        if decision.mode == 'builtin':
+            if contract == 'personal' and source_kind == 'note':
+                return reply_cb(self._gen_reply(turn=turn, decision=decision, kind='note',
+                    message=f'Your note · “{source_text}”', source=source_kind, evidence_refs=evidence_refs,
+                    actions=('retry_answer', 'show_sources')))
+            msg = ('Built-in mode handles notes, recall, and timing on this device. '
+                   'Choose a chat model under Answers for open-ended help or drafting.'
+                   if contract in ('general', 'draft') else
+                   'Built-in mode is active.')
+            reply_cb(self._gen_reply(
+                turn=turn, message=msg, decision=decision,
+                kind=contract, state='answered', outcome='local_only',
+                actions=('change_model',), source=source_kind, evidence_refs=evidence_refs,
+                coverage='none' if contract == 'general' else 'full',
+            ))
+            return
+        profile = config['profiles'][decision.requested_writer]
+        ctrl = controls(decision.requested_writer, profile)
+        prefs = self.service.archive.settings
+        brief = bool(prefs and prefs.props.settings_schema.has_key('brief-answers') and
+                     prefs.get_boolean('brief-answers'))
+        try:
+            raw_bytes = contracts.build_payload(
+                contract=contract, model=decision.model, question=turn.question,
+                controls=ctrl, source_text=source_text, records=(), brief=brief,
+            )
+        except ValueError:
+            return reply_cb(self._gen_reply(turn=turn, decision=decision, kind=contract,
+                message='Use shorter text without sensitive details or paths.', state='blocked',
+                source=source_kind, evidence_refs=evidence_refs))
+        payload_str = raw_bytes.decode('utf-8')
+        from doodle_hybrid.engine import CHAT
+        endpoint = CHAT[decision.requested_writer]
+        if allow_review and decision.mode in ('review_local', 'review_hosted'):
+            nonce = token()
+            self.gen_plan = dict(
+                ticket=nonce, turn_id=turn.turn_id, attempt_id=turn.attempt_id,
+                contract=contract, provider=decision.requested_writer, model=decision.model,
+                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,
+                question=turn.question, source_text=source_text, source_kind=source_kind,
+                evidence_refs=tuple(evidence_refs), policy_rev=decision.policy_rev,
+                deadline=time.monotonic() + 90, decision=decision,
+            )
+            self.gen_context = dict(
+                turn_id=turn.turn_id, attempt_id=turn.attempt_id,
+                source_kind=source_kind, sending=False,
+            )
+            def expire():
+                self.gen_timer = 0
+                if self.gen_plan and self.gen_plan['ticket'] == nonce:
+                    self.gen_plan = self.gen_context = None
+                return False
+            self.gen_timer = GLib.timeout_add(max(1, min(90000, int(1000*(turn.expires_wall-time.time())))), expire)
+            self.conversation.finish_attempt(
+                turn.turn_id, turn.attempt_id, state='review',
+                actual_writer='off', model=decision.model,
+            )
+            reply_cb(self._gen_reply(
+                turn=turn, message='Review the exact request before sending.',
+                decision=decision, kind=contract, state='review',
+                outcome='review_pending', actions=('review_send', 'stop_request'),
+                review_ticket=nonce, payload=payload_str, endpoint=endpoint,
+                source=source_kind, evidence_refs=evidence_refs,
+                earlier=turn.last_valid_message,
+            ))
+            return
+        # Direct verified local-auto dispatch (Ollama only).
+        self._dispatch_gen(
+            dict(
+                turn_id=turn.turn_id, attempt_id=turn.attempt_id,
+                contract=contract, provider=decision.requested_writer, model=decision.model,
+                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,
+                question=turn.question, source_text=source_text, source_kind=source_kind,
+                evidence_refs=tuple(evidence_refs), policy_rev=decision.policy_rev,
+                deadline=time.monotonic() + 70, decision=decision,
+            ),
+            reply_cb,
+        )
+
+    def _valid_sources(self, turn):
+        if not turn or self.conversation.latest_turn() is not turn:
+            return False
+        if turn.source_kind != 'note':
+            return True
+        a = self.service.archive
+        ids = {n.note_id for n in self.conversation.notes}
+        timeline = self.service.timeline
+        if timeline.mark and timeline.mark.get('note') and not getattr(timeline,'broad',False):
+            ids.add(timeline.mark['event_id'])
+        if a.saving_goals() and not a.failed:
+            a.book.prune()
+            ids.update(k for k,g in a.book.goals.items() if g.get('note'))
+        return bool(turn.evidence_refs and set(turn.evidence_refs) <= ids)
+
+    def _authorized(self, plan, *, received=False):
+        if not self.service.owner or not self.conversation.is_current(plan['turn_id'], plan['attempt_id']):
+            return False
+        decision, config, ok, pending = self._read_policy(task=plan['contract'], source_kind=plan['source_kind'])
+        return (ok and not pending and config == plan['config'] and decision.policy_rev == plan['policy_rev']
+                and decision.mode not in ('blocked', 'builtin')
+                and (received or time.monotonic() < plan['deadline'])
+                and self._valid_sources(self.conversation.latest_turn()))
+
+    def _dispatch_gen(self, plan, reply_cb):
+        decision_now, config_now, ok_now, pending_del = self._read_policy(
+            task=plan['contract'], source_kind=plan['source_kind'],
+        )
+        if not self._authorized(plan):
+            turn = self.conversation.get_turn(plan['turn_id'])
+            if turn:
+                reply_cb(self._gen_reply(
+                    turn=turn, message=decision_now.warning or 'Permissions changed before sending.',
+                    decision=decision_now, kind=plan['contract'], state='blocked',
+                    outcome='revoked', actions=('retry_answer', 'open_settings'),
+                    source=plan['source_kind'], evidence_refs=plan['evidence_refs'],
+                    earlier=turn.last_valid_message,
+                ))
+            else:
+                reply_cb(dict(status='Permissions changed before sending.', outcome='revoked'))
+            return
+        if plan['provider'] in (*HOSTED, 'ollama'):
+            try:
+                reserve(config_now['daily_request_limit'])
+            except (ValueError, OSError):
+                turn = self.conversation.get_turn(plan['turn_id'])
+                msg = 'Daily request limit reached, so nothing was sent.'
+                if turn:
+                    reply_cb(self._gen_reply(
+                        turn=turn, message=msg, decision=plan['decision'],
+                        kind=plan['contract'], state='blocked', outcome='local_only',
+                        actions=('open_settings',), source=plan['source_kind'],
+                        evidence_refs=plan['evidence_refs'], earlier=turn.last_valid_message,
+                    ))
+                else:
+                    reply_cb(dict(status=msg, outcome='local_only'))
+                return
+        self.gen_context = dict(
+            turn_id=plan['turn_id'], attempt_id=plan['attempt_id'],
+            source_kind=plan['source_kind'], sending=True,
+        )
+        gen = self.generation
+        cached, self.catalogue = self.catalogue, None
+        self.waiting = reply_cb
+        def finished(value):
+            if gen != self.generation:
+                return False
+            if not self._authorized(plan, received=value.get('sent') is True):
+                self.gen_context = None
+                self.finish(dict(status='Request expired or permissions changed. A send cannot be recalled.', outcome='revoked'))
+                return False
+            self.gen_context = None
+            cb, self.waiting = self.waiting, None
+            if not cb:
+                return False
+            turn = self.conversation.get_turn(plan['turn_id'])
+            if not turn:
+                cb(dict(status='Request expired.', outcome='expired'))
+                return False
+            if plan['provider'] == 'nvidia' and value.get('sent'):
+                self.catalogue = value.get('catalogue')
+            out_code = value.get('outcome') if value.get('outcome') in replies.VALID_OUTCOMES else 'unverified'
+            if out_code == 'valid' and (value.get('source') != plan['provider'] or value.get('sent') is not True):
+                out_code = 'unverified'
+            if out_code == 'valid':
+                text = value.get('draft') if plan['contract'] == 'draft' else value.get('message', '')
+                unc = value.get('uncertainty', '')
+                cb(self._gen_reply(
+                    turn=turn, message=text, decision=plan['decision'],
+                    kind=plan['contract'], state='answered', outcome='valid',
+                    qualification=unc, actions=('retry_answer', 'show_sources'),
+                    source=plan['source_kind'], evidence_refs=plan['evidence_refs'],
+                    draft_text=text if plan['contract'] == 'draft' else '',
+                ))
+            else:
+                if out_code == 'unknown_dispatch' or 'sent' not in value or (out_code in ('timeout','transport_error') and value.get('sent')):
+                    msg = f"I couldn’t tell whether that request reached {plan['provider']}. Trying again may count twice."
+                    out_code = 'unknown_dispatch'
+                else:
+                    msg = replies.failure(out_code, plan['decision'].provider_label, value.get('warning', ''))
+                cb(self._gen_reply(
+                    turn=turn, message=msg, decision=plan['decision'],
+                    kind=plan['contract'], state='failed', outcome=out_code,
+                    actions=('retry_answer', 'change_model'),
+                    source=plan['source_kind'], evidence_refs=plan['evidence_refs'],
+                    earlier=turn.last_valid_message,
+                ))
+            return False
+        job = dict(
+            action='generate', contract=plan['contract'], provider=plan['provider'],
+            profile=plan['profile'], config=plan['config'], deadline=plan['deadline'],
+            payload=plan['payload'], question=plan['question'],
+            source_text=plan['source_text'], rows=[], brief=plan['brief'],
+            catalogue=cached if plan['provider'] == 'nvidia' else None,
+        )
+        self.worker.authorize = lambda: gen == self.generation and self._authorized(plan)
+        self.worker.start('companion.hybrid_worker', job, lambda r: GLib.idle_add(finished, r), 70000)
+
+    def _phase6_action(self, action, data, reply):
+        """Observation-independent Phase 6 actions: notes, policy, general chat, retry, stop."""
+        if action == 'policy-status':
+            dec, _, _, _ = self._read_policy(task='general')
+            reply(dict(
+                requested_writer=dec.requested_writer,
+                actual_writer='off',
+                model=dec.model,
+                mode=dec.mode,
+                provider_label=dec.provider_label,
+                blocked_reason=dec.blocked_reason,
+                warning=dec.warning,
+                mismatch_notice=dec.mismatch_notice,
+                session_notes=len(self.conversation.notes),
+                policy_rev=dec.policy_rev,
+            ))
+            return True
+        if action == 'note-list':
+            session_notes = self.conversation.list_notes()
+            def got_saved(saved):
+                reply(dict(session=session_notes, saved=saved))
+            self.service.archive.search_saved_notes('', got_saved)
+            return True
+        if action == 'note-save-session':
+            from .activities import goal_text
+            try:
+                goal_text(data.get('text'))
+                note = self.conversation.add_session_note(
+                    data.get('text', ''),
+                )
+            except ValueError as exc:
+                message = str(exc) or 'Use a non-sensitive note of 1 to 160 characters.'
+                reply(dict(ok=False, status=message,
+                           reply=replies.notice('note', message, state='blocked', actions=('save_note',))))
+                return True
+            self._remember_note(note.note_id, note.text)
+            msg = f'Saved for this session: “{note.text}”'
+            reply(dict(
+                ok=True, note=note.to_view(), sessionNoteId=note.note_id, independent=True, status=msg,
+                reply=replies.build_reply(
+                    kind='note', message=msg, qualification='Session only · clears when paused or signed out.',
+                    source='note', evidence_refs=(note.note_id,), actions=('show_sources',),
+                    coverage='full', outcome='local_only', state='answered', retry_allowed=False,
+                ),
+            ))
+            return True
+        if action == 'note-delete-session':
+            self.cancel(notify=False, preserve=True)
+            deleted = self.conversation.delete_session_note(str(data.get('note_id') or ''))
+            msg = 'Session note removed.' if deleted else 'Note not found.'
+            reply(dict(ok=deleted, independent=True, status=msg,
+                       reply=replies.notice('note',msg,state='answered')))
+            return True
+        if action == 'note-save-saved':
+            if data.get('goal_id'):
+                return reply(dict(ok=False, status='Use the selected activity in Memory to replace its note.'))
+            selected = data.get('note_id')
+            if selected is not None:
+                note = next((n for n in self.conversation.notes if n.note_id == selected),None)
+                if not note or 'text' in data or 'label' in data:
+                    return reply(dict(ok=False,status='Choose a current session note to save.'))
+                data = dict(data,text=note.text)
+            generation = self.generation
+            def saved_done(res):
+                if generation != self.generation:
+                    return reply(dict(status='Session changed. Check saved notes before trying again.'))
+                if not res.get('ok'):
+                    reply(dict(
+                        ok=False, error=res.get('error'), status=res['status'],
+                        noteDraft=None if selected else data.get('text',''), sessionNoteId=selected,
+                        reply=replies.notice('note', res['status'], state='blocked',
+                            qualification=data['text'] if selected else '',actions=('open_settings',)),
+                    ))
+                    return
+                if selected:
+                    self.conversation.delete_session_note(selected)
+                self._remember_note(res['id'], res['note'], res['expires_at'])
+                msg = f"Saved on this computer until {res['expires_text']}."
+                reply(dict(
+                    ok=True, id=res['id'], expires_at=res['expires_at'], status=msg,
+                    reply=replies.build_reply(
+                        kind='note', message=msg, qualification=f"Note: “{res['note']}”",
+                        source='note', evidence_refs=(res['id'],), actions=('show_sources',),
+                        coverage='full', outcome='local_only', state='answered', retry_allowed=False,
+                    ),
+                ))
+            self.service.archive.save_standalone_note(
+                str(data.get('text') or ''), label=str(data.get('label') or ''),
+                callback=saved_done,
+            )
+            return True
+        if action == 'stop':
+            gc = self.gen_context
+            if gc and gc.get('sending'):
+                self.generation += 1
+                self.worker.cancel()
+                turn = self.conversation.get_turn(gc['turn_id'])
+                self.gen_context = None
+                cb, self.waiting = self.waiting, None
+                if turn:
+                    dec, _, _, _ = self._read_policy(task=turn.task, source_kind=turn.source_kind)
+                    stopped = self._gen_reply(
+                        turn=turn, message='Stopped. I couldn’t tell whether the request already went out.',
+                        decision=dec, kind=turn.task, state='stopped', outcome='unknown_dispatch',
+                        actions=('retry_answer',), source=turn.source_kind, evidence_refs=turn.evidence_refs,
+                        earlier=turn.last_valid_message,
+                    )
+                    if cb:
+                        cb(stopped)
+                    reply(stopped)
+                    return True
+            if self.gen_plan:
+                turn = self.conversation.latest_turn()
+                plan = self.gen_plan
+                self.cancel(notify=False, preserve=True)
+                if turn:
+                    reply(self._gen_reply(turn=turn, message='Cancelled before sending.', state='stopped',
+                        decision=plan['decision'], kind=turn.task, outcome='cancelled', actions=('retry_answer',),
+                        source=turn.source_kind, evidence_refs=turn.evidence_refs, earlier=turn.last_valid_message))
+                    return True
+            if self.context and self.context.get('turn') and self.fresh():
+                c = self.context
+                sending = c.get('sending')
+                self.engine.invalidate()
+                self.plan = None
+                self.generation += 1
+                self.worker.cancel()
+                self.finish(dict(status='Stopped.'))
+                c.update(sending=False, outcome='unknown_dispatch' if sending else 'cancelled')
+                self.waiting = reply
+                self.show(c['local'], duration=c.get('duration_line',''))
+                return True
+            self.cancel(notify=False, preserve=True)
+            reply(dict(status='Stopped.', outcome='cancelled'))
+            return True
+        if action == 'confirm-gen':
+            if set(data) - {'op','action','ticket','session','generation'}:
+                self.cancel(notify=False,preserve=True)
+                return reply(dict(status='Only the reviewed request can be sent.'))
+            plan = self.gen_plan
+            if not plan or data.get('ticket') != plan['ticket'] or time.monotonic() >= plan['deadline']:
+                reply(dict(status='Review expired or already used. Review again.', outcome='expired'))
+                return True
+            self.gen_plan = None
+            if self.gen_timer:
+                GLib.source_remove(self.gen_timer)
+                self.gen_timer = 0
+            self._dispatch_gen(plan, reply)
+            return True
+        if action == 'retry':
+            turn = self.conversation.get_turn(data.get('turnId'))
+            if (not self._valid_sources(turn) or not turn.retryable or turn.is_write_action
+                    or data.get('attemptId') != turn.attempt_id):
+                reply(dict(status='That answer changed or expired. Ask again.'))
+                return True
+            once = data.get('forceBuiltinOnce') is True
+            if turn.source_kind == 'activity':
+                return self._retry_activity(turn, reply, once)
+            self.cancel(notify=False, preserve=True)
+            dec, config, _, _ = self._read_policy(task=turn.task, source_kind=turn.source_kind,
+                                                  force_builtin_once=once)
+            turn = self.conversation.new_attempt(turn.turn_id, requested_writer=dec.requested_writer,
+                                                 model=dec.model, policy_rev=dec.policy_rev)
+            self._run_gen(turn=turn, decision=dec, config=config, contract=turn.task,
+                          source_text=turn.source_text, source_kind=turn.source_kind,
+                          evidence_refs=turn.evidence_refs, reply_cb=reply)
+            return True
+        if action == 'clear-thread':
+            self.cancel(notify=False, preserve=True)
+            self.conversation.clear(keep_notes=bool(data.get('keepNotes', True)))
+            self.forget_prior()
+            self.gen_plan = self.gen_context = None
+            reply(dict(status='Conversation cleared.'))
+            return True
+        if action in ('general', 'draft', 'followup'):
+            q = clean(data.get('question'), 300)
+            if not q or BLOCK.search(q):
+                reply(dict(status='Use a short, non-sensitive question without links or paths.'))
+                return True
+            self.cancel(notify=False, preserve=True)
+            previous = self.conversation.latest_turn()
+            contract = 'general' if action == 'followup' else action
+            kind, text, refs, expiry, parent = 'general', '', (), None, ''
+            if action == 'draft' and not data.get('reminderRef') and not re.search(r'\b(?:that|this|it|them|above|my note)\b', q, re.I):
+                text = q
+            elif action != 'general':
+                if not self._valid_sources(previous) or previous.source_kind == 'activity' or previous.task == 'note_choices':
+                    reply(dict(status='Select a note or supply the text first.'))
+                    return True
+                kind, refs, expiry = previous.source_kind, previous.evidence_refs, previous.expires_wall
+                parent = previous.turn_id
+                text = previous.draft_text or (previous.source_text if kind == 'note' else
+                                               previous.last_valid_message or previous.source_text)
+                if action == 'followup' and kind == 'note':
+                    contract = 'personal'
+                if not text:
+                    reply(dict(status='Which text did you mean?'))
+                    return True
+            self.forget_prior()
+            dec, config, _, _ = self._read_policy(task=contract, source_kind=kind)
+            turn = self.conversation.start_turn(question=q, task=contract, source_kind=kind,
+                parent_turn=parent, evidence_refs=refs, expires_wall=expiry,
+                policy_rev=dec.policy_rev, retryable=True, requested_writer=dec.requested_writer, model=dec.model)
+            turn.source_text = text
+            self._run_gen(turn=turn, decision=dec, config=config, contract=contract,
+                          source_text=text, source_kind=kind, evidence_refs=refs, reply_cb=reply)
+            return True
+        return False
+
+    def _remember_note(self, ref, text, expiry=None):
+        self.forget_prior()
+        turn = self.conversation.start_turn(question='', task='note', source_kind='note',
+            evidence_refs=(ref,), expires_wall=expiry, is_write_action=True)
+        turn.source_text = text
+        turn.state = 'answered'
+        return turn
 
     def finish(self, result):
         reply, self.waiting = self.waiting, None
@@ -420,7 +988,6 @@ class Hybrid:
             config = cfg.load() if modes[1] != 'off' else cfg.defaults()
         except (ValueError, OSError, TypeError):
             config = cfg.defaults()
-            modes = (False, 'off', False, False)
         return (s.owner, s.timeline.session, s.timeline.generation, a.epoch, a.book.revision,
                 (s.timeline.mode, s.timeline.policy.copy(), a.enabled, a.rules.copy(),
                  a.rules.get('levels',{}).copy()), modes, config)
@@ -433,11 +1000,14 @@ class Hybrid:
         except Exception:
             return False
 
-    def arm(self, expiry):
+    def arm(self, expiry, *, answered=False):
         if self.timer:
             GLib.source_remove(self.timer)
         self.context['expires'] = expiry
-        self.context['deadline'] = time.monotonic() + min(90, expiry-time.time())
+        # Source lifetime and approval lifetime are independent. A new
+        # attempt must always return to the short dispatch deadline.
+        limit = TURN_TTL if answered else 90
+        self.context['deadline'] = time.monotonic() + min(limit, expiry-time.time())
         def expire():
             self.timer = 0
             self.cancel(preserve=True)
@@ -454,8 +1024,8 @@ class Hybrid:
                 require(self.fresh())
                 callback(result)
             except Exception:
-                self.cancel(preserve=job['action']=='confirm' and self.context and
-                            time.monotonic() >= self.context['deadline'])
+                self.cancel(preserve=True)
+                self.forget_prior()
             return False
         self.worker.start('companion.hybrid_worker', job, lambda r: GLib.idle_add(done, r),
                           70000 if job['action'] == 'confirm' else 30000)
@@ -463,10 +1033,205 @@ class Hybrid:
     def request(self, data, reply):
         try:
             action = data['action']
+            a = self.service.archive
+            if not self.service.owner or a.closing or a.pending() or a.quarantined_erase:
+                return reply(dict(status='Doodle is unavailable during deletion or sign-out.'))
+            if action in ('retry','confirm-gen') and 'session' in data and data['session'] != self.service.timeline.session:
+                return reply(dict(status='The session changed. Ask again.'))
+            if self.waiting and action not in ('cancel','dismiss','clear-thread','stop','abort','exclude','note-delete-session'):
+                return reply(dict(status='One request is already running. Cancel it first.'))
+            if action == 'search' and data.get('reminderRef'):
+                if any(data.get(k) for k in ('first','last','goal','event','pair','demo')):
+                    return reply(dict(status='Review this reminder again before asking.'))
+                t = self.service.timeline
+                ref = data['reminderRef']
+                a.book.prune()
+                current = a.book.current()
+                if (t.mark and t.mark['event_id'] == ref):
+                    data = dict(data, event=ref)
+                elif current and current['id'] == ref:
+                    data = dict(data, goal=ref)
+                else:
+                    return reply(dict(status='The reviewed activity changed. Review it again.'))
+                question = data.get('question')
+                if not isinstance(question,str) or len(question)>300 or not clean(question,300) or BLOCK.search(question):
+                    return reply(dict(status='Use a short question without links or sensitive details.'))
+                if policy_mod.classify_task(question) == 'draft':
+                    if (data.get('session'),data.get('generation')) != (t.session,t.generation):
+                        return reply(dict(status='Review the activity again.'))
+                    mark = 'event' in data
+                    target = t.mark if mark else current
+                    text = target.get('note')
+                    if (not text or not clean(text,160) or getattr(t,'broad',False) or
+                            (not mark and (not a.saving_goals() or a.cleaning or a.saving))):
+                        return reply(dict(status='Choose an eligible next step or supply the text to draft.'))
+                    expiry = (datetime.fromisoformat(target['marked_at']).timestamp() if mark else
+                              min(target['saved'],target['note_saved'])) + MAX_AGE
+                    if expiry <= time.time():
+                        return reply(dict(status='That note expired.'))
+                    self.cancel(notify=False,preserve=True)
+                    self._remember_note(ref,text,expiry)
+                    return self._phase6_action('draft',data,reply)
+            if action in ('general','draft'):
+                action = 'search'
+                data = dict(data, action=action)
+            if action in ('search','summary','compare') and data.get('question'):
+                raw = data['question']
+                if not isinstance(raw, str) or len(raw) > 300 or not clean(raw,300) or BLOCK.search(raw):
+                    return reply(dict(status='Use a short, non-sensitive question without links or paths.'))
+            if action in ('note-save-session', 'note-save-saved'):
+                self.cancel(notify=False, preserve=True)
+            if action in ('policy-status', 'note-list', 'note-save-session', 'note-delete-session',
+                          'note-save-saved', 'stop', 'confirm-gen', 'retry', 'clear-thread',
+                          'general', 'draft'):
+                self._phase6_action(action, data, reply)
+                return
             if action in ('cancel','dismiss'):
                 self.cancel(notify=False, preserve=action == 'dismiss')
                 reply({})
                 return
+            if action == 'search' and not data.get('demo') and not data.get('first') and not data.get('goal') and not data.get('event') and not data.get('pair'):
+                raw_q = str(data.get('question') or '').strip()
+                pre_plan = answers.plan(clean(raw_q, 300), action, data) if raw_q else None
+                defer_to_activity = (
+                    pre_plan is None
+                    or bool(re.search(r'[\u0900-\u097f]', raw_q))
+                    or bool(pre_plan.words & {'kal', 'shaam', 'aur', 'kya', 'mein', 'these', 'those'})
+                    or pre_plan.intent in ('clarify', 'choose_pair', 'contents', 'unobservable',
+                                           'compare_days', 'rephrase', 'relationship', 'previous',
+                                           'after', 'duration', 'when', 'summary', 'overview',
+                                           'largest', 'main', 'interruptions', 'mark', 'last',
+                                           'current', 'continue', 'app', 'apps', 'recent_member')
+                )
+                previous = self.conversation.latest_turn()
+                prev_draft = previous if previous and previous.draft_text else None
+                task = policy_mod.classify_task(
+                    raw_q, action=action,
+                    has_prior_draft=bool(prev_draft),
+                    has_prior_subject=bool(self.prior),
+                    prior_sensitivity=prev_draft.source_kind if prev_draft else 'none',
+                )
+                if previous and previous.task == 'note_choices':
+                    selection = re.fullmatch(r'(?:the )?(first|second|third|[123])(?: one)?[.?!]?', raw_q, re.I)
+                    if selection:
+                        word = selection[1].lower()
+                        idx = int(word)-1 if word.isdigit() else ('first','second','third').index(word)
+                        if idx >= len(previous.evidence_refs) or not self._valid_sources(previous):
+                            return reply(dict(status='Those notes changed. Ask for your notes again.'))
+                        ref = previous.evidence_refs[idx]
+                        session = next((n for n in self.conversation.notes if n.note_id == ref), None)
+                        goal = a.book.goals.get(ref)
+                        text = session.text if session else goal['note']
+                        expiry = None if session else min(goal['saved'], goal['note_saved']) + MAX_AGE
+                        turn = self._remember_note(ref, text, expiry)
+                        return reply(dict(status=text, independent=True, sessionNoteId=ref if session else None,
+                            expires=turn.expires_wall,
+                            reply=replies.build_reply(kind='note',message=text,source='note',
+                                qualification='This session' if session else 'Saved on this computer.',
+                                evidence_refs=(ref,))))
+                if task == 'followup':
+                    if previous and previous.source_kind != 'activity' and previous.task != 'note_choices':
+                        return self._phase6_action('followup', data, reply)
+                    if not self.prior:
+                        return reply(dict(status='Which subject did you mean?'))
+                if (previous and previous.source_kind == 'note' and
+                        re.match(r'^(?:so\s+)?(?:does|did|is|has|was|will)\s+(?:it|that|this|they)\b', raw_q, re.I)):
+                    return reply(dict(status='I don’t know yet. Your note or draft doesn’t confirm the outcome.'))
+                if re.fullmatch(r'(?:why did my model fail|why did (?:the |my )?(?:request|answer) fail)\??', raw_q, re.I):
+                    return reply(dict(status='Check the selected writer, model, grants and connection in Answers.',
+                        reply=replies.notice('setup','Check the selected writer, model, grants and connection in Answers.',
+                                             actions=('change_model',))))
+                if task == 'unsupported_alarm':
+                    msg = ('I can’t set exact-time alarms. You can save a note or enable a quiet dot '
+                           'on return or while away in Reminders.')
+                    return reply(dict(status=msg,
+                        reply=replies.notice('unsupported', msg, state='blocked',
+                                             actions=('open_reminders',))))
+                if task == 'note_save':
+                    self.cancel(notify=False, preserve=True)
+                    note_text = policy_mod.extract_note_text(raw_q)
+                    if len(note_text) > 160:
+                        return reply(dict(status='A note can have up to 160 characters.'))
+                    msg = f'Save this as a note? “{note_text}”'
+                    return reply(dict(status=msg, noteDraft=note_text,
+                        reply=replies.notice('note_confirm', msg,
+                                             next_step='Choose Save note for this session or save locally in Memory.',
+                                             state='clarify', actions=('save_note',))))
+                if task == 'note_recall':
+                    self.cancel(notify=False, preserve=True)
+                    generation = self.generation
+                    session_hits = self.conversation.search_notes(raw_q)
+                    def done_notes(saved_hits):
+                        if generation != self.generation:
+                            return reply(dict(status='Note lookup expired.'))
+                        if session_hits or saved_hits:
+                            lines = []
+                            refs = []
+                            for n in session_hits[:3]:
+                                lines.append(f'Session note: “{n.text}”')
+                                refs.append(n.note_id)
+                            for g in saved_hits[:3-len(refs)]:
+                                lines.append(f'Saved note: “{g["text"]}”')
+                                refs.append(g['id'])
+                            if len(refs) == 1:
+                                note = session_hits[0].text if session_hits else saved_hits[0]['text']
+                                expiry = None if session_hits else saved_hits[0]['expires_at']
+                                # Listing notes is a local action. A personal Ask uses
+                                # exactly the selected note and always needs review.
+                                if not re.match(r'^(?:list|show|my)\b', raw_q, re.I):
+                                    self.forget_prior()
+                                    dec, config, _, _ = self._read_policy(task='personal',source_kind='note')
+                                    turn = self.conversation.start_turn(question=raw_q, task='personal',
+                                        source_kind='note', evidence_refs=refs, expires_wall=expiry,
+                                        policy_rev=dec.policy_rev, retryable=True,
+                                        requested_writer=dec.requested_writer, model=dec.model)
+                                    turn.source_text = note
+                                    return self._run_gen(turn=turn, decision=dec, config=config, contract='personal',
+                                        source_text=note, source_kind='note', evidence_refs=refs, reply_cb=reply)
+                                turn = self._remember_note(refs[0],note,expiry)
+                            else:
+                                self.forget_prior()
+                                turn = self.conversation.start_turn(question=raw_q, task='note_choices',source_kind='note',
+                                    evidence_refs=refs, expires_wall=min([time.time()+TURN_TTL]+[g['expires_at'] for g in saved_hits]))
+                                lines = [f'{i}. {line}' for i,line in enumerate(lines,1)]
+                                lines.append('Which one? Say first, second or ask by keyword.')
+                            msg = '\n'.join(lines)
+                            expiry = turn.expires_wall
+                            reply(dict(status=msg, facts=lines, expires=expiry, independent=True,
+                                sessionNoteId=refs[0] if len(refs)==1 and session_hits else None,
+                                reply=replies.build_reply(
+                                    kind='note', message=msg,
+                                    qualification=('Includes saved and session-only notes.'
+                                                   if session_hits and saved_hits else
+                                                   'Session only · clears when signed out.'
+                                                   if session_hits else 'Saved locally on this computer.'),
+                                    source='note', evidence_refs=refs,
+                                    actions=('show_sources',), coverage='full',
+                                    outcome='local_only', state='answered',
+                                )))
+                            return
+                        if not self.service.timeline.session or 'note' in raw_q.casefold():
+                            msg = 'I don’t have a matching note right now. Session notes clear when you sign out.'
+                            reply(dict(status=msg,
+                                reply=replies.notice('note', msg, state='answered',
+                                                     actions=('save_note',))))
+                            return
+                        # Fall through to normal timeline/mark lookup if live session exists.
+                        self.request({**data, '_skip_note_gate': True}, reply)
+                    if not data.get('_skip_note_gate'):
+                        self.service.archive.search_saved_notes(raw_q, done_notes)
+                        return
+                if (task == 'activity' and re.fullmatch(r'explain\s+[\w-]+[.?]?',raw_q,re.I)
+                        and not policy_mod.SENSITIVE_REF_RE.search(raw_q) and
+                        (not self.service.timeline.session or
+                         previous and not ((terms(raw_q) - {'explain'}) & terms(previous.question)))):
+                    task = 'general'
+                if task == 'general' and not defer_to_activity and not data.get('_skip_note_gate'):
+                    self._phase6_action('general', {'question': raw_q}, reply)
+                    return
+                if task == 'draft' and not data.get('_skip_note_gate'):
+                    self._phase6_action('draft', {'question': raw_q}, reply)
+                    return
             if action == 'abort':
                 c = self.context
                 if (self.waiting and self.fresh() and c.get('sending') and
@@ -485,8 +1250,6 @@ class Hybrid:
                 self.cancel(notify=False,preserve=True)
                 reply(dict(status='Cancelled. A transmitted request cannot be recalled.'))
                 return
-            if self.waiting and data.get('englishVersion')==1 and action in ('search','summary','compare'):
-                self.cancel(notify=False,preserve=True)
             if self.waiting:
                 reply(dict(status='One request is already running. Cancel it first.'))
                 return
@@ -524,6 +1287,10 @@ class Hybrid:
                         subject.excluded.discard(ref)
                 self.engine.invalidate()
                 self.plan = None
+                c.pop('turn', None)
+                c.pop('outcome', None)
+                c['correction'] = True
+                self.conversation.clear(keep_notes=True)
                 self.waiting = reply
                 return self.present_subject(c['local'])
             if action in ('confirm', 'exclude'):
@@ -550,7 +1317,7 @@ class Hybrid:
                 # The user explicitly chose the one visible observation.
                 action, q = 'search', 'What might this activity suggest?'
             if action == 'summary' and not q:
-                q = 'Summarize my activities'
+                q = 'Summarize my activities' if data.get('first') else 'Summarize today'
             if demo:
                 q = fixture()['task']
             require(type(q) is str)
@@ -560,11 +1327,21 @@ class Hybrid:
                     self.finish(dict(status='Use a short, non-sensitive question without links or paths.'))
                     return
             query = answers.plan(q, action, data)
+            if query.intent == 'duration':
+                fact_part = re.split(r',?\s+and\s+(?:what|how|suggest|give)\b', q, maxsplit=1, flags=re.I)[0]
+                if fact_part != q:
+                    query = replace(answers.plan(fact_part, action, data), original=q)
             if query.language=='en' and not demo:
                 # Retain original reviewed wording separately from local matching.
                 raw=data.get('question')
                 if raw and action in ('search','compare') and not interpret and len(raw)<=300 and raw.isprintable():
                     query=replace(query,original=raw)
+            if data.get('reminderRef'):
+                # A reminder authorizes only its selected subject, never a wider personal summary.
+                if query.intent in ('summary','compare_days','overview','largest','main','interruptions'):
+                    return self.finish(dict(status='Ask about this mark or start a new question for a summary.'))
+                query = replace(query, intent=query.intent if query.intent in ('duration','when') else 'continue',
+                                topic=frozenset(), referent=False, phrase='')
             if query.intent=='choose_pair':
                 message = 'Choose two recent observations to compare.'
                 return self.finish(dict(status=message,
@@ -622,6 +1399,16 @@ class Hybrid:
                              bounds={}, action='last', periods=(), partial=False,
                              ambiguous=False, scope=conversation_scope(scope),
                              deadline=time.monotonic()+60)
+            ordinal = re.fullmatch(r'(?:(.+\bbefore)\s+)?(?:the )?(first|second|third|fourth|fifth|sixth) one[.?!]?', q, re.I)
+            if ordinal and not demo:
+                index = ORDINALS.index(ordinal[2].lower())
+                options = (prior.get('pending_choices') or []) if valid_prior else []
+                if index >= len(options):
+                    return self.finish(dict(status='Those choices expired. Ask for the matches again.'))
+                if ordinal[1] and action == 'previous':
+                    row = options[index]
+                    prior = dict(prior, single=row['ref'], refs={row['ref']:row['at']}, ambiguous=False)
+                    query = replace(query, text='What came before that?', topic=frozenset(), referent=True)
             explicit_ref = query.referent and not (
                 words & {'morning','afternoon','evening'} and not words & {'it','them','that','those'})
             short_time = (q and action in ('duration','when') and valid_prior and
@@ -642,7 +1429,12 @@ class Hybrid:
                     'i','mean','the','one','please','only','want','meant','about','of','them'}]
                 from doodle_hybrid.engine import matching_terms as _mt
                 count_words = {'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6}
-                if cleaned_set == {'both'} or (choice_words == ['both']):
+                if len(choice_words) == 1 and choice_words[0] in ORDINALS:
+                    index = ORDINALS.index(choice_words[0])
+                    if index >= len(opts):
+                        return self.finish(dict(status='Choose one of the displayed matches.'))
+                    chosen_refs = (opts[index]['ref'],)
+                elif cleaned_set == {'both'} or (choice_words == ['both']):
                     if len(opts) == 2:
                         chosen_refs = tuple(o['ref'] for o in opts)
                 elif choice_words and choice_words[0] == 'all':
@@ -672,7 +1464,7 @@ class Hybrid:
                         action = 'recent_member'
                         chosen_single = True
                     data = {**data, **prior.get('bounds', {})}
-                    subject = dict(prior, ambiguous=False, refs={k: 0 for k in chosen_refs},
+                    subject = dict(prior, ambiguous=False, refs={o['ref']: o['at'] for o in opts if o['ref'] in chosen_refs},
                                    single=chosen_refs[0] if len(chosen_refs)==1 else None,
                                    resolved=None, all_refs=(), pending_choices=None)
                     query = replace(query, topic=frozenset(), literal='', intent=action)
@@ -724,7 +1516,7 @@ class Hybrid:
                     require(prior['single'] and prior['action'] in ('previous','last','object','when','mark'))
                     refs = (prior['single'],)
                 elif prior.get('resolved'):
-                    refs = tuple(prior['all_refs'])
+                    refs = tuple(prior['all_refs'] if action in ('duration', 'when') else prior['refs'])
                 elif (action == 'when' and 'first' in words and prior.get('first_match')
                       and not words & {'morning', 'afternoon', 'evening', 'today', 'yesterday'}):
                     # Related labels may predate the first full topic match.
@@ -752,24 +1544,19 @@ class Hybrid:
             if query.intent in ('compare_days','main') or (query.intent=='interruptions' and
                                                           (trace_prior or not query.topic)):
                 semantic = False
-            if query.intent in ('main','interruptions','compare_days','current') or query.pair:
-                provider='off'
-            if refs and not interpret and provider in HOSTED:
-                # Local referents may depend on evidence withheld from this provider.
-                provider = 'off'
-            if action not in ('search','demo','compare','summary'):
-                provider = 'off'
-            if (query.language=='en' and action=='search' and not interpret and
-                    not words & {'explain','interpret','suggest','connections','connects','why'}):
-                provider='off'
-            hosted = provider in HOSTED
-            active = provider != 'off' and bool(profile) and (not hosted or demo or sharing)
-            warning = ('Name a topic for a fresh provider review.' if refs and not interpret and action in ('search','summary')
-                       and scope[-2][1] in HOSTED else '')
-            if provider != 'off' and not active:
-                warning = 'Save this provider’s profile first.' if not profile else 'Hosted sharing is off. Local search only.'
-            if hosted and action == 'summary' and not summaries:
-                warning = 'Reviewed hosted summaries are off. Local overview only.'
+            task = 'summary' if action == 'summary' else 'activity'
+            selected, _, _, _ = self._read_policy(task=task, source_kind='activity',
+                                                  force_builtin_once=data.get('forceBuiltinOnce') is True)
+            if demo:
+                require(profile)
+            else:
+                provider = selected.actual_writer
+            active = provider != 'off' and bool(profile)
+            warning = selected.warning
+            if not active and selected.requested_writer in HOSTED and not sharing:
+                warning += ' Hosted sharing is off. Local search only.'
+                if action == 'summary' and not summaries:
+                    warning += ' Reviewed hosted summaries are off.'
             bounds = {k:data[k] for k in ('first','last','goal','event') if data.get(k)}
             if (action in ('duration','when') and query.topic and valid_prior and prior.get('resolved')
                     and not prior['ambiguous'] and prior['identity']==query.identity and prior['bounds']==bounds):
@@ -778,7 +1565,7 @@ class Hybrid:
             analyze = action in ('search','compare','summary','apps','recent_member') or (
                 action in ('duration','when') and ((subject and subject.get('resolved')) or
                 (query.topic and not query.goal and (query.literal or not (action=='when' and 'last' in words)))))
-            self.context = dict(scope=scope, bounds=bounds, query=query, analyze=bool(analyze),
+            self.context = dict(scope=scope, bounds=bounds, writer=selected, query=query, analyze=bool(analyze),
                                 cutoff=subject.get('cutoff',time.time()) if subject else time.time(), refs=refs, sharing=sharing, subject=subject, anchor=anchor,
                                 periods=query.periods, history_off_day=history_off_day,
                                 now_dt=datetime.now(), live_active=bool(self.service.timeline.current and getattr(self.service.timeline, 'active', True)),
@@ -788,18 +1575,18 @@ class Hybrid:
                                 chosen_single=chosen_single)
             if trace_prior:
                 self.context['trace_refs'] = set(prior['refs'])
-            self.arm(time.time()+90)
+            self.arm(time.time()+TURN_TTL)
             def watch():
                 if self.fresh():
                     return True
                 self.poll = 0
-                self.cancel(preserve=time.monotonic() >= self.context['deadline'])
+                self.cancel(preserve=time.monotonic() >= self.context['deadline'],keep_notes=True)
                 return False
             self.poll = GLib.timeout_add(1000, watch)
             if demo:
                 if not active:
-                    self.finish(dict(status='Choose reasoning and save its model under AI Models first.'))
-                    self.cancel(notify=False)
+                    self.finish(dict(status='Choose a writer and save its model under Answers first.'))
+                    self.cancel(notify=False,preserve=True)
                     return
                 rows = [Evidence(e['id'], int(time.time()), e['category'] + ' · ' + ' '.join(e['topics']), True, True)
                         for e in fixture()['events']]
@@ -819,7 +1606,9 @@ class Hybrid:
                     preserve = self.prior['scope'] == conversation_scope(self.snapshot())
                 except Exception:
                     pass
-            self.cancel(preserve=preserve)
+            self.cancel(preserve=True)
+            if not preserve:
+                self.forget_prior()
 
     def fetch(self, data):
         a, t = self.service.archive, self.service.timeline
@@ -845,7 +1634,7 @@ class Hybrid:
         marked = c['action'] == 'mark'
         duration = c['action'] == 'duration' or c['analyze']
         if c['action'] == 'continue':
-            current = a.book.goals.get(goal) if goal else a.book.current()
+            current = a.book.goals.get(goal) if goal else None if event else a.book.current()
             if current and current.get('note') and t.mode == 'titles' and not saved:
                 self.arm(min(c['expires'], current['note_saved']+MAX_AGE))
                 c['next'] = clean(current['note'], 200)
@@ -875,7 +1664,7 @@ class Hybrid:
             return self.process(*select(live_rows(t, a.book, goal, marked, event)))
         if not a.enabled or not a.writer or a.failed:
             self.finish(dict(status='Saved history unavailable. Choose Live session or check History settings.'))
-            self.cancel(notify=False)
+            self.cancel(notify=False,preserve=True)
             return
         require(not event)
         first, last = day_value(data['first']), day_value(data['last'])
@@ -888,7 +1677,7 @@ class Hybrid:
                 require(self.fresh())
                 self.process(*job.result())
             except Exception:
-                self.cancel()
+                self.cancel(keep_notes=True)
         listen(a.writer.request('hybrid_rows', first=first, last=last, marked=marked,
                                 goal=goal, duration=duration, select=select), received)
 
@@ -910,6 +1699,10 @@ class Hybrid:
                 c['chosen_seconds'] = records
             fact = (f'{records//60} min {records%60} s of recorded foreground time.'
                     if records else 'No measured foreground time. Observation times alone don’t show duration.')
+            if c.get('subject') and c.get('refs') and c['subject'].get('pending_action') and len(c['refs']) == 1:
+                selected = next((o for o in ((self.prior or {}).get('pending_choices') or []) if o['ref'] in c['refs']), None)
+                if selected:
+                    fact += ' ' + selected['label']
             return self.show(Result((), 'direct'), duration=fact)
         c['note'] = extra or ''
         return self.show(Result(tuple(records), 'direct'))
@@ -1131,7 +1924,7 @@ class Hybrid:
                 seen.setdefault(r.label.casefold(), r)
             opts = list(seen.values())[:6]
             first = opts[0]
-            second = next((r for r in opts[1:] if not compatible([first,r])), opts[-1])
+            second = opts[1] if len(opts)>1 else first
             result = replace(result,hits=(first,second))
             if len(opts) == 2:
                 c['choice'] = f'I found two matches: “{first.label}” or “{second.label}”. Which did you mean, or both?'
@@ -1139,7 +1932,9 @@ class Hybrid:
                 names = ', '.join(f'“{r.label}”' for r in opts)
                 c['choice'] = f'I found {len(opts)} matches: {names}. Which did you mean?'
             c['pending_choices'] = [{'ref': r.ref, 'label': r.label, 'at': r.at} for r in opts]
-            c['choices'] = [{'label': r.label, 'question': f'"{r.label}"'} for r in opts]
+            # Both surfaces use the same displayed order. A label may be too
+            # long or too ambiguous to use as a fresh search string.
+            c['choices'] = [dict(label=r.label, question=f'the {ORDINALS[i]} one') for i,r in enumerate(opts)]
         else:
             members,m = intel.measure(rows,stats['blocks'],sub,bool(c['bounds'].get('first')))
             accepted = sub.accepted
@@ -1242,6 +2037,37 @@ class Hybrid:
         require(expiry > time.time())
         self.arm(expiry)
         provider = c['provider']
+        if not c['demo'] and not decision and not c.get('outcome'):
+            c['local'], c['duration_line'] = result, duration
+            if c.get('choice') or c.get('choose_group') or c.get('correction'):
+                reviewed, preview = None, False
+            elif provider != 'off':
+                # Rank remote candidates independently. For exact facts constrain
+                # the projection to the chosen members, never manual/possible rows.
+                projected = c['projected']
+                refs = {r.ref for r in result.hits}
+                if c.get('resolution'):
+                    refs = c['resolution'].accepted
+                if duration:
+                    refs = {r.ref for r in projected}
+                if reviewed and c['action'] in ('search','summary','compare') and not c.get('excluded'):
+                    items = reviewed.hits
+                    # Keep independent remote ranking independent of withheld
+                    # candidates. Explicit removals are always authoritative.
+                    if c.get('resolution'):
+                        items = tuple(r for r in items if r.ref not in c['resolution'].excluded)
+                else:
+                    items = ()
+                if not items:
+                    items = tuple(r for r in projected if r.ref in refs)[:4]
+                if not result.hits and not duration and not c['stats'].get('overview'):
+                    items = ()
+                if c.get('subject') and provider in HOSTED and not set(c['subject']['refs']) <= {r.ref for r in projected}:
+                    items = ()
+                if c['query'].pair and len(items) != 2:
+                    items = ()
+                reviewed = Result(tuple(sorted(items, key=lambda r:r.at)), result.retrieval)
+                preview = True
         review = reviewed.hits if reviewed else ()
         warning = ' '.join(filter(None,[c['warning'], result.warning])).strip()
         if preview and provider != 'off':
@@ -1349,7 +2175,7 @@ class Hybrid:
         if prose:
             facts = [f'{i}. {line}' for i,line in enumerate(facts,1)]
         details = trace(c, result, answer, decision, duration)
-        out = dict(status=status, facts=facts, expires=expiry, suggestion=answer.suggestion,
+        out = dict(status=status, facts=facts, expires=min(expiry, time.time()+90), suggestion=answer.suggestion,
                    answer=asdict(answer), details=details, demo=c['demo'], scope=c['label'],
                    summary=c['action']=='summary', duration=c['action']=='duration', ai=prose,
                    interpret=(c['action'] in ('previous','last','object','when','mark')
@@ -1377,8 +2203,10 @@ class Hybrid:
                     controls=controls(provider,c['profile']))
             except InvalidReview:
                 c['reviewed'] = 0
-                return self.show(replace(result, warning='Review unavailable. Try a narrower scope.'))
+                c['outcome'] = 'unverified'
+                return self.show(replace(result, warning='Review unavailable. Try a narrower scope.'), duration=duration)
             p = self.plan
+            c['last_projection'] = p.fallback
             c['elapsed'] = elapsed
             out.update(ticket=p.nonce, preview=p.payload.decode(), endpoint=p.endpoint,
                        review=[line(r) for r in review], model=p.model, provider=p.provider, question=c['query'].original)
@@ -1386,7 +2214,85 @@ class Hybrid:
             context=c, answer=answer, hits=result.hits, decision=decision,
             duration=duration, review_ticket=out.get('ticket'),
             note=c.get('note', ''), saved=bool(c['bounds'].get('first')))
+        if not c['demo'] and not c.get('choice') and not c.get('choose_group'):
+            self._activity_reply(out, result, decision)
+            if (out.get('ticket') and c['writer'].mode == 'local_auto'
+                    and not c.get('excluded') and not c.get('correction')):
+                return self.consume(dict(action='confirm'))
         self.finish(out)
+
+    def _activity_reply(self, out, result, decision):
+        c, r = self.context, out['reply']
+        writer = c['writer']
+        turn = c.get('turn')
+        eligible = bool(result.hits or (c.get('duration_line') and c['stats'].get('candidates'))
+                        or (c['stats'].get('overview') or {}).get('visits'))
+        if turn is None:
+            turn = c['turn'] = self.conversation.start_turn(
+                question=c['query'].original, task=c['action'], source_kind='activity',
+                bounds=c['bounds'], exclusions=c['query'].exclusions, evidence_refs=r['evidence_refs'],
+                expires_wall=c['expires'], policy_rev=writer.policy_rev, retryable=eligible,
+                requested_writer=writer.requested_writer, model=writer.model)
+        state = 'answered'
+        actual = 'off'
+        if out.get('ticket'):
+            state = 'review'
+            r.update(message='Review the exact request before sending.', qualification='', next_step='')
+        elif c.get('outcome') and c['outcome'] != 'valid':
+            state = 'stopped' if c['outcome'] in ('cancelled','unknown_dispatch') else 'failed'
+            r.update(message=replies.failure(c['outcome'],writer.provider_label,c.get('local_blocker','')), qualification='', next_step='')
+        elif decision and decision.evidence and c.get('outcome') == 'valid':
+            if isinstance(decision, Narration):
+                actual = c['provider']
+                explanation = ' '.join(i['text'] for i in decision.interpretations)
+                if r['kind'] == 'answer':
+                    r['message'] = explanation
+                else:
+                    r['message'] = r['message'] + '\n' + explanation
+                r['next_step'] = (decision.suggestion or {}).get('text','')
+                if c['action'] in ('duration','when','summary'):
+                    r['qualification'] = 'Exact facts from Doodle · explanation uses reviewed titles.'
+                    if c.get('history_off_day'):
+                        r['qualification'] += ' Session only.'
+            else:
+                r['qualification'] = 'Local wording with a reviewed model decision.'
+        elif eligible and writer.mode != 'builtin' and not c.get('correction'):
+            state = 'blocked'
+            r.update(message=writer.warning or 'No eligible titles for this writer. Check individual access.',
+                     qualification='', next_step='')
+        if state in ('blocked','stopped','failed'):
+            r['actions'] = ['use_builtin_once','change_model']
+        if turn.retryable and state != 'review':
+            r['actions'].append('retry_answer')
+        prov = dict(requested_writer=writer.requested_writer, actual_writer=actual, model=writer.model,
+                    retrieval=out['answer']['retrieval'], scope=r['source'], coverage=r['coverage'])
+        r.update(turn_id=turn.turn_id, attempt_id=turn.attempt_id, state=state,
+                 provenance=prov, retry_allowed=turn.retryable)
+        if state != 'answered' and turn.last_valid_message:
+            r['earlier_answer'] = turn.last_valid_message
+        if state == 'answered':
+            out['expires'] = min(c['expires'], turn.expires_wall)
+            self.arm(out['expires'], answered=True)
+        self.conversation.finish_attempt(turn.turn_id, turn.attempt_id, state=state, message=r['message'],
+                                         source=prov, actual_writer=actual)
+        out.update(turnId=turn.turn_id, attemptId=turn.attempt_id)
+        out['details'].append(f"Writer requested · {writer.requested_writer} · actual {actual} · {state}")
+
+    def _retry_activity(self, turn, reply, once):
+        c = self.context
+        if not self.fresh() or c.get('turn') is not turn:
+            reply(dict(status='That activity changed or expired. Ask again.'))
+            return True
+        self.engine.invalidate()
+        self.plan = None
+        self.waiting = reply
+        turn = self.conversation.new_attempt(turn.turn_id)
+        for name in ('outcome', 'sent', 'metrics', 'citations', 'sending', 'local_blocker'):
+            c.pop(name, None)
+        writer, _, _, _ = self._read_policy(task=turn.task, source_kind='activity', force_builtin_once=once)
+        c.update(writer=writer, provider=writer.actual_writer, started=time.monotonic(), correction=False)
+        self.show(c['local'], reviewed=c.get('last_projection'), duration=c.get('duration_line',''))
+        return True
 
     def consume(self, data):
         c, plan = self.context, self.plan
@@ -1400,11 +2306,19 @@ class Hybrid:
             hits = result.hits[:i]+result.hits[i+1:]
             c['projected'] = hits
             c['excluded'] = True
+            if c.get('turn'):
+                turn = c['turn']
+                turn.last_valid_message = ''
+                turn.exclusions |= {result.hits[i].ref}
             c['stats']['eligible'] -= 1
             review = replace(result,hits=hits)
-            return self.show(c['local'],preview=True,reviewed=review)
+            return self.show(c['local'],preview=True,reviewed=review, duration=c.get('duration_line',''))
         require(self.fresh())
         registry = getattr(self.service, 'registry', None)
+        def permitted_now():
+            return (self.context is c and self.fresh() and not self.service.archive.quarantined_erase
+                    and (not registry or c['demo'] or all(registry(*c['stats']['origins'][r.ref]) == 'titles'
+                                                        for r in result.hits)))
         if registry and not c['demo']:
             for r in result.hits:
                 require(registry(*c['stats']['origins'][r.ref]) == 'titles')
@@ -1412,12 +2326,15 @@ class Hybrid:
         try:
             reserve(config['daily_request_limit'])
         except (ValueError, OSError):
+            c['outcome'] = 'quota_error'
             self.show(replace(c['local'], warning='Daily limit or counter unavailable. No send.'))
             return
         # Confined to this service instance. Consume before dispatch so that
         # failed or cancelled checks cannot leave a positive entry behind.
         cached, self.catalogue = self.catalogue, None
         def answered(value):
+            require(permitted_now())
+            c['sending'] = False
             c['metrics'] = value.get('metrics', {})
             if plan.provider == 'nvidia' and not c['demo'] and value.get('sent'):
                 self.catalogue = value.get('catalogue')
@@ -1432,7 +2349,11 @@ class Hybrid:
                 c['outcome'] = 'valid'
             except (TypeError,ValueError,KeyError):
                 c['outcome'] = value.get('outcome') if value.get('outcome') in replies.VALID_OUTCOMES else 'unverified'
+                if 'sent' not in value or (value['sent'] and c['outcome'] in ('timeout','transport_error')):
+                    c['outcome'] = 'unknown_dispatch'
                 warning = value.get('warning', value.get('status'))
+                if plan.provider == 'ollama' and isinstance(warning,str) and warning.startswith('verification blocked:'):
+                    c['local_blocker'] = warning
                 if warning not in ('Rate limited', 'Key rejected', 'Access denied', 'Credits required',
                                    'Model missing from catalogue', 'Endpoint or model unavailable','Provider timed out',
                                    'Explanation lacked support in the cited titles. Showing local evidence.',
@@ -1449,9 +2370,16 @@ class Hybrid:
                 c['outcome'] = 'abstained'
                 return self.show(replace(c['local'], warning='Not enough model evidence. Showing local matches.'),
                                  decision=decision)
-            self.show(replace(c['local'],hits=hits), decision=decision)
+            preserve = c['action'] in ('duration','when','last','current','previous','after','continue','apps','recent_member')
+            self.show(c['local'] if preserve else replace(c['local'],hits=hits), decision=decision,
+                      duration=c.get('duration_line',''))
+        # The reviewed bytes must leave before the original cutoff. Once
+        # dispatched, wait for the bounded worker while rechecking sources.
+        dispatch_by = c['deadline']
         c['sending'] = True
-        self.run(dict(action='confirm', deadline=c['deadline'], provider=plan.provider,
+        self.arm(c['expires'])
+        self.worker.authorize = lambda: time.monotonic() < dispatch_by and permitted_now()
+        self.run(dict(action='confirm', deadline=dispatch_by, provider=plan.provider,
                       catalogue=cached if plan.provider=='nvidia' and not c['demo'] else None,
                       question=c['query'].original, profile=c['profile'], config=config, payload=plan.payload.decode(),
                       cloud=c['demo'] or c['sharing'], retrieval=result.retrieval,

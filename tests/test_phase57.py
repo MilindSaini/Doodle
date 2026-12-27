@@ -244,7 +244,9 @@ class Queries(unittest.TestCase):
         self.assertEqual(result['overview']['days'],{yesterday:23,self.c.day:330})
         for day in [yesterday,self.c.day]:
             self.assertIn(day,result['answer']['fact'])
-        self.assertNotIn('ticket',result)
+        self.assertIn('ticket',result)
+        self.assertNotIn('330',result['preview'])
+        self.assertNotIn('Invented visit',result['preview'])
 
     def test_daily(self):
         self.load()

@@ -20,9 +20,14 @@ history_tmp=${DOODLE_TEST_ROOT_DIR:?}
    $DBUS_SESSION_BUS_ADDRESS == unix:path=/dev/null && $GSETTINGS_BACKEND == memory ]]
 /usr/bin/python3 -B -m unittest tests.test_isolation || exit 1
 case "${1:-}" in
+    ""|--bus|--shell|--settings) ;;
     --guard) exit ;;
     --idle) exec /usr/bin/python3 -B -m tools.benchmark_returns --idle ;;
     --switch|--capture|--away) exec /usr/bin/python3 -B -m tests.shell_smoke "$1" ;;
+    *)
+        echo "Usage: bash test.sh [--guard|--bus|--shell|--settings|--away|--switch|--capture|--idle]" >&2
+        exit 2
+        ;;
 esac
 for script in install.sh update.sh uninstall.sh doctor.sh test.sh; do
     bash -n "$script"

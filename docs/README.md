@@ -13,9 +13,15 @@ Read the [current architecture](architecture.md) for service boundaries and data
 
 ## Current release
 
-[Doodle 6.6.1 stabilization repair (extension 28)](reports/phase-6-6-1-repair.md) fixes deletion safety, Overview capture gating, unified today summaries, named/broad BGE alignment, conversational references, grammar and typed provider outcomes.
+[Doodle 6.7.2 · extension 31](reports/phase-6-7-2.md) covers answer expiry, local BGE grouping, reminder setup, note permissions and rollback. See the [owner checks](verification.md#phase-6-owner-checks).
 
 ## Previous releases
+
+[Doodle 6.7.1 · extension 30](reports/phase-6-delivery.md) documents the earlier Phase 6 delivery and provider checks.
+
+[Doodle 6.7.0 · extension 29](reports/phase-6-complete.md) introduced the Phase 6 contracts, notes, authorizations and conversation state.
+
+[Doodle 6.6.1 stabilization repair (extension 28)](reports/phase-6-6-1-repair.md) fixes deletion safety, Overview capture gating, unified today summaries, named/broad BGE alignment, conversational references, grammar and typed provider outcomes.
 
 [STARTER everyday assistant (6.6.0, extension 27)](reports/starter-everyday-assistant.md) covers stages A–C, verification evidence, remaining limitations and rollback to extension 26.
 

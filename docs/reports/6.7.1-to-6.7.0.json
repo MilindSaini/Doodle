@@ -1,0 +1,1598 @@
+{
+  "companion/service.py": {
+    "changes": [
+      [
+        229,
+        231,
+        "                               keep_general=op in ('invalidate', 'focus', 'enrich'))\n"
+      ],
+      [
+        259,
+        260,
+        "        view['build'] = '6.7.0'\n"
+      ]
+    ],
+    "from": "dd6239033d27b170610338deb3d7be0ec633993cf7f2516d5e672253c5a3c212",
+    "to": "9a4227c66820168059533ae2220f64f83a5a0e7b963a97c46abf14b94f7481d0"
+  },
+  "gnome/extension.js": {
+    "changes": [
+      [
+        149,
+        158,
+        "        quick.addAction('Review AI summary\u2026', () => this._phase?.open(true));\n"
+      ],
+      [
+        496,
+        497,
+        "        if (this._phase.settingsOnly)\n"
+      ]
+    ],
+    "from": "9cdbf9eae53266bfe5ee5587e9006dfd4df4b0e7727dd1e3829df5f341e8eeb3",
+    "to": "1c467194bae66df0f96be69dc80d7b8f09b5e15d984e649881e48612fda3e252"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 29\n"
+      ]
+    ],
+    "from": "a1a1b517194b7973a53a373969f679078edf462ad431f06b287961f1b5c51dca",
+    "to": "b2638b32956eb43094ccbbda2ac0d3387dc830d404243b410a2d9943ec6acd29"
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "changes": [
+      [
+        50,
+        52,
+        ""
+      ]
+    ],
+    "from": "d2f9b9ad7186d33e68575b42c7b8cec11d9366c99ea83e68cae50ff6dde31ad0",
+    "to": "84bdf341b5a32611b73c90eb314f724f73c8b22f5693c77d75765c20859d6d46"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        18,
+        19,
+        ""
+      ],
+      [
+        150,
+        152,
+        "        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend'])\n"
+      ],
+      [
+        291,
+        292,
+        ""
+      ],
+      [
+        312,
+        327,
+        ""
+      ],
+      [
+        329,
+        331,
+        "                pet.bubble.buttons?.get('review-question')?.grab_key_focus();\n"
+      ],
+      [
+        343,
+        346,
+        "            this.sending = false;\n"
+      ],
+      [
+        348,
+        358,
+        "                if (this.questionOpen && !this.settingsOnly && state?.reply)\n"
+      ],
+      [
+        380,
+        386,
+        ""
+      ],
+      [
+        387,
+        388,
+        "        const continuation = adjusting || ['confirm', 'exclude', 'confirm-gen'].includes(payload.action);\n"
+      ],
+      [
+        391,
+        392,
+        "            const field = adjusting ? 'revision' : 'ticket';\n"
+      ],
+      [
+        422,
+        425,
+        ""
+      ],
+      [
+        427,
+        431,
+        "        this.questionResult = null;\n"
+      ],
+      [
+        435,
+        437,
+        "            const pendingState = {pending: true, sending: this.sending, status: this.sending ?\n                'Waiting for the provider\u2026' : independent ? 'Checking your notes\u2026' : 'Checking permitted observations\u2026'};\n"
+      ],
+      [
+        446,
+        448,
+        "            if (!o._canStart() || generation !== o._generation || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||\n"
+      ],
+      [
+        450,
+        451,
+        "            if (this.questionTimer)\n                GLib.Source.remove(this.questionTimer);\n            this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,\n                Math.max(1, Math.min(90000, Math.floor((state.expires || Date.now()/1000+15)*1000-Date.now()))), () => {\n                    this.questionTimer = 0;\n                    this.closeQuestion();\n                    return GLib.SOURCE_REMOVE;\n                });\n"
+      ],
+      [
+        453,
+        455,
+        "            this.hybridStatus = state.ticket ? 'Review the exact request below or in Doodle.' :\n                state.answer ? 'Answer ready' : state.status;\n"
+      ],
+      [
+        459,
+        471,
+        ""
+      ],
+      [
+        720,
+        721,
+        "        const active = v?.build === '6.7.0' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        851,
+        852,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.0')\n"
+      ],
+      [
+        902,
+        903,
+        "        if (hard && o._view?.build === '6.7.0' && this.enabled())\n"
+      ],
+      [
+        920,
+        921,
+        "            v.build !== '6.7.0' || v.session !== r.request.session ||\n"
+      ],
+      [
+        987,
+        988,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.0')\n"
+      ],
+      [
+        989,
+        990,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.0')\n"
+      ],
+      [
+        1280,
+        1281,
+        "            Gio.DBusCallFlags.NO_AUTO_START, data.op === 'hybrid' ? 76000 : data.op === 'confirm' ? 19000 : 4000, null, (bus, result) => {\n"
+      ],
+      [
+        1291,
+        1292,
+        "                        : 'History unavailable'};\n"
+      ],
+      [
+        1321,
+        1323,
+        ""
+      ],
+      [
+        1324,
+        1326,
+        ""
+      ],
+      [
+        1380,
+        1381,
+        "                (data.action === 'cancel' || phase6Ops.includes(data.action) ||\n"
+      ],
+      [
+        1431,
+        1432,
+        "            if (!v || v.build !== '6.7.0' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1433,
+        1434,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.0' ? 'unavailable' :\n"
+      ],
+      [
+        1548,
+        1549,
+        "            shellBuild: '6.7.0',\n"
+      ],
+      [
+        1551,
+        1556,
+        "            hybridReply: result?.reply ?? null,\n"
+      ],
+      [
+        1560,
+        1561,
+        "                review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,\n"
+      ],
+      [
+        1568,
+        1569,
+        ""
+      ]
+    ],
+    "from": "cd3c85e5ebd1d9d966594e05f7393e4f942e81b20fda6aa58f949262d1a41871",
+    "to": "e9a1421e51b395e80df1364ceb24eb9b7f8d67c9b295aae0845acce499714c5e"
+  },
+  "companion/worker.py": {
+    "changes": [
+      [
+        9,
+        10,
+        ""
+      ],
+      [
+        27,
+        31,
+        ""
+      ],
+      [
+        33,
+        35,
+        "            self.timer = 0\n"
+      ],
+      [
+        42,
+        43,
+        ""
+      ],
+      [
+        45,
+        45,
+        "            if self.timer:\n                GLib.source_remove(self.timer)\n                self.timer = 0\n"
+      ],
+      [
+        50,
+        60,
+        ""
+      ]
+    ],
+    "from": "28d1dbeacdb7b33d5f9e4b479ca25d58e3ddc3c612db14aa3b18fb467ced0e2b",
+    "to": "865a8a5bf210c91ecf95c9e8d88bb73ba63a59fec768aabfbe9b613e5218d7af"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        42,
+        43,
+        "    section.add(box)\n"
+      ],
+      [
+        47,
+        48,
+        ""
+      ],
+      [
+        62,
+        66,
+        ""
+      ],
+      [
+        80,
+        83,
+        "        self.connection = group(page, 'Default provider',\n            'Local rules always work offline. Model use requires a separate preview and confirmation.')\n"
+      ],
+      [
+        118,
+        119,
+        ""
+      ],
+      [
+        149,
+        167,
+        ""
+      ],
+      [
+        183,
+        195,
+        ""
+      ],
+      [
+        229,
+        230,
+        "        self.notice.set_title('Current default')\n"
+      ],
+      [
+        245,
+        247,
+        ""
+      ],
+      [
+        316,
+        318,
+        ""
+      ],
+      [
+        328,
+        330,
+        ""
+      ],
+      [
+        332,
+        340,
+        ""
+      ],
+      [
+        358,
+        383,
+        "        self.run_job(client.list_models, show)\n"
+      ],
+      [
+        400,
+        407,
+        "        self.run_job(client.test_connection, show)\n"
+      ],
+      [
+        421,
+        424,
+        ""
+      ],
+      [
+        425,
+        427,
+        ""
+      ],
+      [
+        433,
+        434,
+        ""
+      ],
+      [
+        438,
+        439,
+        "        section = group(self.main_page, 'Activity questions',\n            'Applies to Ask Doodle and AI summary. Choices apply immediately. Save each chat model '\n            'above first. Search never downloads a model. Keep the switches off for offline keywords.')\n"
+      ],
+      [
+        446,
+        447,
+        "        self.reasoning = combo('Reasoning', ['Off', 'Local Ollama', 'NVIDIA direct', 'OpenRouter'])\n"
+      ],
+      [
+        471,
+        486,
+        "            p.bind('ollama-auto-local', self.ollama_auto, 'active', Gio.SettingsBindFlags.DEFAULT)\n"
+      ],
+      [
+        488,
+        491,
+        "            p.set_string('hybrid-backend', self.backends[row.get_selected()])\n"
+      ],
+      [
+        497,
+        501,
+        "            p.set_string('hybrid-reasoning', choices[self.reasoning.get_selected()])\n"
+      ],
+      [
+        502,
+        503,
+        ""
+      ],
+      [
+        568,
+        569,
+        "            text.append('Reasoning off')\n"
+      ],
+      [
+        571,
+        572,
+        ""
+      ],
+      [
+        574,
+        578,
+        "                text.append('Fictional tests only')\n"
+      ],
+      [
+        581,
+        584,
+        "        section = group(page, 'Ask Doodle',\n            'Review here or in the character bubble. Sending always requires a separate click. Use AI Models to configure '\n            'optional retrieval and reasoning. Editing cancels the previous review.')\n        self.question = Adw.EntryRow(title='Question or search terms')\n"
+      ],
+      [
+        588,
+        592,
+        "        section.add(self.interval)\n"
+      ],
+      [
+        593,
+        594,
+        "        section.add(self.scope_goal)\n"
+      ],
+      [
+        596,
+        601,
+        ""
+      ],
+      [
+        607,
+        608,
+        "        section.add(self.build_status)\n"
+      ],
+      [
+        616,
+        619,
+        "        actions(section, [('AI summary for this scope', lambda: self.ask('summary')),\n                          ('Clear conversation', self.clear_conversation)])\n        for pairs in [[('Search or review', 'search'), ('Compare selected activity', 'compare')],\n                      [('Last place', 'last'), ('How long in scope?', 'duration')],\n                      [('Selected recent item', 'object'), ('Cancel', 'cancel')]]:\n            actions(section, [(text, lambda op=op: self.ask(op)) for text, op in pairs])\n"
+      ],
+      [
+        658,
+        713,
+        ""
+      ],
+      [
+        737,
+        739,
+        "            'Expires ' + time.strftime('%H:%M:%S', time.localtime(expiry)), 'Charges may apply']))\n"
+      ],
+      [
+        765,
+        767,
+        "        button('Cancel review', 'cancel')\n        self.chat_send = button('Send once', 'confirm')\n"
+      ],
+      [
+        768,
+        769,
+        ""
+      ],
+      [
+        799,
+        801,
+        "            data['question'] = 'Summarize my activities'\n"
+      ],
+      [
+        810,
+        811,
+        "        elif self.interval.get_selected():\n"
+      ],
+      [
+        814,
+        815,
+        "        if action == 'compare' or self.scope_goal.get_active():\n"
+      ],
+      [
+        836,
+        838,
+        ""
+      ],
+      [
+        851,
+        854,
+        ""
+      ],
+      [
+        861,
+        876,
+        "            actions(self.activity_section, [(label, lambda op=op: self.activity_change(op)) for label, op in pair])\n"
+      ],
+      [
+        899,
+        926,
+        ""
+      ],
+      [
+        947,
+        948,
+        ""
+      ],
+      [
+        953,
+        955,
+        ""
+      ],
+      [
+        970,
+        972,
+        ""
+      ],
+      [
+        1014,
+        1014,
+        "        actions(self.ai, [('Preview fictional test', lambda: self.send('preview', {'demo': True})),\n                          ('Preview Ollama suggestion', lambda: self.send('preview', {'demo': False}))])\n"
+      ],
+      [
+        1099,
+        1100,
+        "        self.ai.set_visible(bool(self.session))\n"
+      ],
+      [
+        1145,
+        1148,
+        "                self.away_choice.set_visible(shell == '6.7.0' and service == '6.7.0')\n            versions = f'Settings 6.7.0 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.0' or (message.get('view') and service != '6.7.0'):\n"
+      ],
+      [
+        1152,
+        1153,
+        "            answer = message.get('hybridAnswer') or {}\n            self.question_status.set_subtitle('\\n'.join(answer[k] for k in (\n                'fact', 'interpretation', 'suggestion', 'retrieval', 'reasoning', 'fallback') if answer.get(k)))\n"
+      ],
+      [
+        1159,
+        1161,
+        ""
+      ],
+      [
+        1164,
+        1168,
+        ""
+      ],
+      [
+        1174,
+        1176,
+        "                self.set_visible_page(self.live_page if self.session else self.main_page)\n                if self.session:\n                    GLib.idle_add(self.focus_summary)\n                else:\n                    self.message('Start observation to review a session summary.')\n"
+      ],
+      [
+        1366,
+        1367,
+        "        page = Adw.PreferencesPage(title='Reminders & Appearance', icon_name='preferences-desktop-symbolic')\n"
+      ],
+      [
+        1395,
+        1397,
+        ""
+      ],
+      [
+        1439,
+        1440,
+        "                    prompts.add(Adw.ActionRow(title='Quick test', use_markup=False,\n"
+      ],
+      [
+        1443,
+        1444,
+        "                    actions(prompts, [('Start / reset test', lambda: self.send('quick-start', {})),\n"
+      ],
+      [
+        1460,
+        1463,
+        "            health.add(self.observation_events)\n            health.add(self.observation_storage)\n            actions(health, [('Refresh health', lambda: self.send('observation-health', {}))])\n"
+      ],
+      [
+        1689,
+        1694,
+        "        actions(days, [('Preview local Ollama topics', lambda: self.fetch_day(preview=True))])\n"
+      ]
+    ],
+    "from": "9ab78fbad684fb1902e94e5000f0b21b1dcaec6685abb6224226153c508b5638",
+    "to": "f0c067e5611299513ae2eedfec81e5368ebe3eb9cb160198c7e830e50306faca"
+  },
+  "companion/history.py": {
+    "changes": [
+      [
+        431,
+        433,
+        "                    return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=True, window=True, place=t.mark['title'],\n"
+      ],
+      [
+        434,
+        436,
+        "                return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',\n"
+      ],
+      [
+        537,
+        539,
+        "                return dict(away=True,quick=r.quick,seconds=a.elapsed//1000,window=a.window,\n"
+      ],
+      [
+        608,
+        611,
+        "            self.stop()\n"
+      ],
+      [
+        693,
+        694,
+        "    def stop(self):\n"
+      ],
+      [
+        695,
+        696,
+        "            self.service.hybrid.cancel()\n"
+      ],
+      [
+        968,
+        969,
+        "            self.service.hybrid.cancel()\n"
+      ],
+      [
+        1278,
+        1282,
+        ""
+      ],
+      [
+        1283,
+        1284,
+        "            if self.pending() or self.quarantined_erase or self.failed or self.closing or not self.writer:\n"
+      ],
+      [
+        1289,
+        1290,
+        "            before = deepcopy((book.goals, book.links, book.separate))\n"
+      ],
+      [
+        1295,
+        1296,
+        "                target = book.goals[goal_id]\n"
+      ],
+      [
+        1306,
+        1307,
+        "                book.goals[saved_id] = dict(\n"
+      ],
+      [
+        1316,
+        1318,
+        "            links = dict(list(links.items())[-512:])\n"
+      ],
+      [
+        1320,
+        1324,
+        "                self.saving = False\n"
+      ],
+      [
+        1325,
+        1326,
+        "                    book.goals, book.links, book.separate = before\n"
+      ],
+      [
+        1331,
+        1341,
+        ""
+      ],
+      [
+        1342,
+        1344,
+        ""
+      ],
+      [
+        1348,
+        1349,
+        "            listen(self.writer.request('save_goals', goals=deepcopy(book.goals), links=links), done)\n"
+      ],
+      [
+        1352,
+        1353,
+        "                if job.exception() or self.closing or self.failed:\n"
+      ],
+      [
+        1372,
+        1376,
+        ""
+      ],
+      [
+        1377,
+        1380,
+        ""
+      ],
+      [
+        1381,
+        1382,
+        "            words = {w for w in ''.join(c if c.isalnum() else ' ' for c in (query or '').casefold()).split()\n                     if len(w) >= 3 and w not in {'what', 'did', 'want', 'check', 'note', 'notes', 'saved', 'my', 'remember'}}\n"
+      ],
+      [
+        1397,
+        1398,
+        "                if job.exception() or self.closing or self.failed:\n"
+      ]
+    ],
+    "from": "78ddb6eb909b00ce76fb8366845e159fbec8612b40de5012e319925de40e22f1",
+    "to": "339dc7f98d60e965df8ce2f958215960ba210904d7636a0b1f495e84b52e26e5"
+  },
+  "gnome/character/conversation.js": {
+    "changes": [
+      [
+        117,
+        118,
+        "        this.questionView = 'answer';\n"
+      ],
+      [
+        140,
+        144,
+        "        if (this.lastRecallEvent)\n"
+      ],
+      [
+        288,
+        289,
+        "        this.questionView = 'answer';\n"
+      ],
+      [
+        298,
+        299,
+        "        return {hint: 'Ask Doodle\u2026', disabled, clearDraft: Boolean(this._clearDraft)};\n"
+      ],
+      [
+        303,
+        305,
+        ""
+      ],
+      [
+        306,
+        309,
+        "            return q?.ai ? 'AI answer' : null;\n        if (p.actual_writer === 'ollama')\n            return (p.model ? p.model.split(':')[0] : 'Local model') + ' \u00b7 On this device';\n        if (p.actual_writer === 'nvidia')\n            return (p.model ? p.model.split('/').pop().split('-')[0] : 'NVIDIA') + ' \u00b7 NVIDIA';\n        if (p.actual_writer === 'openrouter')\n            return (p.model ? p.model.split('/').pop().split(':')[0] : 'OpenRouter') + ' \u00b7 OpenRouter';\n"
+      ],
+      [
+        321,
+        323,
+        ""
+      ],
+      [
+        345,
+        350,
+        ""
+      ],
+      [
+        358,
+        360,
+        "                card.meta = 'Review before sending to ' + q.provider + (q.model ? ' \u00b7 ' + q.model : '') + '.';\n"
+      ],
+      [
+        368,
+        369,
+        "                    footer.push(['open-settings', 'Answers']);\n"
+      ],
+      [
+        381,
+        382,
+        "                    const showAi = q.ai && a.interpretation && !r.message.includes(a.interpretation);\n"
+      ],
+      [
+        387,
+        388,
+        ""
+      ],
+      [
+        397,
+        405,
+        "                    if (q.interpret)\n"
+      ],
+      [
+        470,
+        475,
+        ""
+      ],
+      [
+        496,
+        497,
+        ""
+      ],
+      [
+        547,
+        548,
+        "        this.lastRecallEvent = null;\n"
+      ],
+      [
+        594,
+        601,
+        "            const anchor = this.owner._view?.mark?.event_id ?? null;\n            this.resume = null;\n            this.lastRecallEvent = anchor;\n            return this.openAsk(true);\n"
+      ],
+      [
+        610,
+        614,
+        ""
+      ],
+      [
+        615,
+        616,
+        ""
+      ],
+      [
+        617,
+        619,
+        ""
+      ],
+      [
+        634,
+        639,
+        "                return owner._phase.question({action: 'retry', turnId: target || this.question.turnId});\n"
+      ],
+      [
+        646,
+        647,
+        "                return owner._phase.question({action: 'search', question: this.question.question || '', forceBuiltinOnce: true, fromBubble: true});\n"
+      ],
+      [
+        783,
+        785,
+        ""
+      ],
+      [
+        801,
+        807,
+        "        if (this.question)\n            return this.bubble.show(this.questionCard());\n"
+      ],
+      [
+        832,
+        833,
+        "            card.rows = actions.map((item, i) => i === 3 ? [...work, !eligible, target] :\n"
+      ]
+    ],
+    "from": "f0271a0fcd71bd5739121148f69a7230fda621eef272ffda1bc9b600f2d31971",
+    "to": "a6ab29cb28a12d3b12fca001fe793203aa6e549ed8b57257792593805a6fc139"
+  },
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        28,
+        29,
+        ""
+      ],
+      [
+        41,
+        42,
+        "    if marked and marker and all(r['event_id'] != marker for r in rows):\n"
+      ],
+      [
+        132,
+        149,
+        "        records, extra = answers.select(stream, action, plan, today, saved, stats)\n        return records, extra, stats, []\n"
+      ],
+      [
+        301,
+        302,
+        ""
+      ],
+      [
+        304,
+        305,
+        "        self.conversation = ConversationState()\n"
+      ],
+      [
+        308,
+        309,
+        "            for key in (*KEYS,'hybrid-backend','general-cloud-text','share-notes-cloud','ollama-auto-local'):\n"
+      ],
+      [
+        310,
+        322,
+        "                    settings.connect('changed::' + key, lambda *_: self.cancel())\n"
+      ],
+      [
+        415,
+        416,
+        "    def cancel(self, notify=True, *, preserve=False, keep_general=False):\n"
+      ],
+      [
+        417,
+        418,
+        "        preserving_gen = bool(keep_general and gc and gc.get('source_kind') in ('none', 'general'))\n"
+      ],
+      [
+        421,
+        422,
+        "            self.conversation.clear()\n"
+      ],
+      [
+        423,
+        426,
+        ""
+      ],
+      [
+        470,
+        475,
+        ""
+      ],
+      [
+        518,
+        520,
+        "            status=message,\n"
+      ],
+      [
+        528,
+        529,
+        "                ticket=review_ticket,\n"
+      ],
+      [
+        556,
+        560,
+        ""
+      ],
+      [
+        573,
+        585,
+        "        raw_bytes = contracts.build_payload(\n            contract=contract, model=decision.model, question=turn.question,\n            controls=ctrl, source_text=source_text, records=(),\n        )\n"
+      ],
+      [
+        593,
+        594,
+        "                profile=profile, config=deepcopy(config), payload=payload_str,\n"
+      ],
+      [
+        602,
+        608,
+        ""
+      ],
+      [
+        626,
+        627,
+        "                profile=profile, config=deepcopy(config), payload=payload_str,\n"
+      ],
+      [
+        634,
+        657,
+        ""
+      ],
+      [
+        661,
+        662,
+        "        if not ok_now or pending_del or decision_now.policy_rev != plan['policy_rev'] or decision_now.mode == 'blocked':\n"
+      ],
+      [
+        674,
+        675,
+        "        if plan['provider'] in HOSTED:\n"
+      ],
+      [
+        698,
+        703,
+        "            if gen != self.generation or not self.conversation.is_current(plan['turn_id'], plan['attempt_id']):\n"
+      ],
+      [
+        715,
+        717,
+        ""
+      ],
+      [
+        728,
+        729,
+        "                if out_code == 'timeout' and value.get('sent'):\n"
+      ],
+      [
+        732,
+        733,
+        "                    msg = replies.friendly_fallback(\n                        value.get('warning', ''), hosted=plan['provider'] in HOSTED,\n                        local_model=plan['provider'] == 'ollama', outcome=out_code,\n                    ) or f\"I couldn\u2019t get a verified answer from {plan['decision'].provider_label}. Your question is still here.\"\n"
+      ],
+      [
+        745,
+        746,
+        "            source_text=plan['source_text'], rows=[],\n"
+      ],
+      [
+        748,
+        749,
+        ""
+      ],
+      [
+        757,
+        758,
+        "                actual_writer=dec.actual_writer,\n"
+      ],
+      [
+        775,
+        776,
+        ""
+      ],
+      [
+        777,
+        778,
+        ""
+      ],
+      [
+        779,
+        780,
+        "                    data.get('text', ''), activity_ref=str(data.get('activity_ref') or ''),\n"
+      ],
+      [
+        782,
+        785,
+        "                reply(dict(ok=False, status=str(exc),\n                           reply=replies.notice('note', str(exc), state='blocked', actions=('save_note',))))\n"
+      ],
+      [
+        786,
+        787,
+        ""
+      ],
+      [
+        789,
+        790,
+        "                ok=True, note=note.to_view(), status=msg,\n"
+      ],
+      [
+        798,
+        799,
+        ""
+      ],
+      [
+        800,
+        803,
+        "            reply(dict(ok=deleted, status='Session note removed.' if deleted else 'Note not found.'))\n"
+      ],
+      [
+        805,
+        814,
+        ""
+      ],
+      [
+        815,
+        817,
+        ""
+      ],
+      [
+        820,
+        823,
+        "                        reply=replies.notice('note', res['status'], state='blocked', actions=('open_settings',)),\n"
+      ],
+      [
+        825,
+        828,
+        ""
+      ],
+      [
+        839,
+        840,
+        "                goal_id=data.get('goal_id') or None, callback=saved_done,\n"
+      ],
+      [
+        855,
+        856,
+        "                        actions=('retry_answer',), source=turn.source_kind,\n"
+      ],
+      [
+        863,
+        882,
+        "                self.gen_plan = None\n                self.gen_context = None\n                reply(dict(status='Cancelled before anything was sent.', outcome='cancelled'))\n"
+      ],
+      [
+        884,
+        885,
+        "            reply(dict(status='Cancelled before anything was sent.', outcome='cancelled'))\n"
+      ],
+      [
+        887,
+        890,
+        ""
+      ],
+      [
+        891,
+        891,
+        "            self.gen_plan = None\n"
+      ],
+      [
+        892,
+        893,
+        "                reply(dict(status='That review expired before I sent it. Want to review it again?',\n                           outcome='expired',\n                           reply=replies.notice('answer', 'That review expired before I sent it.',\n                                                state='stopped', outcome='expired',\n                                                actions=('retry_answer',))))\n"
+      ],
+      [
+        894,
+        898,
+        ""
+      ],
+      [
+        901,
+        905,
+        "            turn_id = str(data.get('turnId') or self.conversation.active_turn_id)\n            turn = self.conversation.get_turn(turn_id)\n            if not turn or turn.is_write_action or not turn.retryable:\n                reply(dict(status='Nothing eligible to retry.',\n                           reply=replies.notice('clarify', 'Nothing eligible to retry.', state='blocked')))\n"
+      ],
+      [
+        906,
+        917,
+        "            dec, config, _, _ = self._read_policy(\n                task=turn.task, source_kind=turn.source_kind,\n                has_eligible_evidence=True,\n            )\n            turn = self.conversation.new_attempt(\n                turn.turn_id, requested_writer=dec.requested_writer,\n                model=dec.model, policy_rev=dec.policy_rev,\n            )\n            if turn.task in ('general', 'draft'):\n                src_text = ''\n                if turn.task == 'draft':\n                    src_text = turn.draft_text or (self.conversation.latest_draft().draft_text if self.conversation.latest_draft() else '')\n                self._run_gen(\n                    turn=turn, decision=dec, config=config, contract=turn.task,\n                    source_text=src_text, source_kind=turn.source_kind,\n                    evidence_refs=turn.evidence_refs, reply_cb=reply,\n                )\n                return True\n            # Fall back to rerunning the original safe local/activity search with preserved scope/bounds.\n            replay = dict(op='hybrid', action='search', question=turn.question, englishVersion=1,\n                          session=self.service.timeline.session,\n                          generation=self.service.timeline.generation, **turn.bounds)\n            self.request(replay, reply)\n"
+      ],
+      [
+        919,
+        920,
+        ""
+      ],
+      [
+        925,
+        929,
+        "        if action == 'general':\n            q = clean(str(data.get('question') or ''), 300)\n            if not q:\n                reply(dict(status='Type a short question first.'))\n"
+      ],
+      [
+        930,
+        957,
+        "            dec, config, _, _ = self._read_policy(task='general', source_kind='general')\n            turn = self.conversation.start_turn(\n                question=q, task='general', source_kind='general',\n                policy_rev=dec.policy_rev, retryable=True,\n                requested_writer=dec.requested_writer, model=dec.model,\n            )\n            self._run_gen(\n                turn=turn, decision=dec, config=config, contract='general',\n                source_kind='general', reply_cb=reply,\n            )\n            return True\n        if action == 'draft':\n            q = clean(str(data.get('question') or ''), 300)\n            source_text = str(data.get('sourceText') or '').strip()\n            src_kind = str(data.get('sourceKind') or 'general')\n            refs = ()\n            if not source_text:\n                prev_draft = self.conversation.latest_draft()\n                if prev_draft:\n                    source_text = prev_draft.draft_text\n                    src_kind = prev_draft.source_kind\n                    refs = prev_draft.evidence_refs\n                elif self.conversation.notes:\n                    note = self.conversation.notes[-1]\n                    source_text = note.text\n                    src_kind = 'note'\n                    refs = (note.note_id,)\n            if not source_text:\n                reply(dict(status='Tell me which note or draft to rewrite first.'))\n                return True\n            dec, config, _, _ = self._read_policy(task='draft', source_kind=src_kind)\n            turn = self.conversation.start_turn(\n                question=q or 'Draft a short message', task='draft', source_kind=src_kind,\n                evidence_refs=refs, policy_rev=dec.policy_rev, retryable=True,\n                requested_writer=dec.requested_writer, model=dec.model,\n            )\n            self._run_gen(\n                turn=turn, decision=dec, config=config, contract='draft',\n                source_text=source_text, source_kind=src_kind,\n                evidence_refs=refs, reply_cb=reply,\n            )\n"
+      ],
+      [
+        959,
+        966,
+        ""
+      ],
+      [
+        986,
+        986,
+        "            modes = (False, 'off', False, False)\n"
+      ],
+      [
+        1019,
+        1021,
+        "                self.cancel(preserve=job['action']=='confirm' and self.context and\n                            time.monotonic() >= self.context['deadline'])\n"
+      ],
+      [
+        1028,
+        1076,
+        ""
+      ],
+      [
+        1098,
+        1100,
+        "                prev_draft = self.conversation.latest_draft()\n"
+      ],
+      [
+        1106,
+        1136,
+        ""
+      ],
+      [
+        1142,
+        1144,
+        "                if task == 'note_save' and (pre_plan is None or pre_plan.intent not in ('clarify', 'contents')):\n"
+      ],
+      [
+        1145,
+        1147,
+        ""
+      ],
+      [
+        1153,
+        1155,
+        ""
+      ],
+      [
+        1157,
+        1159,
+        ""
+      ],
+      [
+        1165,
+        1166,
+        "                            for g in saved_hits[:3]:\n"
+      ],
+      [
+        1168,
+        1194,
+        "                            msg = ' \u00b7 '.join(lines)\n                            reply(dict(status=msg, facts=lines,\n"
+      ],
+      [
+        1205,
+        1206,
+        "                        if not self.service.timeline.session:\n"
+      ],
+      [
+        1216,
+        1221,
+        ""
+      ],
+      [
+        1224,
+        1225,
+        "                if task == 'draft' and (prev_draft or self.conversation.notes) and not data.get('_skip_note_gate'):\n"
+      ],
+      [
+        1245,
+        1245,
+        "            if self.waiting and data.get('englishVersion')==1 and action in ('search','summary','compare'):\n                self.cancel(notify=False,preserve=True)\n"
+      ],
+      [
+        1282,
+        1286,
+        ""
+      ],
+      [
+        1312,
+        1313,
+        "                q = 'Summarize my activities'\n"
+      ],
+      [
+        1322,
+        1326,
+        ""
+      ],
+      [
+        1331,
+        1337,
+        ""
+      ],
+      [
+        1394,
+        1404,
+        ""
+      ],
+      [
+        1424,
+        1430,
+        "                if cleaned_set == {'both'} or (choice_words == ['both']):\n"
+      ],
+      [
+        1459,
+        1460,
+        "                    subject = dict(prior, ambiguous=False, refs={k: 0 for k in chosen_refs},\n"
+      ],
+      [
+        1511,
+        1512,
+        "                    refs = tuple(prior['all_refs'])\n"
+      ],
+      [
+        1539,
+        1552,
+        "            if query.intent in ('main','interruptions','compare_days','current') or query.pair:\n                provider='off'\n            if refs and not interpret and provider in HOSTED:\n                # Local referents may depend on evidence withheld from this provider.\n                provider = 'off'\n            if action not in ('search','demo','compare','summary'):\n                provider = 'off'\n            # Phase 6: remove English magic words (\"why\", \"explain\", \"suggest\") for search\n            # so any eligible typed question routes through the chosen writer.\n            if (query.language=='en' and action=='search' and not interpret and\n                    data.get('forceBuiltinOnce') is True):\n                provider='off'\n            hosted = provider in HOSTED\n            active = provider != 'off' and bool(profile) and (not hosted or demo or sharing)\n            warning = ('Name a topic for a fresh provider review.' if refs and not interpret and action in ('search','summary')\n                       and scope[-2][1] in HOSTED else '')\n            if provider != 'off' and not active:\n                warning = 'Save this provider\u2019s profile first.' if not profile else 'Hosted sharing is off. Local search only.'\n            if hosted and action == 'summary' and not summaries:\n                warning = 'Reviewed hosted summaries are off. Local overview only.'\n"
+      ],
+      [
+        1560,
+        1561,
+        "            self.context = dict(scope=scope, bounds=bounds, query=query, analyze=bool(analyze),\n"
+      ],
+      [
+        1575,
+        1576,
+        "                self.cancel(preserve=time.monotonic() >= self.context['deadline'])\n"
+      ],
+      [
+        1580,
+        1582,
+        "                    self.finish(dict(status='Choose reasoning and save its model under AI Models first.'))\n                    self.cancel(notify=False)\n"
+      ],
+      [
+        1601,
+        1604,
+        "            self.cancel(preserve=preserve)\n"
+      ],
+      [
+        1629,
+        1630,
+        "            current = a.book.goals.get(goal) if goal else a.book.current()\n"
+      ],
+      [
+        1659,
+        1660,
+        "            self.cancel(notify=False)\n"
+      ],
+      [
+        1672,
+        1673,
+        "                self.cancel()\n"
+      ],
+      [
+        1694,
+        1698,
+        ""
+      ],
+      [
+        1919,
+        1920,
+        "            second = next((r for r in opts[1:] if not compatible([first,r])), opts[-1])\n"
+      ],
+      [
+        1927,
+        1930,
+        "            c['choices'] = [{'label': r.label, 'question': f'\"{r.label}\"'} for r in opts]\n"
+      ],
+      [
+        2032,
+        2063,
+        ""
+      ],
+      [
+        2198,
+        2200,
+        "                return self.show(replace(result, warning='Review unavailable. Try a narrower scope.'))\n"
+      ],
+      [
+        2201,
+        2202,
+        ""
+      ],
+      [
+        2209,
+        2214,
+        ""
+      ],
+      [
+        2215,
+        2285,
+        ""
+      ],
+      [
+        2298,
+        2302,
+        ""
+      ],
+      [
+        2304,
+        2305,
+        "            return self.show(c['local'],preview=True,reviewed=review)\n"
+      ],
+      [
+        2307,
+        2311,
+        ""
+      ],
+      [
+        2318,
+        2319,
+        ""
+      ],
+      [
+        2325,
+        2327,
+        ""
+      ],
+      [
+        2341,
+        2343,
+        ""
+      ],
+      [
+        2344,
+        2346,
+        ""
+      ],
+      [
+        2362,
+        2365,
+        "            self.show(replace(c['local'],hits=hits), decision=decision)\n"
+      ],
+      [
+        2366,
+        2367,
+        ""
+      ]
+    ],
+    "from": "3d9ed50f11b490c04a1018ae5af9dfff9abe2bacc9e9f57b1941bf9761e84d60",
+    "to": "6558f8d708e5941138295bf287d3fa0c7684f34065cab2626874e92780067f55"
+  },
+  "companion/hybrid_worker.py": {
+    "changes": [
+      [
+        23,
+        26,
+        ""
+      ],
+      [
+        141,
+        153,
+        ""
+      ],
+      [
+        173,
+        174,
+        "                if not authorized(None):\n"
+      ],
+      [
+        181,
+        184,
+        "            require(provider in ('nvidia', 'openrouter') and credentials.valid(key))\n"
+      ],
+      [
+        192,
+        193,
+        "            if not authorized(None):\n"
+      ],
+      [
+        212,
+        213,
+        ""
+      ],
+      [
+        214,
+        215,
+        "            }.get(error, 'transport_error')\n"
+      ],
+      [
+        283,
+        284,
+        "        records=rows,\n"
+      ],
+      [
+        292,
+        293,
+        "            if not authorized():\n"
+      ],
+      [
+        303,
+        306,
+        "            require(provider in ('nvidia', 'openrouter') and credentials.valid(key))\n"
+      ],
+      [
+        314,
+        315,
+        "            # Re-verify authorization immediately after slow catalogue lookup.\n            if not authorized():\n"
+      ],
+      [
+        336,
+        337,
+        ""
+      ],
+      [
+        359,
+        371,
+        ""
+      ]
+    ],
+    "from": "33ff601e17a047049d9d77d1db11dda3b7fe525fa34a28446a022911d10cb713",
+    "to": "5f05252c1674161a6d92dfcdc6f85ee8739958bae87870b553b8a635db553b2e"
+  },
+  "companion/replies.py": {
+    "changes": [
+      [
+        59,
+        78,
+        ""
+      ]
+    ],
+    "from": "b4ec2f4dacb145044fd263c6ed293593fa01393f8515f0a9695d2c47ae03eced",
+    "to": "c76585e261daf98e2eedcc78288f2bfda131cc96bdfce20cdd5ebd539b591061"
+  },
+  "companion/answer_policy.py": {
+    "changes": [
+      [
+        117,
+        120,
+        "    if NOTE_RECALL_RE.search(q):\n"
+      ],
+      [
+        126,
+        131,
+        ""
+      ],
+      [
+        140,
+        142,
+        ""
+      ],
+      [
+        153,
+        159,
+        ""
+      ],
+      [
+        224,
+        224,
+        "            if source_kind == 'note' and not notes_cloud:\n                return WriterDecision(requested, 'off', model, 'blocked', 'none',\n                                      blocked_reason='notes_cloud_off',\n                                      warning='Sending manual notes online is off.',\n                                      can_use_builtin_once=True, policy_rev=rev, mismatch_notice=mismatch,\n                                      provider_label=provider_display(requested, model))\n"
+      ],
+      [
+        265,
+        266,
+        "    if local_auto:\n"
+      ]
+    ],
+    "from": "e487900fa7460384c95929a6ae81bbafe870946982e44593c5676abe5c3e0049",
+    "to": "f59309d8c55b4117ca8fdf034705de528f99eb2459217fce1cdf60314923826a"
+  },
+  "companion/conversation_state.py": {
+    "changes": [
+      [
+        49,
+        50,
+        ""
+      ],
+      [
+        63,
+        65,
+        "        total = len(self.question.encode('utf-8')) + len(self.draft_text.encode('utf-8'))\n        total += len(self.last_valid_message.encode('utf-8'))\n        for c in self.choices:\n            total += len(str(c.get('label', '')).encode('utf-8'))\n        return total\n"
+      ],
+      [
+        126,
+        127,
+        "            self.revision = new_id()\n"
+      ],
+      [
+        137,
+        139,
+        "        words = {w for w in ''.join(c if c.isalnum() else ' ' for c in q).split() if len(w) >= 3}\n"
+      ],
+      [
+        157,
+        158,
+        "            expires_wall=expires_wall if expires_wall is not None else self.wall() + TURN_TTL,\n"
+      ],
+      [
+        169,
+        171,
+        ""
+      ],
+      [
+        187,
+        189,
+        "        return self.turns[-1] if self.turns else None\n"
+      ],
+      [
+        247,
+        248,
+        ""
+      ]
+    ],
+    "from": "b6465a1f4bfdddae43f4af3f97cff4f3477c4b5f930451ad7b5d5d6c393276e8",
+    "to": "cfa21c6114bcbb808bd4dfa8451ebdc5c87a473e552b10a2aa69c271066c1079"
+  },
+  "companion/answer_contracts.py": {
+    "changes": [
+      [
+        51,
+        52,
+        "    text = (raw or '').strip()\n"
+      ],
+      [
+        66,
+        67,
+        "    if re.search(r'</?[a-z][^>]*>', text, re.I):\n"
+      ],
+      [
+        71,
+        72,
+        "def build_payload(*, contract, model, question, controls, source_text='', records=()):\n"
+      ],
+      [
+        76,
+        78,
+        ""
+      ],
+      [
+        81,
+        85,
+        ""
+      ],
+      [
+        91,
+        93,
+        ""
+      ],
+      [
+        101,
+        107,
+        ""
+      ],
+      [
+        108,
+        109,
+        "        for k in ('temperature', 'max_tokens', 'options', 'chat_template_kwargs'):\n"
+      ],
+      [
+        111,
+        115,
+        "    return encode(req)\n"
+      ],
+      [
+        129,
+        130,
+        "            message = _safe_text(data.get('message', ''))\n"
+      ],
+      [
+        137,
+        140,
+        "    if ACTION_CLAIM_RE.search(message) or FAKE_ACCESS_RE.search(message):\n"
+      ],
+      [
+        161,
+        163,
+        "    if ACTION_CLAIM_RE.search(draft):\n"
+      ],
+      [
+        164,
+        168,
+        "    if source_text and UNCERTAINTY_CUE_RE.search(source_text) and CERTAINTY_FLIP_RE.search(draft):\n"
+      ],
+      [
+        196,
+        198,
+        "    if ACTION_CLAIM_RE.search(message) or ACTION_CLAIM_RE.search(suggestion):\n"
+      ],
+      [
+        200,
+        201,
+        "    if re.search(r'\\b\\d+\\s*(?:hours?|hrs?)\\b', message, re.I):\n"
+      ]
+    ],
+    "from": "d975043cedc6f400cc5f993d6df2671e93bdb5874b224b0900964a0c5716787d",
+    "to": "148c5226476deddc0ecd5b66c899d944c5e744d371e20022237daa2dcd40a001"
+  },
+  "companion/credentials.py": {
+    "changes": [
+      [
+        34,
+        40,
+        ""
+      ]
+    ],
+    "from": "fa60cc517e7c4a9c171fab908ea97afff3776cc8c13636696ffd4aab28cb4e3b",
+    "to": "73309cd2571f9967d7b48d12110b5140652d121da904b829db052674d43b1f18"
+  }
+}

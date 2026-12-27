@@ -1,26 +1,43 @@
 # Doodle · Where Was I?
 
-Doodle is an animated, full-body desktop companion for Ubuntu GNOME Shell 46 or 50 on Wayland. Click Doodle to recall a previous place, or use the original panel face to mark work and manage privacy. Both share one extension and one local Python service. **Observation starts paused by default.** You can opt into starting a fresh session at login.
+Doodle is an animated desktop companion for GNOME Shell 46 or 50 on Wayland. **6.7.2 · extension 31** is a checkout for owner testing. Observation and saving start off. Existing installations keep their choices.
 
-**Doodle 6.6.1 · extension 28** is the stabilization release for STARTER: it removes one-click saved-history deletion from the panel in favor of two-step ticketed confirmation in Settings, unifies **Summarize my day** across button/shortcut/typed wording, aligns named and broad local BGE discovery, fixes conversational references and ambiguous budget selection, makes observation/history health truthful, and adds typed provider error outcomes. Existing Phase 1–6.5 features, reminder timing preferences, quiet hours, scoped mutes and saved history remain intact. [6.6.1 repair report](docs/reports/phase-6-6-1-repair.md) · [STARTER release report](docs/reports/starter-everyday-assistant.md) · [Desktop checklist](docs/verification.md#starter-owner-checks) · [Return reminders](#help-me-resume)
+## First conversation
+
+1. Click Doodle and type “Ask the venue whether tables are included.” Read the preview and choose **Save note · This session**. No model, account or window access is required.
+2. Ask “Show my notes”. If several match, say “the second one” or add a keyword. **Remove this session note** removes the selected temporary note. Session notes are held in service memory and clear at a session reset, lock or sign-out. **Clear conversation** clears the thread and pending approvals, leaving notes intact.
+3. To retain a new note, enable history and saved notes in **Memory**, then choose **Save note on this computer** on a note preview. Wait for a confirmed expiry. The plaintext local store keeps records for up to 168 hours. An existing goal stays selected. Enabling saving never copies older session notes. To keep one of them, select it from “Show my notes” and choose **Save on this computer**. The temporary copy stays available until the save succeeds. To replace a next step, select the activity under **Session → Activities → Manage activities** and check its current text and expiry.
+4. If the character is hidden, use the panel face → **More → Ask Doodle**. The Session page gives keyboard access to the same conversation. Use the full answer action for long replies. **Pause observation** clears live recall. To erase saved data, use History and check the scope before confirming.
+
+**Answers** selects the writer. Built-in handles local facts. For chat, save a connection profile and explicitly select the writer. Changing local search or saving a connection does not change who answers. Refreshing the Ollama list checks installed completion models on demand. There are no automatic downloads. Local chat requires a verified local-only server. To skip ordinary local reviews, explicitly enable automatic use for that saved model. A selected note still needs review.
+
+On the **Session** page, submitting a question clears the input. Use the pencil **Edit last question** to bring it back. Typing a follow-up keeps an accepted answer visible. Editing a pending review cancels that approval. A review lasts up to 90 seconds. A validated answer can stay visible for up to ten minutes from the start of the turn. Closing it, clearing the conversation, losing access or reaching an earlier source expiry can end it sooner.
+
+Online general text, manual notes, individually permitted titles and daily summaries have separate grants. Check the model, destination, purpose and full body each time. **Send once** can incur charges. **Stop** cannot recall transmitted bytes. **Retry** keeps the original scope and requires fresh approval where applicable. An earlier answer is labeled if the replacement fails. **Use built-in once** leaves your selected writer unchanged.
+
+[Verification and rollback](docs/verification.md#phase-6-owner-checks) · [6.7.2 results and limitations](docs/reports/phase-6-7-2.md) · [Architecture](docs/architecture.md#answer-lifetime-and-local-search-in-672) · [Previous releases](docs/README.md#previous-releases)
 
 ## Reminder timing
 
-Open **Settings → Desktop → Reminder timing**. Set a minimum absence for a reminder after returning and a separate delay for a check-in while away. Both start at 10 active minutes. Choose 10, 15, 20, 30, 45 or 60 minutes. Press **Save timing**. Enabling the reminders themselves is a separate choice in **Check-in and suggestions**.
+If a draft is blocked because manual note sharing is off, **Note sharing** takes you to **Answers → Allow manual notes online**. Enable this only if you want to review the selected note for sharing, then retry. A request to set an exact alarm opens a **Reminders** shortcut. Neither shortcut enables anything by itself.
+
+**Review** shows the reminder locally. Choose **Ask about this** to ask about that specific return point. If it has a next step you wrote, try “Can you turn that into a message?” Check the note and the destination in the review. A draft stays in Doodle. Doodle cannot send it or set a clock alarm.
+
+Open **Settings → Reminders → Reminder timing**. Set a minimum absence for a reminder after returning and a separate delay for a check-in while away. Both start at 10 active minutes. Choose 10, 15, 20, 30, 45 or 60 minutes. Press **Save timing**. Enabling the reminders themselves is a separate choice in **Reminders**.
 
 - **Quiet hours** silence automatic check-ins, group suggestions and reminder dots. Enter 24-hour local times. For example, 22:00 through 07:00 includes 22:00 and ends at 07:00. Both times must differ when enabled. Manual questions and recall still work. Quiet hours do not pause observation. Use Pause before sensitive work.
 - **Give me longer** on a normal dot saves the displayed delay for that reminder type across all work. This choice is hidden in Quick test, at 60 minutes or when the key is locked. Dismissing or ignoring a dot never changes your timing.
-- **Mute this mark** or **Mute this goal** silences both reminder types for the current mark or goal until it changes or the observation session ends. Open Desktop, press **Refresh counts**, then use **Unmute** in Reminder timing. The mute uses an opaque reference in memory. It never matches by title.
+- **Mute this mark** or **Mute this goal** silences both reminder types for the current mark or goal until it changes or the observation session ends. Open Help → Diagnostics, press **Refresh counts**, then use **Unmute** in Reminder timing. The mute uses an opaque reference in memory. It never matches by title.
 - **Reset timing only** restores the timing defaults. Mutes, mode switches, breaks, cooldowns, permissions, marks and saved history are separate. A timing change discards any pending reminder. Start a fresh departure and, for an isolated visit, explicitly select Separate again.
 
 ## Check in while away
 
 This option starts **Off**. It works without history or AI. Doodle only starts counting after you explicitly identify separate work. Unknown and linked work stay quiet.
 
-1. Start an approved title session. Keep Broader observation off. Open **Settings → Desktop → Check-in and suggestions** with matching Shell and service builds. Set **Check in while away** to **Test quietly**. Leave **Help me resume** off to test the new behavior alone. Press **Start / reset test**.
+1. Start an approved title session. Keep Broader observation off. Open **Settings → Reminders** with matching Shell and service builds. Set **Check in while away** to **Test quietly**. Leave **Help me resume** off to test the new behavior alone. In Help → Diagnostics press **Start / reset test**.
 2. In a permitted native editor with **Titles and selected labels**, wait for **Tab ready**. Mark the tab as work. Optionally save a next step.
 3. Switch to another approved task. In the Doodle panel choose **Separate from this goal**. Check the scope shown on the button. A visit applies only here. Linked activities cover explicit members of that pair while the anchor and links remain valid. **Related to this goal** and **Undo** let you correct a choice.
-4. Stay in the separate task for 15 active seconds. Pause input for three seconds near the end. Then check **Refresh counts** in Desktop. Expect one **would show** with no dot. Opening Settings early can interrupt the test.
+4. Stay in the separate task for 15 active seconds. Pause input for three seconds near the end. Then check **Refresh counts** in Help → Diagnostics. Expect one **would show** with no dot. Opening Settings early can interrupt the test.
 5. Select **Show a quiet reminder**, start a fresh Quick test and repeat from the mark. Stay away. Click the stationary dot or use **Review check-in** in the panel. **Review** shows the permitted place and any saved next step. **Why?** explains the timing. You can also choose **Still working on this**, **Taking a break** or **Dismiss**. A break leaves observation unchanged. Use **End break** in the panel to end it early.
 6. Stop Quick test. Normal timing defaults to ten active minutes. The input pause can occur at the threshold or within the next minute (15 seconds in Quick test). A break and the shared cooldown each last 30 minutes (30 seconds in Quick test). At most three automatic displays are allowed per observation session. A displayed check-in suppresses a second automatic reminder on that return.
 
@@ -28,7 +45,7 @@ If the option is missing, check the active title session and both build numbers.
 
 ## Broader observation
 
-Open Settings from the Doodle panel. Under **Observation → Observation scope**, turn on **Broader observation · this session**. This starts a fresh session immediately and clears live visits and your marker. It includes permitted titles for newly opened eligible apps. Existing Ignore and app-only limits still apply. **Browser and terminal titles become visible in live recall.** GNOME can miss private windows. Pause before sensitive work. The extra titles are excluded from model evidence, activity groups and saved history. Selected labels still require a separate grant. History, AI sharing and login settings do not change.
+Open Settings from the Doodle panel. Under **Memory → Observation scope**, turn on **Broader observation · this session**. This starts a fresh session immediately and clears live visits and your marker. It includes permitted titles for newly opened eligible apps. Existing Ignore and app-only limits still apply. **Browser and terminal titles become visible in live recall.** GNOME can miss private windows. Pause before sensitive work. The extra titles are excluded from model evidence, activity groups and saved history. Selected labels still require a separate grant. History, AI sharing and login settings do not change.
 
 Without a stable tab ID, Quick test can now say **Window ready**. Mark the window, switch to a different window, then return to the original window with the same unmasked title. Review identifies a window match. Two tabs with identical titles in that window may be indistinguishable. A different window with the same title cannot stand in for it.
 
@@ -36,15 +53,15 @@ Turn the switch off to pause and clear the live session. The next ordinary start
 
 ## Help me resume
 
-Choose **Settings → Desktop → Check-in and suggestions → Help me resume**. Off is the default. Test quietly counts opportunities in memory. Show a quiet reminder enables a static dot. The setting grants no observation, history or AI access. Mute proactive questions overrides reminders.
+Choose **Settings → Reminders → Help me resume**. Off is the default. Test quietly counts opportunities in memory. Show a quiet reminder enables a static dot. The setting grants no observation, history or AI access. Mute proactive questions overrides reminders.
 
 1. Use a permitted native app with selected-label access and a verified tab identifier. Mark that tab after selection settles. Optionally save a next step in Session.
 2. Spend the configured minimum time in other permitted work (ten active minutes by default). Return to the same tab for five stable seconds. Idle, uncertain selections and sensitive gaps can invalidate the run. A title by itself cannot qualify.
-3. In Test quietly, use **Refresh counts** in Desktop. In cue mode, click the dot or choose **Review return reminder** in the panel. Only **Review** reveals the approved place and optional note. **Why?** explains the match. **Later** snoozes the anchor for 30 minutes. **Dismiss** closes this return. Both require a fresh departure to qualify again.
+3. In Test quietly, use **Refresh counts** in Help → Diagnostics. In cue mode, click the dot or choose **Review return reminder** in the panel. Only **Review** reveals the approved place and optional note. **Why?** explains the match. **Later** snoozes the anchor for 30 minutes. **Dismiss** closes this return. Both require a fresh departure to qualify again.
 
 ### Quick test
 
-After starting title observation with the necessary app grants, open **Settings → Desktop → Help me resume**. Choose **Test quietly** to check eligibility or **Show a quiet reminder** to test the dot. Press **Start / reset test**. Return to a permitted tab and watch the top panel.
+After starting title observation with the necessary app grants, open **Settings → Reminders → Help me resume**. Choose **Test quietly** to check eligibility or **Show a quiet reminder** to test the dot. In Help → Diagnostics press **Start / reset test**. Return to a permitted tab and watch the top panel.
 
 | Panel | What to do |
 | --- | --- |
@@ -54,7 +71,7 @@ After starting title observation with the necessary app grants, open **Settings 
 | Away | Keep using that window until **Return now** appears at 15 active seconds. |
 | Back | Stay on the original tab for 3 seconds with menus closed. |
 | Passed or Dot ready | Quiet mode records one would-show. Visible mode shows a dot for up to 15 seconds. Click it and select **Review**. |
-| No tab ID or Check access | Open Desktop and press **Refresh counts** for the last observation and reason. An app can expose a label without a stable ID. |
+| No tab ID or Check access | Open Help → Diagnostics and press **Refresh counts** for the last observation and reason. An app can expose a label without a stable ID. |
 
 Use **Stop test** to restore normal timing. Quick test resets the temporary match and counters. Your work marker, saved history, access rules and the actual prompt budget are retained. Pausing or changing the reminder mode ends the test. See [timing and safety checks](docs/verification.md#quick-test).
 
@@ -62,7 +79,7 @@ Manual **Where was I?** still works without stable identifiers. Keep observation
 
 Ask Doodle can find approved documents when an editor adds a masked folder to the window title. Search uses only the recognized filename locally. The folder stays hidden and the recovered filename stays out of chat requests.
 
-After editing permissions, use Settings → Observation → Start with saved app access. Choose app names or permitted titles. Refresh health after switching windows to check the last successful observation and committed intervals. Pause before private browsing. Leave embeddings and sharing off for affected history.
+After editing permissions, use Settings → Memory → Start with saved app access. Choose app names or permitted titles. Refresh health after switching windows to check the last successful observation and committed intervals. Pause before private browsing. Leave embeddings and sharing off for affected history.
 
 [Update](#update-an-existing-installation) · [Verify your setup](docs/verification.md) · [Troubleshoot](#troubleshooting-commands) · [Privacy](#privacy) · [Documentation and reports](docs/README.md)
 
@@ -124,7 +141,7 @@ The images above are original kit thumbnails. [preview.html](assets/doodle/previ
 
 **Ask Doodle accepts English questions.** A question can contain a Unicode title or filename. For a unique document, try “What came before River postcard?” with or without the filename extension. Try “What was I working on?”, “What interrupted it?”, “How long did I spend on it?” and “Which apps did I use for that?”. Quote an exact phrase or add “excluding” and a phrase to omit. Open **Why?** in Settings or the bubble to see elapsed seconds, uncertainty and correction controls. A suggested addition shows the change in total after accounting for overlap. Nearby observations remain outside the total until you include them.
 
-**Choose a retrieval backend** under **Settings → AI Models → Activity questions → Local search**. Existing MiniLM users stay on MiniLM. New users start on Keywords. BGE Small English (local) is optional and experimental. It uses a separate CPU worker. No model is installed or downloaded by Doodle. Use [Section 12 of the BGE setup guide](docs/bge-setup.md#12-owner-run-downloads-and-local-checks) for the pinned model, tokenizer, checksums and dedicated virtual environment. Keep the system Python service unchanged. Run these from the checkout after setup, outside the disposable test wrapper.
+**Choose a retrieval backend** under **Settings → Answers → Local search**. Existing MiniLM users stay on MiniLM. New users start on Keywords. BGE Small English (local) is optional and experimental. It uses a separate CPU worker. No model is installed or downloaded by Doodle. Use [Section 12 of the BGE setup guide](docs/bge-setup.md#12-owner-run-downloads-and-local-checks) for the pinned model, tokenizer, checksums and dedicated virtual environment. Keep the system Python service unchanged. Run these from the checkout after setup, outside the disposable test wrapper.
 
 ```bash
 /usr/bin/python3 -B -m tools.check_bge --synthetic
@@ -134,23 +151,17 @@ The images above are original kit thumbnails. [preview.html](assets/doodle/previ
 
 The optional MiniLM comparison uses the existing verified loopback server. Run `/usr/bin/python3 -B -m tools.evaluate_english --backend minilm --synthetic` only when you want to contact that local instance. Add `--trace` for synthetic decision details. A readiness pass verifies inference, while the evaluation checks membership separately. See [results, limits and rollback](docs/reports/phase-5-8-5.md) before updating.
 
-**For a reviewed explanation**, ask “Explain my recent activities” or explicitly request AI summary. Ordinary searches and direct timing questions stay local. Check the provider, model and exact request before choosing **Send once**. Excluding a review item replaces the approval. Including or excluding a local member cancels it.
+**For a reviewed explanation**, choose a chat writer, then ask an ordinary question. A timing question can also use that writer. The service calculates the total independently. Removing a review item limits disclosure. Including or excluding a local member changes the calculation and cancels the old approval.
 
 To replay the fictional examples without any model, run `/usr/bin/python3 -B -m tools.phase5_probe` and `/usr/bin/python3 -B -m tools.benchmark_subjects` from this checkout. The simulated scores demonstrate how the app handles evidence. Accuracy with your local model may differ.
 
-Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **AI Models → Activity questions**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
+Run `/usr/bin/python3 -B -m tools.replay_phase5` for the offline solar example. The separate `/usr/bin/python3 -B -m tools.check_minilm` probe uses fictional labels and contacts only the local Ollama server. Under **Answers**, you can choose brief answers or opt into local rating counters. Reset both there. **Session → Clear conversation** forgets the last subject and cancels pending approval without erasing history.
 
-**AI summary and Ask Doodle share one local-first search.** Use the [existing update steps](#update-an-existing-installation) to load both the Python and GNOME changes. No new dependency, model download or database migration is required.
+**Summarize today** uses the same local date from the shortcut and the composer. It counts the permitted interval before choosing representative titles. With saving off, the answer covers only the available live session. For another range, open **Session → Ask Doodle → Search scope and shortcuts**, choose dates and type a question about that range. A missing scope supplies no fictional records.
 
-For a live overview, choose **More → AI summary** on Doodle. For a saved day or activity, open **Settings → Session → Ask Doodle**, choose **Search in**, optionally select an activity, then choose **AI summary for this scope**. The scope appears above the answer. The overview counts the full permitted interval, shows up to four leading groups with examples, and puts remaining time under Other. Group names come from permitted labels. Confirmed activities and repeated titles help determine the breakdown. Use **Why?** for the titles and **Details** for coverage, field permissions, configured model, actual retrieval and answer origin. A missing or empty scope never supplies fictional history.
-
-Open the character → **More → Ask Doodle** or the panel → **More → Ask Doodle…**. This opens the native question field in **Settings → Session**. Enable the character and speech bubbles under Desktop to see results. No account, inference runtime, key, model or network access is needed for keyword search.
-
-1. Choose **Live session** or one of the saved date ranges. Saved dates require History to be enabled and already populated. For a specific activity, refresh **Activities**, select an activity and enable **Only the selected activity**. A goal does not automatically own every window opened since you named it.
-2. Choose **Search or review**. For chronological recall try “What was I doing before I opened the cinema listings?” For a single eligible result **Interpret** offers a separate review when a reasoning profile is selected. Ask about a topic and then “When did I first see it?” within ten minutes. Doodle keeps references in memory only and can ask you to name the topic again after a reset, access change or ambiguous match. Try “What was I learning earlier?” and then “What was my latest activity?” The first asks about a possible topic. The second looks up the latest matching observation. A window title alone only establishes a window. Suggestions do not switch windows.
-3. **Why?** shows original permitted observations in local time order. **Details** separates actual retrieval, reasoning, elapsed processing time and fallback reasons. Keyword search works offline. Local MiniLM uses the optional verified loopback model. Local history covers direct questions without AI.
-4. **Last place**, **How long in scope?** and **Selected recent item** bypass models. Select a live item under Recent activity before using the last of those buttons. The live buffer contains up to 100 visits. The scope button totals the selected interval or confirmed activity. For a subject, type a question and use **Search or review**. Gaps between titles never measure time spent. **Compare selected activity** restricts the search to the chosen activity.
-5. With reasoning enabled, choose **Review** to inspect the destination, model, question, eligible records and complete JSON. Use Tab and Enter on **Review** in the bubble or expand **Review exact request** under **Settings → Session → Ask Doodle**. Both share one ticket, including when the bubble is hidden and Settings handles the question. Only **Send once** authorizes a request. Excluding an item creates a new review. Editing, cancelling or changing access invalidates the old one. A review expires within 90 seconds. Sending cannot be undone. Doodle checks the proposed relationship locally and never executes a suggestion.
+1. For chronological recall try “What was I doing before I opened the cinema listings?” For a topic, ask “When did I first see it?” then “How long?” within ten minutes. A new session, permission change or ambiguity may require a fresh question.
+2. **How do you know?** shows permitted observations. **Technical details** separates retrieval from generation. Local history has up to 100 live visits. Calendar summaries may aggregate many more saved visits. Titles cannot establish what changed in a document.
+3. If a model is eligible, review appears directly. Read the exact request before approving. Excluding a label creates a new review. Closing a review, editing or changing access invalidates its approval. Reviews expire within 90 seconds. Time spent between two observed titles is never assumed to be foreground time.
 
 **Compare two visits.** In **Settings → Session → Activities**, select **Refresh**, expand **Choose observations** and select exactly two live visits from Recent. Choose **Compare two selected live visits**. A single common word may be inconclusive. A third focused window cannot replace the selection. A real focus change still cancels a pending request.
 
@@ -160,18 +171,18 @@ Open the character → **More → Ask Doodle** or the panel → **More → Ask D
 
 **Check the calculation.** Open **Why?** for the local cutoff, visits, match reasons and seconds. Select **Exclude** on a visit to recompute the union. Select **Include** to restore it or accept a possible match. **Undo last change** restores one edit while that answer is active. These edits affect the current conversation, close pending reviews and leave history intact. A partial result calls for a narrower scope. A provider review has its own **Exclude** controls for the outbound request.
 
-**Troubleshooting.** If nothing matches, verify the selected day, activity filter, approved apps and title access. Saved dates cannot reconstruct unrecorded history. If **Review** is missing, check whether the question was a direct lookup, the provider profile was saved and any titles qualify. If MiniLM falls back, check **Details** and use **Check local readiness** only with your own trusted local server. You can keep reasoning off.
+**Troubleshooting.** If nothing matches, verify the selected day, activity filter, approved apps and title access. Saved dates cannot reconstruct unrecorded history. If **Review** is missing, check your selected writer, saved model and relevant sharing grants. If MiniLM falls back, check **Details** and use **Check local readiness** only with your own trusted local server. You can keep reasoning off.
 
 ### Optional retrieval and reasoning
 
-Under **Settings → AI Models → Activity questions**, the model controls below apply immediately. The existing **Save Configuration** button still saves a model profile for the selected provider. Choose **Reasoning** separately to use that profile for questions and summaries.
+Under **Settings → Answers**, the model controls below apply immediately. The existing **Save Configuration** button still saves a model profile for the selected provider. Choose **Answer writer** separately to use that profile for questions and summaries.
 
 | Control | Behavior |
 |---|---|
 | Local search → Keywords | Default for a new profile. No model process. |
 | Local search → BGE Small English (local) | Requires the [Section 12 files](docs/bge-setup.md). Up to 16 distinct eligible titles per batch. Long discovery can use two time windows and a comparison batch. Missing or invalid files give a keyword answer. |
 | Local search → MiniLM (Ollama) | Optional. Enabling it permits a local batch of the question and up to 12 eligible labels for search, topic timing, first seen or summaries, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
-| Reasoning | Off by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
+| Answer writer | Built-in by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
 | Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
 | Also allow reviewed hosted summaries | Off by default. Requires the hosted questions switch too. Enabling both allows review of a real summary for the selected scope. The same four-record, 8 KiB and single-use limits apply. |
 
@@ -185,12 +196,12 @@ The separate **History → Preview local Ollama topics** action stays local. The
 
 - **Current activity** is available in the character's **More** menu and the panel. Use **Switch activity** to return to an unfinished goal. Switching pauses the previous activity. **Where was I?** shows the current or most recently paused goal, permitted place and saved next step when available.
 - In **Session → Activities**, **Refresh** loads the current choices. Select an activity, type into **Goal name or next step**, then choose **Rename** or **Save next step**. Expand **Choose observations** to review each item before adding, removing or splitting a selection. For a merge, select the destination under **Activity** and the source under **Merge from**. The destination keeps its name and note. **Undo** reverses one edit in this session for up to ten minutes. Confirmed deletion is final. Deleting an activity removes its links and leaves the underlying history subject to its own deletion controls.
-- Under **Settings → Desktop → Check-in and suggestions**, opt into **Ask about goals at login** and **Suggest groups during observation** separately. Both default off. **Mute proactive questions** silences both. Pausing an activity leaves observation running. Use the panel's observation pause control to stop collection.
+- Under **Settings → Reminders**, opt into **Ask about goals at login** and **Suggest groups during observation** separately. Both default off. **Mute proactive questions** silences both. Pausing an activity leaves observation running. Use the panel's observation pause control to stop collection.
 - A suggestion is a question. Inspect **Why this guess? → Edit selection** before deciding. **Keep separate** rejects this evidence pairing in this session. **Decide later** leaves it available for manual review. Only confirmation changes membership. A goal never assigns future windows or sends anything to AI.
 
 ### Optional evidence
 
-In **Settings → Observation**, configure only the sources you want. Changes pause observation. Start a fresh **include titles** session to use these sources. App names only mode disables all three. **Session → Background evidence → Refresh evidence** shows the latest folder and playback changes.
+In **Settings → Memory**, configure only the sources you want. Changes pause observation. Start a fresh **include titles** session to use these sources. App names only mode disables all three. **Session → Background evidence → Refresh evidence** shows the latest folder and playback changes.
 
 | Source | What is required and what you can see |
 |---|---|
@@ -206,7 +217,7 @@ Approved folder paths, exclusions, player names and the last greeting date are l
 
 **Version 8 · Phase 4.1** adds a separate, optional local History page. No database or history worker is created by default. Updating preserves existing saved data. The new switches default to off. Selecting automatic observation at login does not enable saving.
 
-1. Open **Doodle → Settings → Observation**. Use **Refresh open apps** and save access for a harmless test app. Temporary permissions and individual title matches alone cannot authorize storage. In All apps, the saved default applies to verified apps except exclusions.
+1. Open **Doodle → Settings → Memory**. Use **Refresh open apps** and save access for a harmless test app. Temporary permissions and individual title matches alone cannot authorize storage. In All apps, the saved default applies to verified apps except exclusions.
 2. In **History**, enable **Keep activity on this device for 7 days**. Separately choose whether to save permitted titles and verified labels, and whether to save confirmed activities, marked goals and next steps. Window details and marker notes require at least title permission. Terminals retain app metadata only. Changes pause observation. Reducing app permission removes that app's saved rows. Reducing detail consent removes rows containing the withdrawn details. Turning **only** the main switch off leaves earlier history to expire. Choose **Erase all** to delete it now.
 3. From the panel choose **Observation & app access → Start fresh** with the desired detail level. Look for **Recording history** while an eligible window has focus. Prior RAM observations are never imported. Stay in the window for at least 35 seconds. Mark it and let a marked interval accumulate before editing its note. Opening Settings ends the foreground interval.
 4. Open **Settings → History** from the panel. Expand **Pick up where you left off** for the last confirmed foreground interval and latest marked work. Neither reopens windows nor restores a live marker. If prior details are protected by the current app-only mode, choose **Pause observation** before inspecting them.
@@ -288,19 +299,13 @@ Local search works offline. A reviewed response can add an **AI interpretation**
 
 Keep the context stable during review. Switching places or changing the model invalidates the ticket. Cancelling while waiting stops local processing and discards late results. It cannot retract a request already sent. Doodle never saves a separate chat log.
 
-Click the answer to focus it deliberately. Use Tab or Shift+Tab to move, Enter to activate, arrows in the menu, Page Up or Page Down to scroll and Escape to go back or dismiss. Turn off animation in **Settings → Desktop** for immediate answers.
+Click the answer to focus it deliberately. Use Tab or Shift+Tab to move, Enter to activate, arrows in the menu, Page Up or Page Down to scroll and Escape to go back or dismiss. Turn off animation in **Settings → Appearance** for immediate answers.
 
 ## Compact panel
 
 Right-click Doodle or click the top-bar face. The panel shares the bubble’s marker and session. Its **More** submenu also offers recall and opens the detailed Settings review. The separate **Connection test and legacy local topics** section supports **Preview fictional test** and **Preview Ollama suggestion**. Expand **Review exact request** before confirming. NVIDIA generation allows 60 seconds. Catalogue checks allow 10 seconds.
 
-The panel shows status, the recall answer, a contextual mark or remove action, **Observation & app access**, **Pause observation**, **Clear current session**, **Delete saved history…** (opens Settings → History), and **Settings…**. Opening Settings from the panel gives you five pages.
-
-- **History** manages [seven-day history](#seven-day-history) and previous work.
-- **Session** shows places, marker notes, recent activity, corrections and optional summaries. It is available only through the panel. Opening this window suspends focus timing and preserves the last observed place.
-- **AI Models** manages providers, credentials and generation limits.
-- **Desktop** manages appearance, position and animation previews.
-- **Observation** manages scope, saved access and startup.
+The panel shows the session status and keeps Pause available. Settings opens four rows for **Answers**, **Memory**, **Reminders** and **Appearance**. **Session** holds the full composer, activities and recent visits. **History** manages [saved data](#seven-day-history). Find versions, capture counters, reminder Quick test and Refresh counts in **Help → Diagnostics**.
 
 ## Choose what to observe
 
@@ -308,11 +313,11 @@ The panel shows status, the recall answer, a contextual mark or remove action, *
 
 **Earlier records.** The updated reader suppresses unsafe details. The original rows may still exist. **Pause observation** preserves the database. To remove records deliberately, open **Settings → History**, choose a date, load the day and review **Delete session**, **Delete app** (all dates) or **Delete day**. The app picker also offers saved permission IDs. A day can be deleted even when hidden records have no visible entry. Review the scope before confirming in the Settings dialog. Ordinary records in that scope are also removed and forensic erasure cannot be guaranteed. Reducing saved permissions also invokes the existing deletion policy.
 
-**One-click test.** In the panel face → **Observation & app access**, choose **Start fresh · all apps and titles this session**. This starts a new live session, clearing previous live observations. Open another verified app and use it for a moment. In **Settings → Observation**, the open-app list updates automatically as apps open and close during All apps observation. Check **Settings → Session → Last observed** to verify what was actually recorded in memory. An app appearing in the list only means GNOME identified it.
+**One-click test.** In the panel face → **Observation & app access**, choose **Start fresh · all apps and titles this session**. This starts a new live session, clearing previous live observations. Open another verified app and use it for a moment. In **Settings → Memory**, the open-app list updates automatically as apps open and close during All apps observation. Check **Settings → Session → Last observed** to verify what was actually recorded in memory. An app appearing in the list only means GNOME identified it.
 
 **Pause observation** ends the temporary scope. Starting a normal session also returns to **Saved app scope**. The shortcut preserves Ignore and App only restrictions, terminal protection, private-title filtering and existing permissions for accessibility, folders, media, saving and AI. An app covered only by temporary access does not gain permission to save history. To use All apps across sessions, select it under **Saved app scope** and choose your login preference separately.
 
-Open **Settings → Observation** from the panel. Both modes observe only the focused, verified application after it settles for about 450 ms. Neither collects background window contents.
+Open **Settings → Memory** from the panel. Both modes observe only the focused, verified application after it settles for about 450 ms. Neither collects background window contents.
 
 | Scope | What happens |
 |---|---|
@@ -344,14 +349,14 @@ For the exact fictional JWT story, run the following from the checkout. This use
 
 ## Optional summaries
 
-**Doodle starts with local rules.** No key, model or internet connection is needed. After deploying Phase 3.5, open the panel → **Settings → AI Models**. You can also launch the window from the checkout using the following commands. Opening it does not start observation, fetch models or retrieve credentials.
+**Doodle starts with local rules.** No key, model or internet connection is needed. Open the panel → **Settings → Answers**. You can also launch the window from the checkout using the following commands. Opening it does not start observation, fetch models or retrieve credentials.
 
 ```bash
 cd ~/Programs/Doodle
 /usr/bin/python3 -Bs -m companion.settings
 ```
 
-The standalone window can edit saved access in **Observation**. Open Settings from the panel for the live session and open-app picker.
+The standalone window can edit saved access in **Memory**. Open Settings from the panel for the live session and open-app picker.
 
 ### Connect a provider
 
@@ -416,9 +421,9 @@ The `--shell` option launches a headless GNOME Wayland desktop with a temporary 
 | Gesture or control | Result |
 |---|---|
 | Click the center of the face or torso | Open [speech and actions](#speech-bubble--version-10). Use **×** to dismiss the answer. |
-| Right-click the character | Open the shared panel menu with Where was I?, Mark, Remove, observation and Pause controls. Open **Settings → Desktop** for visual preferences and previews. |
+| Right-click the character | Open the shared panel menu with Where was I?, Mark, Remove, observation and Pause controls. Open **Settings → Appearance** for visual preferences and previews. |
 | Drag from the face or torso | Move across monitors. Release to save the monitor index and relative position. Right-click during a drag to cancel. |
-| Panel face → Settings → Desktop → Show Doodle | Hide or restore the character independently of observation. **Reset position** returns it to the primary work area. |
+| Panel face → Settings → Appearance → Show Doodle | Hide or restore the character independently of observation. **Reset position** returns it to the primary work area. |
 | Size | Cycle through Small (72 × 108), Medium (96 × 144) and Large (128 × 192) logical pixels. |
 | Animate Doodle | Switch between animation and still poses. System reduced motion takes precedence. |
 | Occasional walks | Opt into an occasional short round trip during active observation. The default interval varies around two minutes. **Walk** in the preview list also works on demand. |
@@ -474,7 +479,7 @@ curl -fsS --noproxy '*' http://127.0.0.1:11434/api/status
 
 Look for `cloud.disabled` set to the JSON boolean `true` and then **Local MiniLM ready**. If you start Ollama manually, stop that instance and start it with `OLLAMA_NO_CLOUD=1 ollama serve` instead of editing the system service. Do not run two servers on port 11434. To reverse the change, remove only the added environment line and reload and restart the service, or relaunch your manual server with its previous environment. If you see a missing model error, check `ollama list` and the exact `all-minilm:22m` tag. A missing or malformed status response leaves embeddings blocked.
 
-Open **Settings → AI Models → Activity questions**, turn on MiniLM and choose **Check local readiness**. Use **Details** after a topical question to verify actual retrieval. Direct time questions use Local history by design. Read [Ollama’s cloud settings](https://docs.ollama.com/faq) and [Linux instructions](https://docs.ollama.com/linux) before changing a shared configuration.
+Open **Settings → Answers**, turn on MiniLM and choose **Check local readiness**. Use **Details** after a topical question to verify actual retrieval. Direct time questions use Local history by design. Read [Ollama’s cloud settings](https://docs.ollama.com/faq) and [Linux instructions](https://docs.ollama.com/linux) before changing a shared configuration.
 
 ### Desktop diagnostics
 
@@ -499,7 +504,7 @@ You can pause while holding the primary mouse button and continue dragging. If D
 
 ### Doodle missing, stuck, too large or outside the screen
 
-Use **panel face → Settings → Desktop → Show Doodle** and **Reset position**. Leave fullscreen and the overview. Check both animation switches before testing Walk. Lock, sleep, hide and overview stop playback. If the updated menu is missing, sign out and back in after the update. Never apply the starter example patch on top of this build.
+Use **panel face → Settings → Appearance → Show Doodle** and **Reset position**. Leave fullscreen and the overview. Check both animation switches before testing Walk. Lock, sleep, hide and overview stop playback. If the updated menu is missing, sign out and back in after the update. Never apply the starter example patch on top of this build.
 
 The following checks only read files and preferences. Run them in a terminal after deployment. The installed extension should contain eight PNGs, six character modules and a compiled schema.
 

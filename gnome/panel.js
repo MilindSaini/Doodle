@@ -16,6 +16,7 @@ class Panel {
     constructor(extension, menu, row, observation) {
         this.owner = extension;
         this.historyGeneration = 0;
+        this.questionSerial = 0;
         this.historyCall = 0;
         this.storage = '';
         this.windows = new Windows(() => GLib.uuid_string_random(), win => {
@@ -147,7 +148,8 @@ class Panel {
         this.activityItem = extension._more.menu.addAction('Current activity', () => this.showActivities('activity'));
         extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
         extension._more.menu.addAction('Ask Doodle', () => this.askDoodle());
-        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend'])
+        for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend',
+            'general-cloud-text', 'share-notes-cloud', 'ollama-auto-local', 'ollama-auto-model', 'credential-revision', 'brief-answers'])
             this.settingIds.push(this.settings.connect('changed::' + key, () => {
                 if (this.questionOpen)
                     this.closeQuestion();
@@ -287,6 +289,7 @@ class Panel {
     }
 
     stopQuestion() {
+        this.questionPending = false;
         this.sending = false;
         this.settingsOnly = false;
         this.questionResult = null;
@@ -307,17 +310,53 @@ class Panel {
 
     question(data, fromSettings = false) {
         const o = this.owner, pet = o._character, chat = pet?.conversation;
+        // Only direct composer submissions may request a local control.
+        if (data.action === 'search' && (fromSettings || data.fromBubble) && !data.reminderRef) {
+            const typed = data.question?.trim().toLowerCase();
+            if (['pause', 'pause observation'].includes(typed)) {
+                if (o._mode !== 'off')
+                    return this.pause();
+                this.hybridStatus = 'Observation is already paused.';
+                this.publish(o._view);
+                return chat?.showQuestion({status: this.hybridStatus});
+            }
+            if (['mark as done', 'finish this activity'].includes(typed)) {
+                this.focusGoals = true;
+                return this.open();
+            }
+        }
         if (data.action === 'focus-review') {
             if (this.questionOpen && data.ticket && chat?.question?.ticket === data.ticket)
-                pet.bubble.buttons?.get('review-question')?.grab_key_focus();
+                (pet.bubble.buttons?.get('stop-question') ??
+                    pet.bubble.buttons?.get('review-question'))?.grab_key_focus();
             return;
         }
         if (data.action === 'clear-thread') {
             chat?.clear(true);
             this.stopQuestion();
-            this.history({op: 'hybrid', action: 'cancel'}, reply => {
+            this.history({op: 'hybrid', action: 'clear-thread'}, reply => {
                 this.hybridStatus = reply.status || 'Conversation cleared · history unchanged';
                 this.publish(o._view);
+            });
+            return;
+        }
+        if (data.action === 'stop') {
+            if (!this.questionOpen)
+                return;
+            const stopSerial = ++this.questionSerial;
+            this.history({op: 'hybrid', action: 'stop', session: o._view?.session ?? null,
+                generation: o._generation}, state => {
+                if (!this.questionOpen || stopSerial !== this.questionSerial)
+                    return;
+                this.sending = this.questionPending = false;
+                if (state.expires && state.expires * 1000 <= Date.now())
+                    return this.closeQuestion();
+                this.armQuestion(state);
+                this.questionResult = state;
+                this.hybridStatus = state.reply ? 'Stopped' : state.status || 'Stopped';
+                this.publish(o._view);
+                if (!this.settingsOnly)
+                    chat?.showQuestion(state);
             });
             return;
         }
@@ -339,10 +378,18 @@ class Panel {
             return;
         }
         const {fromBubble, ...payload} = data;
+        if (this.questionPending)
+            return;
+        const retry = payload.action === 'retry';
+        if (retry && (!this.questionResult?.reply?.retry_allowed ||
+            this.questionResult.turnId !== payload.turnId || this.questionResult.attemptId !== payload.attemptId))
+            return;
         const adjusting = ['adjust', 'undo-adjust'].includes(payload.action);
-        const continuation = adjusting || ['confirm', 'exclude'].includes(payload.action);
+        const continuation = retry || adjusting || ['confirm', 'exclude', 'confirm-gen'].includes(payload.action);
+        const independent = ['policy-status', 'note-list', 'note-save-session', 'note-delete-session',
+            'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'].includes(payload.action);
         if (continuation) {
-            const field = adjusting ? 'revision' : 'ticket';
+            const field = retry ? 'attemptId' : adjusting ? 'revision' : 'ticket';
             if (!this.questionOpen || !payload[field] || this.questionResult?.[field] !== payload[field])
                 return;
         } else {
@@ -373,15 +420,21 @@ class Panel {
                         this.closeQuestion();
                 });
         }
+        if (this.questionTimer)
+            GLib.Source.remove(this.questionTimer);
+        this.questionTimer = 0;
         const serial = ++this.questionSerial;
         const generation = o._generation;
-        this.questionResult = null;
-        this.sending = payload.action === 'confirm';
+        const earlier = continuation && this.questionResult?.reply;
+        const previous = earlier?.earlier_answer || (retry && earlier?.state === 'answered' ? earlier.message : '');
+        this.questionResult = previous ? {reply: {state: 'running', earlier_answer: previous}} : null;
+        this.questionPending = true;
+        this.sending = ['confirm', 'confirm-gen'].includes(payload.action);
         this.hybridStatus = 'Working…';
         this.publish(o._view);
         if (!this.settingsOnly) {
-            const pendingState = {pending: true, sending: this.sending, status: payload.action === 'confirm' ?
-                'Waiting for the provider…' : 'Checking permitted observations…'};
+            const pendingState = {pending: true, earlier: previous, sending: this.sending, status: this.sending ?
+                'Waiting for the provider…' : independent ? 'Preparing your request…' : 'Checking your question…'};
             if (fromBubble && chat?.beginQuestion)
                 chat.beginQuestion(pendingState);
             else
@@ -391,25 +444,33 @@ class Panel {
         this.history({...outbound, op: 'hybrid', generation, session: o._view?.session ?? null}, state => {
             if (serial !== this.questionSerial || !this.questionOpen)
                 return;
-            if (!o._canStart() || generation !== o._generation || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
+            this.questionPending = false;
+            if (!o._canStart() || (generation !== o._generation && !state.independent) || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
                 (state.expires && state.expires * 1000 <= Date.now()))
                 return this.closeQuestion();
-            if (this.questionTimer)
-                GLib.Source.remove(this.questionTimer);
-            this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
-                Math.max(1, Math.min(90000, Math.floor((state.expires || Date.now()/1000+15)*1000-Date.now()))), () => {
-                    this.questionTimer = 0;
-                    this.closeQuestion();
-                    return GLib.SOURCE_REMOVE;
-                });
+            this.armQuestion(state);
             this.sending = false;
             this.questionResult = state;
-            this.hybridStatus = state.ticket ? 'Review the exact request below or in Doodle.' :
-                state.answer ? 'Answer ready' : state.status;
+            this.hybridStatus = state.ticket ? 'Review before sending' :
+                state.reply ? (state.reply.state === 'answered' ? 'Answer ready' : 'Ask Doodle') : state.status;
             this.publish(o._view);
             if (!this.settingsOnly)
                 chat.showQuestion(state);
         });
+    }
+
+    armQuestion(state) {
+        if (this.questionTimer)
+            GLib.Source.remove(this.questionTimer);
+        const answered = state.reply?.state === 'answered' && !state.ticket;
+        const limit = answered ? 600000 : 90000;
+        const remaining = state.expires ? state.expires * 1000 - Date.now() : 15000;
+        this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+            Math.max(1, Math.min(limit, Math.floor(remaining))), () => {
+                this.questionTimer = 0;
+                this.closeQuestion();
+                return GLib.SOURCE_REMOVE;
+            });
     }
 
     activity(data, callback = null) {
@@ -659,7 +720,7 @@ class Panel {
 
     captureChoice() {
         const v = this.owner._view, stats = this.reminderStats;
-        const active = v?.build === '6.6.1' && v.active && stats?.away?.selectable && stats.choice;
+        const active = v?.build === '6.7.2' && v.active && stats?.away?.selectable && stats.choice;
         this.choiceScope = v ? {session:v.session,generation:v.generation,
             event:v.current?.event_id, candidate:stats?.choice, window:this.owner._window} : null;
         this.relationHelp.visible = Boolean(active || stats?.away?.onBreak);
@@ -790,7 +851,7 @@ class Panel {
             this.activityItem.label.text = 'Current activity';
         }
         // Drop pending time even when no window changed at the quiet boundary.
-        if ((switched || changed) && this.owner._view?.build === '6.6.1')
+        if ((switched || changed) && this.owner._view?.build === '6.7.2')
             this.command({op:'reminder-stats', session:this.owner._view.session});
         if (this.quietRange) {
             const minute = this.quietRange[quiet ? 1 : 0];
@@ -841,7 +902,7 @@ class Panel {
         if (this.returnTimer)
             GLib.Source.remove(this.returnTimer);
         this.returnTimer = 0;
-        if (hard && o._view?.build === '6.6.1' && this.enabled())
+        if (hard && o._view?.build === '6.7.2' && this.enabled())
             this.history({op:'reminder',action:'cancel',reason,session:o._view.session,
                 generation:o._generation}, () => {});
         else if (r)
@@ -859,7 +920,7 @@ class Panel {
             return false;
         };
         if (!o._live || o._sleeping || o._locked || o._blank || !v?.active ||
-            v.build !== '6.6.1' || v.session !== r.request.session ||
+            v.build !== '6.7.2' || v.session !== r.request.session ||
             o._generation !== r.request.generation || v.current?.event_id !== r.request.event ||
             !o._window || o._window !== focused() || this.assistance(r.away) !== r.mode)
             return veto('focus_changed');
@@ -926,9 +987,9 @@ class Panel {
         this.cancelReturn();
         const away = hint?.kind === 'away';
         const mode = this.assistance(away);
-        if (stats && stats.mode === this.assistance() && view.build === '6.6.1')
+        if (stats && stats.mode === this.assistance() && view.build === '6.7.2')
             this.setReturnStats(stats);
-        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.6.1')
+        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.2')
             return;
         const r = this.returning = {mode, away, limit:hint.limit, window:hint.window === true, quick:Boolean(stats?.quick), revision:this.owner._character.conversation.revision,
             request:{op:'reminder', ...(away ? {kind:'away'} : {}), session:view.session, generation:view.generation,
@@ -1219,16 +1280,18 @@ class Panel {
         const child = this.child;
         owner._bus.call(owner._owner, '/local/wherewasi/Companion', 'local.wherewasi.Companion2',
             'History', new GLib.Variant('(s)', [JSON.stringify(data)]), new GLib.VariantType('(s)'),
-            Gio.DBusCallFlags.NO_AUTO_START, data.op === 'hybrid' ? 76000 : data.op === 'confirm' ? 19000 : 4000, null, (bus, result) => {
+            Gio.DBusCallFlags.NO_AUTO_START, data.op === 'hybrid' ? (['search','summary','compare'].includes(data.action) ? 106000 : 76000) : data.op === 'confirm' ? 19000 : 4000, null, (bus, result) => {
                 if (owner._locked || owner._blank || owner._sleeping || !owner._live ||
-                    (generation !== this.historyGeneration && data.op !== 'forget') ||
+                    (generation !== this.historyGeneration && data.op !== 'confirm-forget') ||
                     (!pulse && !deliver && serial !== this.historyCall))
                     return;
                 let value;
                 try {
                     value = JSON.parse(bus.call_finish(result).deepUnpack()[0]);
                 } catch {
-                    value = {status: data.op === 'forget' ? 'Deletion unconfirmed' : 'History unavailable'};
+                    value = {status: data.op === 'confirm-forget'
+                        ? 'I couldn’t confirm whether the deletion finished. Check saved history when the service reconnects.'
+                        : data.op === 'hybrid' ? 'Doodle lost the connection. A request may have gone out. Check before retrying.' : 'History unavailable'};
                 }
                 if (deliver) {
                     deliver(value);
@@ -1258,7 +1321,11 @@ class Panel {
     }
 
     open(summary = false) {
+        this.focusHome = !(summary || this.focusQuestion || this.focusAnswers || this.focusNotes || this.focusReminders ||
+            this.focusMemory || this.focusGoals || this.focusHistory);
         this.showSummary = summary;
+        if (summary)
+            this.focusQuestion = true;
         if (this.child) {
             this.publish(this.owner._view, true);
             return;
@@ -1307,8 +1374,14 @@ class Panel {
 
     command({op, data, session, anchor}) {
         if (op === 'hybrid') {
-            if (['adjust', 'undo-adjust', 'abort', 'focus-review', 'confirm', 'exclude', 'cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object', 'duration', 'compare'].includes(data?.action)
-                && (data.action === 'cancel' || session === (this.owner._view?.session ?? null)))
+            const phase6Ops = ['policy-status', 'note-list', 'note-save-session', 'note-delete-session',
+                'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'];
+            const allowed = ['adjust', 'undo-adjust', 'abort', 'focus-review', 'confirm', 'exclude',
+                'cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object',
+                'duration', 'compare', ...phase6Ops];
+            if (allowed.includes(data?.action) &&
+                (data.action === 'cancel' ||
+                    session === (this.owner._view?.session ?? null)))
                 this.question(data, true);
             return;
         }
@@ -1358,9 +1431,9 @@ class Panel {
                 this.setReturnStats(result?.reason ? result : {reason:'unavailable'});
                 this.publish(o._view);
             };
-            if (!v || v.build !== '6.6.1' || v.mode !== 'titles' ||
+            if (!v || v.build !== '6.7.2' || v.mode !== 'titles' ||
                 (!this.enabled() && op.startsWith('quick-')))
-                return show({reason:!v ? 'paused' : v.build !== '6.6.1' ? 'unavailable' :
+                return show({reason:!v ? 'paused' : v.build !== '6.7.2' ? 'unavailable' :
                     v.mode !== 'titles' ? 'titles_required' : 'off'});
             if (op === 'unmute-work') {
                 if (data?.revision && data.revision === this.reminderStats?.muteRevision)
@@ -1405,13 +1478,18 @@ class Panel {
                 }
                 const ticket = this.eraseTicket;
                 this.eraseTicket = null;
-                this.owner._setMode('off');
                 this.owner._answer.text = 'Checking deletion…';
                 this.history({op: 'confirm-forget', ticket}, value => {
-                    this.owner._answer.text = value.status || 'I couldn’t confirm whether the deletion finished.';
-                    this.owner._status.text = value.status || 'Deletion status unknown';
+                    const status = value.status || '';
+                    const msg = status === 'Deletion unconfirmed'
+                        ? (value.detail || 'I couldn’t confirm whether the deletion finished. Check saved history when the service reconnects.')
+                        : (status || 'I couldn’t confirm whether the deletion finished. Check saved history when the service reconnects.');
+                    if (status.startsWith('Deletion confirmed') || status.startsWith('Deletion unconfirmed') || !status)
+                        this.owner._setMode('off');
+                    this.owner._answer.text = msg;
+                    this.owner._status.text = msg;
                     if (this.child)
-                        this.publish(this.owner._view, false, undefined, value);
+                        this.publish(this.owner._view, false, undefined, {...value, status: msg});
                 });
             } else if (data.op === 'cancel-forget') {
                 this.eraseTicket = null;
@@ -1470,14 +1548,21 @@ class Panel {
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
             reminderStats: this.reminderStats ? {...this.reminderStats,choice:undefined} : null,
-            shellBuild: '6.6.1',
+            shellBuild: '6.7.2',
             observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
+            hybridReply: result?.reply ?? null, hybridPending: Boolean(this.questionPending),
+            noteDraft: result?.noteDraft, sessionNoteId: result?.sessionNoteId, hybridChoices: result?.choices,
+            focusHome: this.focusHome || this.next?.focusHome,
+            focusNotes: this.focusNotes || this.next?.focusNotes,
+            focusReminders: this.focusReminders || this.next?.focusReminders,
+            focusAnswers: this.focusAnswers || this.next?.focusAnswers,
+            focusMemory: this.focusMemory || this.next?.focusMemory,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
                 undo: result.canUndo, details: result.details, expires: result.expires} : null,
             hybridReview: result?.ticket ? {ticket: result.ticket, preview: result.preview,
                 provider: result.provider, model: result.model, endpoint: result.endpoint,
-                review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,
+                direct: !result.demo, confirmAction: result.confirmAction, review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,
             clearQuestion: this.clearQuestion || this.next?.clearQuestion,
             focusQuestion: this.focusQuestion || this.next?.focusQuestion,
             focusHistory: this.focusHistory || this.next?.focusHistory,
@@ -1485,6 +1570,7 @@ class Panel {
             sessionAll: Boolean(view && this.permissions?.sessionAll),
             activities: activities ?? this.next?.activities,
             focusGoals: this.focusGoals || this.next?.focusGoals, summary: this.showSummary || this.next?.summary, history: history ?? this.next?.history, apps: apps ?? this.next?.apps, present: present || Boolean(this.next?.present)};
+        this.focusNotes = this.focusReminders = this.focusHome = this.focusAnswers = this.focusMemory = false;
         this.clearQuestion = this.focusQuestion = this.focusHistory = this.showSummary = this.focusGoals = false;
         if (this.writingView)
             return;

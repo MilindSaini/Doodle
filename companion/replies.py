@@ -3,7 +3,11 @@ from collections.abc import Iterable
 from datetime import datetime
 import re
 
-ALLOWED_ACTIONS = frozenset({'show_sources', 'clarify', 'open_settings', 'review_send', 'share_text'})
+ALLOWED_ACTIONS = frozenset({
+    'open_note_settings', 'open_reminders',
+    'show_sources', 'clarify', 'open_settings', 'review_send', 'share_text',
+    'retry_answer', 'stop_request', 'save_note', 'use_builtin_once', 'change_model',
+})
 CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 APP_SUFFIX = re.compile(r'\s+[-–—|]\s+(?:Google Chrome|Chromium|Firefox|Visual Studio Code|VS Code|LibreOffice.*)$', re.I)
 
@@ -56,6 +60,25 @@ def format_duration(seconds):
     return f'{secs} s'
 
 
+def failure(outcome, writer, warning=''):
+    if outcome == 'unknown_dispatch':
+        return f'I can’t tell whether the request reached {writer}. Trying again may count twice.'
+    if outcome == 'cancelled':
+        return 'Cancelled before sending.'
+    if writer.endswith('On this device') and warning.startswith('verification blocked:'):
+        return 'Local ' + warning
+    reason = {
+        'auth_error': 'Check your saved key or local-only server settings.',
+        'quota_error': 'Check your credit limit.',
+        'model_missing': 'Choose an available chat model in Answers.',
+        'rate_limited': 'The provider is busy. Wait before retrying.',
+        'timeout': 'The connection timed out.',
+        'transport_error': 'Check the connection in Answers.',
+        'revoked': 'Permissions changed. Review again.',
+    }.get(outcome, 'I couldn’t verify the answer. Try again or change model.')
+    return f'{writer} · {reason}'
+
+
 def friendly_fallback(warning, *, hosted=False, local_model=False, outcome=''):
     if outcome in OUTCOME_MESSAGES:
         return OUTCOME_MESSAGES[outcome]
@@ -100,10 +123,14 @@ def friendly_fallback(warning, *, hosted=False, local_model=False, outcome=''):
 
 def build_reply(*, kind, message, qualification='', next_step='', source='activity',
                 evidence_refs=(), actions=(), coverage='full', review_required=False,
-                outcome='local_only'):
-    safe_source = source if source in ('activity', 'history', 'demo', 'none') else 'none'
+                outcome='local_only', turn_id='', attempt_id='', state='answered',
+                provenance=None, retry_allowed=False, earlier_answer=''):
+    safe_source = source if source in ('activity', 'history', 'demo', 'note', 'general', 'none') else 'none'
     safe_coverage = coverage if coverage in ('full', 'partial', 'none') else 'none'
     safe_outcome = outcome if outcome in VALID_OUTCOMES else 'local_only'
+    safe_state = state if state in (
+        'preparing', 'clarify', 'blocked', 'review', 'running', 'answered', 'failed', 'stopped'
+    ) else 'answered'
     refs = []
     if isinstance(evidence_refs, Iterable) and not isinstance(evidence_refs, (str, bytes)):
         for ref in evidence_refs:
@@ -115,7 +142,7 @@ def build_reply(*, kind, message, qualification='', next_step='', source='activi
     for action in actions:
         if action in ALLOWED_ACTIONS and action not in safe_actions:
             safe_actions.append(action)
-    return {
+    out = {
         'kind': plain(kind, 40) or 'answer',
         'message': plain(message, 600),
         'qualification': plain(qualification, 300),
@@ -126,14 +153,35 @@ def build_reply(*, kind, message, qualification='', next_step='', source='activi
         'coverage': safe_coverage,
         'review_required': bool(review_required),
         'outcome': safe_outcome,
+        'state': safe_state,
+        'retry_allowed': bool(retry_allowed),
     }
+    if turn_id:
+        out['turn_id'] = plain(turn_id, 64)
+    if attempt_id:
+        out['attempt_id'] = plain(attempt_id, 64)
+    if isinstance(provenance, dict):
+        out['provenance'] = {
+            'requested_writer': plain(provenance.get('requested_writer', 'off'), 32),
+            'actual_writer': plain(provenance.get('actual_writer', 'off'), 32),
+            'model': plain(provenance.get('model', ''), 120),
+            'retrieval': plain(provenance.get('retrieval', ''), 64),
+            'scope': plain(provenance.get('scope', ''), 64),
+            'coverage': plain(provenance.get('coverage', safe_coverage), 32),
+        }
+    if earlier_answer:
+        out['earlier_answer'] = plain(earlier_answer, 600)
+    return out
 
 
 def notice(kind, message, *, qualification='', next_step='', actions=(), source='none',
-           coverage='none', outcome='local_only'):
+           coverage='none', outcome='local_only', turn_id='', attempt_id='',
+           state='clarify', provenance=None, retry_allowed=False, earlier_answer=''):
     return build_reply(kind=kind, message=message, qualification=qualification,
                        next_step=next_step, source=source, actions=actions,
-                       coverage=coverage, outcome=outcome)
+                       coverage=coverage, outcome=outcome, turn_id=turn_id,
+                       attempt_id=attempt_id, state=state, provenance=provenance,
+                       retry_allowed=retry_allowed, earlier_answer=earlier_answer)
 
 
 def _place_name(row):

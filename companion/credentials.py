@@ -32,6 +32,12 @@ def valid(key):
 def lookup(provider='openrouter', url=''):
     api, schema, attrs = store(provider, url)
     key = api.password_lookup_sync(schema, attrs, None)
+    if key is None:
+        # Some libsecret builds return None from the password convenience
+        # API even when the same schema and attributes resolve on the service.
+        service = api.Service.get_sync(api.ServiceFlags.NONE, None)
+        value = service.lookup_sync(schema, attrs, None)
+        key = value.get_text() if value is not None else None
     return key if valid(key) else None
 
 

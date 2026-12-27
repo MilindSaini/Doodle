@@ -975,7 +975,7 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
         conversation:{revision:1}, bubble:{visible:false}};
     const current = {app_id:'random.desktop',event_id:'event',window_ref:'window',title:'Fixture'};
     win = {is_fullscreen:()=>false};
-    const v = {active:true,mode:'titles',session:'s',build:'6.6.1',generation:1,current};
+    const v = {active:true,mode:'titles',session:'s',build:'6.7.2',generation:1,current};
     const o = p.owner = {_view:v,_window:win,_generation:1,_live:true,_idleWatch:1,_pid:1,
         _idleMonitor:{get_idletime:()=>0},_character:pet,_canStart:()=>true};
     p.returnItem = {};
@@ -1201,6 +1201,12 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
     assert.equal(subscribed - unsubscribed, 1);
     p.stopQuestion();
     assert.equal(subscribed - unsubscribed, 0);
+    const accepted = {reply: {state: 'answered'}, expires: Date.now() / 1000 + 450};
+    p.armQuestion(accepted);
+    assert(delays.at(-1) > 400000);
+    p.armQuestion({...accepted, ticket: 'short'});
+    assert(delays.at(-1) <= 90000);
+    p.stopQuestion();
     console.log('PASS  Inline Ask routing, hidden fallback and Ready subscription cleanup');
 
     // Stage 6.6.1: Panel never sends bare confirm:true deletion; rejects legacy forget command.
@@ -1214,5 +1220,41 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
     assert.equal(sentOps.length, 0);
     p.command({op: 'history', data: {op: 'confirm-forget', ticket: 'forged'}});
     assert.equal(sentOps.length, 0);
-    console.log('PASS  6.6.1 panel blocks bare confirm:true and forged confirm-forget');
+    // Active-mode confirm-forget must send confirm-forget BEFORE _setMode('off')
+    // (otherwise archive.stop() bumps self.epoch and expires the ticket).
+    const order = [];
+    const origSetMode = p.owner._setMode;
+    const origPublish = p.publish;
+    let savedCb = null;
+    p.owner._setMode = mode => order.push('setMode:' + mode);
+    p.owner._answer = {text: ''};
+    p.owner._status = {text: ''};
+    p.publish = (_v, _a, _l, extra) => order.push(['publish', extra]);
+    p.history = (data, cb) => {
+        order.push('history:' + data.op);
+        if (cb)
+            savedCb = cb;
+    };
+    p.command({op: 'history', data: {op: 'prepare-forget', scope: {everything: true}}});
+    assert.equal(order[0], 'history:prepare-forget');
+    savedCb({ticket: 't-123', key: 'everything', label: 'all saved activity'});
+    order.length = 0;
+    p.command({op: 'history', data: {op: 'confirm-forget', ticket: 't-123'}});
+    p.command({op: 'history', data: {op: 'confirm-forget', ticket: 't-123'}}); // Double-click replay blocked.
+    assert.equal(order[0], 'history:confirm-forget');
+    assert(!order.includes('setMode:off'));
+    savedCb({status: 'Deletion confirmed · paused', quarantined: false});
+    assert(order.includes('setMode:off'));
+    order.length = 0;
+    p.history = (data, cb) => {
+        order.push('history:' + data.op);
+        if (cb)
+            cb({status: 'Deletion unconfirmed', detail: 'I couldn’t confirm whether the deletion finished. Check saved history when the service reconnects.'});
+    };
+    p.eraseTicket = 't-456';
+    p.command({op: 'history', data: {op: 'confirm-forget', ticket: 't-456'}});
+    assert.match(p.owner._answer.text, /couldn’t confirm whether the deletion finished/);
+    p.owner._setMode = origSetMode;
+    p.publish = origPublish;
+    console.log('PASS  6.6.1 panel blocks bare confirm:true, forged/replay tickets, and keeps confirm-forget ordering');
 }

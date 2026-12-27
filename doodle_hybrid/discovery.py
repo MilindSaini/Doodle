@@ -192,13 +192,14 @@ def bge_groups(rows, distinct, groups, sim, policy):
         if (coherent and (affinity >= threshold or reciprocal)
                 and support[0] >= floor+margin and corroborated
                 and support[-1] >= floor-margin):
-            proposals.append((affinity-max(0,competitor),support[1],n,i))
+            proposals.append((min(support[1],merge-margin),affinity-max(0,competitor),n,i))
         elif support[0] >= floor+margin and affinity >= competitor:
             possible[i] = groups[n]
 
     # Two weak additions can compete for the same anchors without being
-    # related to one another. Resolve strongest contrast first. Other
-    # proposals may veto an addition, never supply its missing support.
+    # related to one another. Prefer a stronger second witness up to the
+    # near-merge threshold. Once both qualify, local contrast breaks the tie.
+    # Other proposals may veto an addition, never supply missing support.
     for _,_,n,i in sorted(proposals, reverse=True):
         conflict = any(sim(keys[i],keys[j]) < merge-margin
                        for j in groups[n][len(cores[n]):])
@@ -321,6 +322,37 @@ def bge_named(rows, distinct, core, groups, sim, relevance, words, policy, *, na
             if (all(i in g for i in core_models) and compatible([rows[j] for j in g])
                     and group_query_cosine(g, keys, relevance, sim) >= cutoff):
                 anchor_keys = list(dict.fromkeys(keys[i] for i in core_models))
+                # A broad cluster can prefer a distractor with one strong
+                # edge. For named queries check independent literal anchors
+                # before committing to that cluster. Never expand transitively.
+                if len(anchor_keys) >= 2:
+                    topic = matching_terms(words)
+                    grounded = []
+                    for i, key in keys.items():
+                        if key in anchors or not compatible([rows[j] for j in core+[i]]):
+                            continue
+                        # Partial wording can inflate every edge to the
+                        # literal anchors without supporting the full subject.
+                        if i not in g and len(topic) > 1:
+                            overlap = topic & matching_terms(terms(key))
+                            if overlap and overlap != topic:
+                                continue
+                        score = relevance.get(key, -1)
+                        if score < max(floor+margin, cutoff-margin/2):
+                            continue
+                        edges = sorted((sim(key, k) for k in anchor_keys), reverse=True)
+                        if edges[1] < merge-margin or edges[-1] < floor:
+                            continue
+                        rival = max((sim(key,k) for k in keys.values()
+                                     if k != key and k not in anchors), default=-1)
+                        if rival > edges[0]+margin:
+                            continue
+                        grounded.append(i)
+                    if grounded and compatible([rows[j] for j in core+grounded]):
+                        possible = [i for i,k in keys.items() if k not in anchors and i not in grounded
+                                    and (i in g or relevance.get(k,-1) >= cutoff)
+                                    and compatible([rows[j] for j in core+[i]])]
+                        return grounded, possible
                 for i in g:
                     if i in keys and keys[i] not in anchors:
                         q_ok = relevance.get(keys[i], -1) >= floor

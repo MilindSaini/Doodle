@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import json
 from types import SimpleNamespace
 from .summaries import Summaries
-from .activities import Activities, recent
+from .activities import Activities, recent, goal_text
 from copy import deepcopy
 import re
 import time
@@ -429,9 +429,11 @@ class Archive:
                 self.candidate = key,'reviewed',expiry
                 r.reason = 'reviewed'
                 if r.window_match:
-                    return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=True, window=True, place=t.mark['title'],
+                    return dict(reminderRef=(t.mark or goal).get('event_id') or (t.mark or goal)['id'],
+                            quick=r.quick, minutes=r.preferences.return_minutes, marked=True, window=True, place=t.mark['title'],
                                 note=t.mark['note'])
-                return dict(quick=r.quick, minutes=r.preferences.return_minutes, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',
+                return dict(reminderRef=(t.mark or goal).get('event_id') or (t.mark or goal)['id'],
+                            quick=r.quick, minutes=r.preferences.return_minutes, marked=bool(t.mark), place=t.mark['tab_label'] if t.mark else '',
                             note=(t.mark or goal)['note'])
             if action in ('later','dismiss'):
                 if action == 'later':
@@ -533,7 +535,8 @@ class Archive:
                 if stage=='shown':
                     a.counts['reviewed'] += 1
                 self.candidate = key,'reviewed',expiry
-                return dict(away=True,quick=r.quick,seconds=a.elapsed//1000,window=a.window,
+                return dict(reminderRef=(t.mark or goal).get('event_id') or (t.mark or goal)['id'],
+                    away=True,quick=r.quick,seconds=a.elapsed//1000,window=a.window,
                     marked=bool(t.mark),place='' if a.window or not t.mark else base['tab_label'],
                     note=(t.mark or goal)['note'])
             if action not in ('working','break','dismiss'):
@@ -603,7 +606,9 @@ class Archive:
         if key in KEYS and self.service.timeline.session:
             self.service.reset()
         else:
-            self.stop()
+            # Changing storage preferences while already paused is not a
+            # session boundary. Retain only explicit, RAM-only notes.
+            self.stop(keep_notes=not self.service.timeline.session and not self.pending())
         self.clear_activities()
         s = self.settings
         self.enabled = s.get_boolean('history')
@@ -686,9 +691,9 @@ class Archive:
             self.timer.cancel()
             self.tracker.discard()
 
-    def stop(self):
+    def stop(self, *, keep_notes=False):
         if hasattr(self.service, 'hybrid'):
-            self.service.hybrid.cancel()
+            self.service.hybrid.cancel(keep_notes=keep_notes)
         self.epoch += 1
         self.cancel_preview()
         self.gap()
@@ -853,26 +858,27 @@ class Archive:
             self.last = None
 
     def erase(self, scope, reply):
+        unknown = 'I couldn’t confirm whether the deletion finished. Check saved history when the service reconnects.'
         self.stop()
         self.cleaning = True
         if not self.writer or self.writer.done.done():
             self.failed = True
-            reply(dict(status='Deletion unconfirmed'))
+            reply(dict(status='Deletion unconfirmed', detail=unknown))
             return
         self.revision = token()
         revision = self.revision
         def committed(f):
             if f.exception() or self.closing or revision != self.revision:
-                reply(dict(status='Deletion unconfirmed'))
+                reply(dict(status='Deletion unconfirmed', detail=unknown))
                 return
             if not self.settings.set_string('pending-erase', ''):
                 self.fail()
-                reply(dict(status='Deletion unconfirmed'))
+                reply(dict(status='Deletion unconfirmed', detail=unknown))
                 return
             self.quarantined_erase = None
             self.failed = False
             self.reconcile(revision)
-            reply(dict(status='Deletion confirmed · paused'))
+            reply(dict(status='Deletion confirmed · paused', quarantined=False))
         listen(self.writer.request('forget', **scope), committed)
 
     def cancel_preview(self):
@@ -960,7 +966,7 @@ class Archive:
             return
         if hasattr(self.service, 'hybrid') and (op in ('preview', 'confirm', 'forget', 'confirm-forget') or
                 op == 'activities' and data.get('action', 'list') not in ('list', 'check')):
-            self.service.hybrid.cancel()
+            self.service.hybrid.cancel(keep_notes=op in ('activities','preview','confirm'))
         if op == 'activities':
             self.activity_request(data, reply)
             return
@@ -990,9 +996,9 @@ class Archive:
             if self.quarantined_erase and self.settings:
                 if self.settings.set_string('pending-erase', ''):
                     self.quarantined_erase = None
-                    reply(dict(status=self.status(), cleared=True))
+                    reply(dict(status=self.status(), cleared=True, quarantined=False))
                 else:
-                    reply(dict(status='Could not clear legacy pending deletion'))
+                    reply(dict(status='Could not clear legacy pending deletion', quarantined=True))
             else:
                 reply(dict(status=self.status()))
             return
@@ -1080,7 +1086,7 @@ class Archive:
             reply(dict(status='Pause and keep saved history to inspect prior details'))
             return
         if op == 'status' or not self.writer or self.failed or self.cleaning or self.pending():
-            reply(dict(status=self.status()))
+            reply(dict(status=self.status(), quarantined=bool(self.quarantined_erase)))
             return
         epoch = self.epoch
         jobs = {}
@@ -1247,6 +1253,158 @@ class Archive:
                     rebind()
             show()
         listen(self.writer.request('save_goals', goals=deepcopy(book.goals), links=links), saved)
+
+    def save_standalone_note(self, text, *, label='', goal_id=None, callback):
+        """Persist one explicit note through the serialized writer without switching active goal."""
+        if self.pending() or self.quarantined_erase:
+            callback(dict(ok=False, error='pending_deletion',
+                          status='A deletion is pending review or completion. Wait until it finishes.'))
+            return
+        if not self.enabled or not self.rules.get('notes'):
+            callback(dict(ok=False, error='notes_disabled',
+                          status='Turn on saved history and saved notes under Memory first.'))
+            return
+        if not self.writer or self.failed or self.cleaning or self.saving:
+            callback(dict(ok=False, error='writer_unavailable',
+                          status='I couldn’t save that. Your draft is still here.'))
+            return
+        try:
+            clean_note = goal_text(text)
+            clean_label = goal_text(label or clean_note[:48], True)
+        except (ValueError, TypeError):
+            callback(dict(ok=False, error='invalid_note',
+                          status='Use a short, non-sensitive note up to 160 characters.'))
+            return
+        book = self.book
+        epoch, revision = self.epoch, book.revision
+        def valid():
+            return (self.book is book and self.epoch == epoch and book.revision == revision and
+                    self.saving_goals() and not self.pending() and not self.cleaning and not self.closing)
+        def commit_after_load():
+            if not valid() or self.saving or self.quarantined_erase:
+                callback(dict(ok=False, error='writer_unavailable',
+                              status='I couldn’t save that. Your draft is still here.'))
+                return
+            book.prune()
+            now = time.time()
+            goals = deepcopy(book.goals)
+            if goal_id:
+                if goal_id not in book.goals:
+                    callback(dict(ok=False, error='goal_missing',
+                                  status='That saved activity expired or was removed.'))
+                    return
+                target = goals[goal_id]
+                target['note'] = clean_note
+                target['note_saved'] = now
+                expires_at = min(target['saved'], target['note_saved']) + RETENTION
+                saved_id = goal_id
+            else:
+                if len(book.goals) >= 32:
+                    callback(dict(ok=False, error='goals_full',
+                                  status='Saved notes and activities are full (32 max). Remove one in Memory first.'))
+                    return
+                saved_id = token()
+                goals[saved_id] = dict(
+                    id=saved_id, name=clean_label or 'Saved note', saved=now,
+                    note=clean_note, note_saved=now,
+                    day=datetime.fromtimestamp(now).date().isoformat(),
+                    selected=now, session=_ref(self.session or self.manual_session),
+                    state='paused',
+                )
+                expires_at = now + RETENTION
+            links = {e: k for e, k in book.links.items() if len(e) == 32}
+            links.update({self.span_ids[e]: k for e, k in book.links.items() if e in self.span_ids})
+            if len(links) > 512:
+                return callback(dict(ok=False, error='full', status='Activity links are full. Manage them in Memory.'))
+            self.saving = True
+            def done(job):
+                if self.book is book:
+                    self.saving = False
+                if not valid():
+                    return callback(dict(ok=False, error='changed', status='Check Memory before trying again.'))
+                if job.exception():
+                    self.loaded = False
+                    callback(dict(ok=False, error='commit_failed',
+                                  status='I couldn’t save that. Your draft is still here.'))
+                    return
+                book.goals, stored, self.places = job.result()
+                book.links = {**stored, **{e: k for e, k in book.links.items() if len(e) != 32}}
+                # Rebase the previous activity edit on the committed standalone
+                # note. Undo must keep that note and the original Undo deadline.
+                if book.undo:
+                    prior = book.undo[0]
+                    if (not goal_id and saved_id in book.goals and len(prior) < 32
+                            and book.clock() < book.undo_until):
+                        prior[saved_id] = deepcopy(book.goals[saved_id])
+                    else:
+                        # A full pre-merge book cannot also hold a 33rd goal.
+                        book.undo = None
+                book.revision = token()
+                if saved_id not in book.goals or book.goals[saved_id]['note'] != clean_note:
+                    return callback(dict(ok=False, error='expired', status='The activity expired. Save a separate note.'))
+                callback(dict(ok=True, id=saved_id, note=clean_note,
+                              label=book.goals[saved_id]['name'],
+                              expires_at=int(expires_at),
+                              expires_text=datetime.fromtimestamp(expires_at).strftime('%b %d at %H:%M')))
+            listen(self.writer.request('save_goals', goals=goals, links=links), done)
+
+        if not self.loaded:
+            def loaded(job):
+                if job.exception() or not valid():
+                    callback(dict(ok=False, error='writer_unavailable',
+                                  status='I couldn’t save that. Your draft is still here.'))
+                    return
+                if not self.loaded:
+                    book.goals, book.links, self.places = job.result()
+                    self.loaded = True
+                commit_after_load()
+            listen(self.writer.request('load_goals'), loaded)
+        else:
+            commit_after_load()
+
+    def search_saved_notes(self, query, callback):
+        """Return unexpired authorized goal notes without enabling observation."""
+        if self.pending() or self.quarantined_erase or not self.enabled or not self.rules.get('notes'):
+            callback([])
+            return
+        if not self.writer or self.failed or self.cleaning:
+            callback([])
+            return
+        book, epoch = self.book, self.epoch
+        def valid():
+            return (book is self.book and epoch == self.epoch and self.saving_goals()
+                    and not self.pending() and not self.saving and not self.closing and not self.cleaning)
+        def lookup():
+            if not valid():
+                return callback([])
+            from .answer_policy import note_words
+            self.book.prune()
+            words = note_words(query or '')
+            matches = []
+            for g in sorted(self.book.goals.values(), key=lambda x: -x.get('note_saved', x['saved'])):
+                text = (g.get('note') or '').strip()
+                if not text:
+                    continue
+                hay = (g.get('name', '') + ' ' + text).casefold()
+                if not words or any(w in hay for w in words):
+                    matches.append(dict(
+                        id=g['id'], label=g.get('name', ''), text=text,
+                        expires_at=int(min(g['saved'], g.get('note_saved', g['saved'])) + RETENTION),
+                        storage='saved',
+                    ))
+            callback(matches)
+        if not self.loaded:
+            def loaded(job):
+                if job.exception() or not valid():
+                    callback([])
+                    return
+                if not self.loaded:
+                    self.book.goals, self.book.links, self.places = job.result()
+                    self.loaded = True
+                lookup()
+            listen(self.writer.request('load_goals'), loaded)
+        else:
+            lookup()
 
     def shutdown(self, done, confirmed=False):
         self.reset_returns()

@@ -67,7 +67,7 @@ def run(capture=False, switch=False, away=False):
                         str([manage.UUID])], env=env, check=True)
         command = ['dbus-run-session', '--', sys.executable, '-B', '-m', 'tests.shell_smoke', 'desktop']
         with (root / 'session.log').open('w+') as log:
-            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 95)
+            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 150)
             # The private document portal may still be unmounting after the bus exits.
             # Wait for its own cleanup before TemporaryDirectory walks the profile.
             portal = root / 'run/doc'
@@ -89,9 +89,17 @@ def run(capture=False, switch=False, away=False):
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
+        if not capture:
+            calls = [json.loads(line) for line in (root/'fixture-calls').read_text().splitlines()]
+            assert len(calls) == 6
+            print('PASS  Three approved pairs of exact spy requests, valid then blocked, pending card ms',
+                  (root/'ack').read_text(), 'chat worker peak KiB', max(c[1] for c in calls))
+            print((root/'gtk-resource').read_text())
         if capture:
             with sqlite3.connect((root/'data/doodle/history/history.sqlite3').as_uri()+'?mode=ro', uri=True) as db:
+                all_titles = [t for (t,) in db.execute("SELECT title FROM spans")]
                 rows = db.execute("SELECT title,(finish_ms-begin_ms)/1000.0 FROM spans JOIN span_clock ON span=id WHERE activity='foreground' ORDER BY begin_ms").fetchall()
+            assert 'OVERVIEW_BLOCKED_CANARY' not in all_titles, 'Overview canary persisted in history'
             print('GNOME capture health', (root/'health.json').read_text())
             assert [title for title,_ in rows] == labels, (len(rows),len(labels))
             assert all(3 <= seconds <= 5 for _,seconds in rows), rows
@@ -127,7 +135,7 @@ def desktop():
         # Leave room for compositor startup and the real 15 s + 3 s
         # departure/return. Each individual UI assertion has its own deadline.
         started = time.monotonic()
-        for _ in range(3300 if capture.exists() else 700):
+        for _ in range(3300 if capture.exists() else 1200):
             if (root / 'passed').exists():
                 break
             if (root / 'failed').exists():

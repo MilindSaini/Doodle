@@ -208,8 +208,11 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(len(manage.V21), 58)
         self.assertEqual(set(manage.V25)-set(manage.V21), {'companion/proactive.py'})
         self.assertEqual(set(manage.V26)-set(manage.V25), {'companion/reminder_preferences.py'})
-        self.assertEqual(set(files)-set(manage.V26), {'companion/replies.py'})
-        self.assertEqual(len(files), 61)
+        self.assertEqual(set(files)-set(manage.V26), {
+            'companion/replies.py', 'companion/answer_policy.py',
+            'companion/conversation_state.py', 'companion/answer_contracts.py',
+        })
+        self.assertEqual(len(files), 64)
 
     def test_reverse_v21_preserves_extras(self):
         layout = self.layout
@@ -233,7 +236,7 @@ class PackagingTests(unittest.TestCase):
         extra = layout.app/'unowned'
         extra.write_text('sentinel')
         layout.apply('update')
-        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],28)
+        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],31)
         layout.apply('rollback-v24')
         self.assertEqual(set(layout.validate()),set(prior))
         for name,raw in prior.items():
@@ -275,6 +278,89 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue(layout.files['companion/replies.py'].exists())
         layout.apply('rollback-v26')
         self.assertFalse(layout.files['companion/replies.py'].exists())
+        self.assertEqual(set(layout.validate()), set(prior))
+        for name, raw in prior.items():
+            self.assertEqual(layout.files[name].read_bytes(), raw)
+        self.assertEqual(sentinel.read_text(), 'keep')
+
+    def test_rollback_v30_includes_credential_repair(self):
+        prior = manage.package(v30=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 30)
+        self.assertIn(b'service.lookup_sync', prior['companion/credentials.py'])
+        with patch('manage.package', return_value=prior):
+            self.layout.apply('install')
+        self.layout.apply('update')
+        self.assertEqual(len(self.layout.validate()), len(prior))
+        self.layout.apply('rollback-v30')
+        self.assertEqual(set(self.layout.validate()), set(prior))
+        for key, data in prior.items():
+            self.assertEqual(self.layout.files[key].read_bytes(), data, key)
+
+    def test_F07_upgrade_and_rollback_v29(self):
+        from companion import configuration as cfg
+        from gi.repository import Gio
+        import os
+        layout = self.layout
+        old = manage.package(v29=True)
+        self.assertEqual(json.loads(old['gnome/metadata.json'])['version'], 29)
+        with patch('manage.package',return_value=old):
+            layout.apply('install')
+        with patch.dict(os.environ,XDG_CONFIG_HOME=str(layout.app.parent / 'config')):
+            profile = cfg.defaults()
+            profile['profiles']['ollama'] = cfg.profile('ollama','fake:1b')
+            profile['profiles']['nvidia'] = cfg.profile('nvidia','fake/demo')
+            profile['default_provider'] = 'ollama'
+            cfg.save(profile)
+            from subprocess import Popen
+            root = layout.app.parent/'doodle'/'history'
+            def storage(command):
+                # Import the installed code in a separate interpreter at each step.
+                with Popen(['/usr/bin/python3','-BsE','-c',
+                            'from doodle_memory.store import History; import time,sys; '
+                            'from pathlib import Path; h=History(Path(sys.argv[1])); '
+                            'now=time.time(); '+command+'; h.close()',str(root)],cwd=layout.app) as proc:
+                    self.assertEqual(proc.wait(5),0)
+            storage("h.save_goals(goals={'a':dict(id='a',name='Fictional',state='paused',saved=now,"
+                    "note='Original',note_saved=now,selected=now,day='2026-12-25',session='s')},links={})")
+            backend = Gio.memory_settings_backend_new()
+            def privacy():
+                source = Gio.SettingsSchemaSource.new_from_directory(str(layout.addon/'schemas'),None,False)
+                return Gio.Settings.new_full(source.lookup('org.gnome.shell.extensions.where-was-i.privacy',False),backend,None)
+            prior = privacy()
+            prior.set_string('hybrid-reasoning','nvidia')
+            prior.set_boolean('history',True)
+            layout.apply('update')
+            upgraded = privacy()
+            self.assertEqual(upgraded.get_string('hybrid-reasoning'),'nvidia')
+            self.assertTrue(upgraded.get_boolean('history'))
+            for key in ('general-cloud-text','share-notes-cloud','ollama-auto-local','hybrid-sharing'):
+                self.assertFalse(upgraded.get_boolean(key))
+            storage("g,_,_=h.load_goals(); assert g['a']['note']=='Original'; "
+                    "g['b']=dict(g['a'],id='b',note='Added'); h.save_goals(goals=g,links={})")
+            layout.apply('rollback-v29')
+            self.assertEqual(cfg.load(), profile)
+            storage("g,_,_=h.load_goals(); assert {k:v['note'] for k,v in g.items()}=={'a':'Original','b':'Added'}")
+            self.assertEqual(set(layout.validate()),set(old))
+            for key, value in old.items():
+                self.assertEqual(layout.files[key].read_bytes(), value, key)
+
+    def test_upgrade_and_rollback_v28(self):
+        layout = self.layout
+        prior = manage.package(v28=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 28)
+        self.assertEqual(set(prior), set(manage.V28))
+        with patch('manage.package', return_value=prior):
+            layout.apply('install')
+        sentinel = layout.app/'unowned'
+        sentinel.write_text('keep')
+        layout.apply('update')
+        self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
+        self.assertEqual(json.loads((layout.addon/'metadata.json').read_text())['version'], 31)
+        for mod in ('companion/answer_policy.py', 'companion/conversation_state.py', 'companion/answer_contracts.py'):
+            self.assertTrue(layout.files[mod].exists())
+        layout.apply('rollback-v28')
+        for mod in ('companion/answer_policy.py', 'companion/conversation_state.py', 'companion/answer_contracts.py'):
+            self.assertFalse(layout.files[mod].exists())
         self.assertEqual(set(layout.validate()), set(prior))
         for name, raw in prior.items():
             self.assertEqual(layout.files[name].read_bytes(), raw)

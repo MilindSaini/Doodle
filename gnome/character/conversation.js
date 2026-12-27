@@ -90,7 +90,7 @@ export class Conversation {
         if (!p?.question || !this.pet.active || this.pet.fullscreen ||
             !this.pet.settings.get_boolean('bubbles'))
             return false;
-        return Boolean(this.owner._view || p.recording?.());
+        return Boolean(this.owner._owner || this.owner._view || p.recording?.());
     }
 
     openAsk(focus = true) {
@@ -115,7 +115,7 @@ export class Conversation {
         this.review = null;
         this.question = value;
         this.rated = false;
-        this.questionView = 'answer';
+        this.questionView = value.ticket && value.answer && value.reply ? 'review' : 'answer';
         this.page = 'question';
         this.revision++;
         this.pet.play(value.pending ? 'think' : 'curious');
@@ -138,7 +138,10 @@ export class Conversation {
         this.bubble.setComposerError?.('');
         this._clearDraft = true;
         const payload = {action: 'search', question: trimmed, fromBubble: true};
-        if (this.lastRecallEvent)
+        if (this.reminderRef) {
+            payload.reminderRef = this.reminderRef;
+            this.reminderRef = null;
+        } else if (this.lastRecallEvent)
             payload.anchorEvent = this.lastRecallEvent;
         this.owner._phase?.question?.(payload);
         this._clearDraft = false;
@@ -283,7 +286,7 @@ export class Conversation {
     showQuestion(value) {
         this.question = value;
         this.rated = false;
-        this.questionView = 'answer';
+        this.questionView = value.ticket && value.answer && value.reply ? 'review' : 'answer';
         this.page = 'question';
         this.revision++;
         this.pet.play(value.pending ? 'think' : 'curious');
@@ -293,19 +296,86 @@ export class Conversation {
     _composerSpec(disabled = false) {
         if (!this.canAskInline())
             return null;
-        return {hint: 'Ask Doodle…', disabled, clearDraft: Boolean(this._clearDraft)};
+        return {hint: 'Ask something or leave a note…', disabled, clearDraft: Boolean(this._clearDraft)};
+    }
+
+    _sourceLabel(q) {
+        const p = q?.reply?.provenance;
+        if (p?.actual_writer && p.actual_writer !== 'off')
+            return p.model + ' · ' + ({ollama:'On this device', nvidia:'NVIDIA', openrouter:'OpenRouter'}[p.actual_writer]);
+        if (!p)
+            return q?.reply?.source === 'note' ? 'Built-in · Your note' : q?.ai ? 'AI answer' : null;
+        if (q.reply?.state !== 'answered')
+            return null;
+        if (q.reply?.source === 'note')
+            return 'Built-in · Your note';
+        return 'Built-in';
     }
 
     questionCard() {
         const q = this.question;
-        const card = {page: 'question', heading: q.ticket ? 'Review activity question' : 'Ask Doodle',
+        const card = {page: 'question', heading: q.ticket ? 'Review request' : 'Ask Doodle',
             immediate: true, pending: q.pending, intro: q.status, footer: [['cancel', 'Cancel']],
             privacy: this.privacyBadge()};
         if (q.pending) {
             card.composer = this._composerSpec(true);
+            if (q.earlier)
+                card.body = 'Earlier answer\n' + q.earlier;
+            card.footer = [['stop-question', 'Stop']];
             return card;
         }
         card.footer = [['edit-question', 'Edit'], ['cancel', q.ticket ? 'Cancel' : 'Close']];
+        // Phase 6 unified reply rendering for notes, general chat, drafts, blocked, review, retry.
+        if (q.reply && !q.answer && this.questionView !== 'review') {
+            const r = q.reply;
+            const src = this._sourceLabel(q);
+            card.heading = q.ticket ? 'Review request' :
+                r.kind === 'note' || r.kind === 'note_confirm' ? 'Note' :
+                r.kind === 'draft' ? 'Draft' :
+                r.state === 'blocked' ? 'Setup needed' : 'Ask Doodle';
+            card.intro = null;
+            card.body = [
+                r.message,
+                r.qualification,
+                r.next_step,
+                r.earlier_answer ? 'Earlier answer: ' + r.earlier_answer : null,
+            ].filter(Boolean).join('\n');
+            card.meta = src || '';
+            card.composer = this._composerSpec(false);
+            const footer = [];
+            if (q.sessionNoteId) {
+                card.rows = [['keep-session-note', 'Save on this computer · up to seven days',
+                    'document-save-symbolic', null, false, q.sessionNoteId]];
+                footer.push(['remove-session-note', 'Remove this session note', null, null, false, q.sessionNoteId]);
+            }
+            if (q.noteDraft) {
+                card.rows = [
+                    ['save-session-note', 'Save note · This session', 'document-save-symbolic', null, false, q.noteDraft],
+                    ['save-saved-note', 'Save note on this computer', 'document-save-as-symbolic', null, false, q.noteDraft],
+                ];
+            }
+            if (q.ticket) {
+                card.preview = q.preview;
+                card.meta = [q.provider, q.model, q.endpoint,
+                    q.provider === 'ollama' ? 'On this device' : 'Charges and logging possible. Cannot retract.'].join(' · ');
+                footer.push(['send-gen', 'Send once', null, null, false, q.ticket]);
+                footer.push(['stop-question', 'Cancel']);
+            } else {
+                if (r.retry_allowed)
+                    footer.push(['retry-question', 'Retry', null, null, false, q.turnId || r.turn_id]);
+                if (r.actions?.includes('use_builtin_once'))
+                    footer.push(['builtin-once', 'Use built-in once']);
+                if (r.actions?.includes('open_note_settings'))
+                    footer.push(['note-settings', 'Note sharing']);
+                if (r.actions?.includes('open_reminders'))
+                    footer.push(['reminder-settings', 'Reminders']);
+                if (r.actions?.includes('change_model') || r.actions?.includes('open_settings'))
+                    footer.push(['open-settings', q.error ? 'Memory' : 'Answers']);
+                footer.push(['cancel', 'Close']);
+            }
+            card.footer = footer;
+            return card;
+        }
         if (q.answer && this.questionView !== 'review') {
             const a = q.answer;
             const r = q.reply;
@@ -313,12 +383,13 @@ export class Conversation {
             card.intro = null;
             if (this.questionView === 'answer') {
                 if (r) {
-                    const showAi = q.ai && a.interpretation && !r.message.includes(a.interpretation);
+                    const showAi = !r.provenance && q.ai && a.interpretation && !r.message.includes(a.interpretation);
                     card.body = [
                         r.message,
                         showAi ? 'AI interpretation\n' + a.interpretation : null,
                         r.qualification,
                         r.next_step,
+                        r.earlier_answer ? 'Earlier answer\n' + r.earlier_answer : null,
                     ].filter(Boolean).join('\n');
                     if (q.choices?.length >= 2) {
                         card.rows = q.choices.map((item, i) =>
@@ -328,7 +399,18 @@ export class Conversation {
                     }
                     card.composer = this._composerSpec(false);
                     card.footer = [['why-question', 'How do you know?']];
-                    if (q.interpret)
+                    card.meta = this._sourceLabel(q);
+                    if (r.retry_allowed && !q.ticket)
+                        card.footer.push(['retry-question', 'Retry', null, null, false, q.turnId]);
+                    if (r.actions?.includes('use_builtin_once'))
+                        card.rows = [['builtin-once', 'Use built-in once', 'document-open-symbolic']];
+                    if (r.actions?.includes('open_note_settings'))
+                        card.footer.push(['note-settings', 'Note sharing']);
+                    if (r.actions?.includes('open_reminders'))
+                        card.footer.push(['reminder-settings', 'Reminders']);
+                    if (r.actions?.includes('change_model'))
+                        card.footer.push(['open-settings', 'Change model']);
+                    if (q.interpret && !r.provenance)
                         card.footer.push(['interpret-question', 'Interpret']);
                     if (q.ticket) {
                         card.footer.push(['review-question', 'Review']);
@@ -394,6 +476,11 @@ export class Conversation {
             if (q.answer) {
                 card.intro = q.demo ? 'Fictional connection test' : (q.scope ?? 'Selected observations') + ' · ' + (q.review ?? q.facts).length + ' to send';
                 card.footer[0] = ['answer-question', 'Back'];
+                if (q.reply) {
+                    card.footer = [['stop-question', 'Cancel']];
+                    if (q.reply.earlier_answer)
+                        card.body = 'Earlier answer\n' + q.reply.earlier_answer;
+                }
             }
             card.intro += '\n' + q.provider + ' · ' + q.model + '\n' + q.endpoint + '\n' + q.question +
                 (q.provider === 'ollama' ? '\nLocal Ollama only.' :
@@ -415,6 +502,7 @@ export class Conversation {
     }
 
     resumeCard(data, why) {
+        this.reviewedRef = data.reminderRef;
         const preferences = [];
         if (data.longer && !data.quick)
             preferences.push(['longer', 'Give me longer · save ' + data.longer + ' min', 'alarm-symbolic']);
@@ -436,7 +524,7 @@ export class Conversation {
                 meta:why ? (data.window ? 'You marked a window' : data.marked ? 'You marked a tab' :
                     'You linked a tab') + ' and identified this activity as separate. ' + time +
                     ' away' + (data.quick ? ' in Quick test.' : '.') : null,
-                footer:[['why','Why?'],['close','Close']],
+                footer:[['why','Why?'],['ask-about-reminder','Ask about this'],['close','Close']],
             };
             return this.go('resume');
         }
@@ -452,7 +540,7 @@ export class Conversation {
             meta:why ? (data.window ? 'You returned to the same window and title (tab unverified)' : data.marked ? 'You marked this tab earlier' : 'You linked this tab earlier') +
                 (data.quick ? ' and returned after at least 15 active seconds elsewhere in Quick test.' :
                     ' and returned after at least ' + (data.minutes ?? 10) + ' active minutes elsewhere.') : null,
-            footer:[['why','Why?'],['close','Close']],
+            footer:[['why','Why?'],['ask-about-reminder','Ask about this'],['close','Close']],
         };
         this.go('resume');
     }
@@ -465,7 +553,7 @@ export class Conversation {
         if (this.question)
             this.owner._phase?.stopQuestion();
         this.question = null;
-        this.lastRecallEvent = null;
+        this.lastRecallEvent = this.reminderRef = null;
         this._clearDraft = false;
         this.stopPrompt();
         this.state = null;
@@ -511,6 +599,15 @@ export class Conversation {
         const owner = this.owner;
         if (key === 'close')
             return this.clear(true, true);
+        if (key === 'ask-about-reminder') {
+            const anchor = this.reviewedRef;
+            if (!anchor)
+                return this.clear(true);
+            this.clear(true);
+            this.reminderRef = anchor;
+            this.showQuestion({status: 'Ask about the activity you just reviewed.'});
+            return this.bubble.focusComposer?.();
+        }
         if (this.page === 'resume' && key === 'back')
             return this.clear();
         if (this.page === 'resume')
@@ -519,8 +616,20 @@ export class Conversation {
             return this.submitQuestion(target);
         if (key === 'example')
             return this.go('example');
+        if (key === 'full-answer') {
+            owner._phase.focusQuestion = true;
+            return owner._phase.open();
+        }
+        if (key === 'note-settings' || key === 'reminder-settings') {
+            const phase = owner._phase;
+            phase[key === 'note-settings' ? 'focusNotes' : 'focusReminders'] = true;
+            return phase.open();
+        }
         if (key === 'open-settings') {
+            const answers = Boolean(this.question) && !this.question?.error;
             this.clear(true);
+            if (owner._phase)
+                owner._phase[answers ? 'focusAnswers' : 'focusMemory'] = true;
             return owner._phase?.open?.();
         }
         if (key === 'view-history') {
@@ -533,6 +642,22 @@ export class Conversation {
             return owner._phase.askDoodle();
         }
         if (this.question) {
+            if (key === 'stop-question')
+                return owner._phase.question({action: 'stop'});
+            if (key === 'retry-question')
+                return owner._phase.question({action: 'retry', turnId: target || this.question.turnId, attemptId: this.question.attemptId});
+            if (key === 'keep-session-note' && target && target === this.question.sessionNoteId)
+                return owner._phase.question({action: 'note-save-saved', note_id: target, fromBubble: true});
+            if (key === 'remove-session-note' && target && target === this.question.sessionNoteId)
+                return owner._phase.question({action: 'note-delete-session', note_id: target, fromBubble: true});
+            if (key === 'save-session-note' && target)
+                return owner._phase.question({action: 'note-save-session', text: target, fromBubble: true});
+            if (key === 'save-saved-note' && target)
+                return owner._phase.question({action: 'note-save-saved', text: target, fromBubble: true});
+            if (key === 'send-gen' && target && target === this.question.ticket)
+                return owner._phase.question({action: 'confirm-gen', ticket: target});
+            if (key === 'builtin-once' && this.question.reply?.turn_id)
+                return owner._phase.question({action: 'retry', turnId: this.question.turnId, attemptId: this.question.attemptId, forceBuiltinOnce: true});
             if (key === 'cancel' && this.question.sending)
                 return owner._phase.question({action:'abort'});
             if (key === 'clarify-both' && this.question.choices?.length === 2)
@@ -669,6 +794,8 @@ export class Conversation {
     }
 
     invalidate() {
+        if (this.question?.independent || this.question?.pending)
+            return;
         if (this.resume || this.question || this.state || this.promptTimer)
             return this.clear();
         this.work = this.history = null;
@@ -685,8 +812,12 @@ export class Conversation {
             return;
         if (this.resume)
             return this.bubble.show(this.resume);
-        if (this.question)
-            return this.bubble.show(this.questionCard());
+        if (this.question) {
+            const answer = this.questionCard();
+            if (answer.body?.length > 300 && !answer.preview && !answer.pending)
+                answer.rows = [...(answer.rows ?? []), ['full-answer', 'Read in window', 'document-open-symbolic']];
+            return this.bubble.show(answer);
+        }
         if (this.state)
             return this.bubble.show(this.activityCard());
         const o = this.owner, v = o._view, m = v?.model;
@@ -712,7 +843,7 @@ export class Conversation {
             card.footer = o._phase?.activity ? [['activities', 'Current activity']] : [];
             if (o._phase?.askDoodle)
                 card.footer.push(['ask', 'Ask Doodle']);
-            card.rows = actions.map((item, i) => i === 3 ? [...work, !eligible, target] :
+            card.rows = (o._phase?.question ? actions.slice(0, 5) : actions).map((item, i) => i === 3 ? [...work, !eligible, target] :
                 i === 5 ? [...item, busy] : item);
         } else if (page === 'review' || page === 'pending') {
             card.heading = page === 'pending' ? 'AI summary' : 'Review summary';
@@ -753,8 +884,9 @@ export class Conversation {
         } else if (page === 'recall' && this.isFirstUse() && !this.message) {
             card.heading = 'Hi, I’m Doodle';
             card.immediate = true;
-            card.body = 'Hi, I’m Doodle. I can help you pick up where you left off.';
-            card.footer = [['example', 'Try an example'], ['open-settings', 'Choose what to remember']];
+            card.body = 'Hi, I’m Doodle. What would you like to remember?';
+            card.composer = this._composerSpec(false);
+            card.footer = [['example', 'Try an example'], ['open-settings', 'Memory']];
         } else {
             Object.assign(card, recallCard(page === 'saved' ? 'marked' : page, v, this.history));
             const goal = o._phase?.goal;

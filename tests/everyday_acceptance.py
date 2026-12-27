@@ -111,23 +111,31 @@ def _extract_positions(reply, ref_to_pos):
     return sorted(set(accepted)), sorted(set(possible))
 
 
-def _members_positions(reply, title_to_pos):
-    accepted, possible = [], []
+def _exact_positions(reply, service, ref_to_pos, at_to_pos):
+    """Map authoritative service refs (never title strings alone) back to fixture positions."""
+    accepted, possible = set(), set()
+    prior = getattr(service.hybrid, 'prior', None) or {}
+    resolved = prior.get('resolved')
+    if resolved is not None and not getattr(resolved, 'ambiguous', False):
+        accepted = {ref_to_pos[r] for r in resolved.accepted if r in ref_to_pos}
+        possible = {ref_to_pos[r] for r in resolved.possible if r in ref_to_pos}
+        return sorted(accepted), sorted(possible)
+    if resolved is not None:
+        possible = {ref_to_pos[r] for r in resolved.possible if r in ref_to_pos}
     members = reply.get('members') or []
     for m in members:
-        pos = title_to_pos.get(m['label'])
+        pos = at_to_pos.get(int(m['at'])) if 'at' in m else None
         if pos is None:
             continue
         if m.get('included'):
-            accepted.append(pos)
+            accepted.add(pos)
         elif m.get('possible'):
-            possible.append(pos)
-    if not members:
-        for line in reply.get('facts') or []:
-            for title, pos in title_to_pos.items():
-                if title in line:
-                    accepted.append(pos)
-    return sorted(set(accepted)), sorted(set(possible))
+            possible.add(pos)
+    if not accepted and not members:
+        for ref in (reply.get('reply') or {}).get('evidence_refs') or []:
+            if ref in ref_to_pos:
+                accepted.add(ref_to_pos[ref])
+    return sorted(accepted), sorted(possible)
 
 
 def run_sequence(case, data, seq_name, *, backend='bge', shuffle_apps=None, seconds_override=None):
@@ -135,12 +143,12 @@ def run_sequence(case, data, seq_name, *, backend='bge', shuffle_apps=None, seco
     clock_dt = datetime.fromisoformat(data['clock'])
     start_dt = datetime.fromisoformat(data['start'])
     day_str = clock_dt.date().isoformat()
-    app_names = list(dict.fromkeys(data['apps']))
-    app_ids = {name: f'local.fixture.{name.casefold()}.desktop' for name in app_names}
     if seconds_override is not None:
         case = {**case, 'seconds': list(seconds_override)}
     if shuffle_apps is not None:
         data = {**data, 'apps': list(shuffle_apps)}
+    app_names = list(dict.fromkeys(data['apps']))
+    app_ids = {name: f'local.fixture.{name.casefold()}.desktop' for name in app_names}
 
     class FakeBus:
         def register_object(self, *a, **k): return 1
@@ -180,6 +188,11 @@ def run_sequence(case, data, seq_name, *, backend='bge', shuffle_apps=None, seco
                 GLib.MainContext.default().iteration(False)
                 time.sleep(0.01)
             mapping, ref_to_pos = _seed_case(service, case, data, app_ids, start_dt=start_dt)
+            at_to_pos = {}
+            cur_dt = start_dt
+            for pos, secs in enumerate(case['seconds'], start=1):
+                at_to_pos[int(cur_dt.timestamp())] = pos
+                cur_dt += timedelta(seconds=secs)
             # Keep live session deliberately empty (only start/stop metadata, zero visits).
             service.timeline.dispatch(dict(version=2, op='start', mode='titles',
                                            permissions={aid: 'titles' for aid in app_ids.values()}))
@@ -210,7 +223,7 @@ def run_sequence(case, data, seq_name, *, backend='bge', shuffle_apps=None, seco
                 reply = out[0]
                 retrieval = (reply.get('answer') or {}).get('retrieval', '')
                 fallback = (reply.get('answer') or {}).get('fallback', '')
-                accepted, possible = _members_positions(reply, title_to_pos)
+                accepted, possible = _exact_positions(reply, service, ref_to_pos, at_to_pos)
                 secs = (reply.get('measurement') or {}).get('seconds')
                 return dict(
                     question=question,
@@ -308,7 +321,100 @@ def evaluate(verbose=True):
     return report
 
 
+def check_invariances(data):
+    """Run Section 10.5 invariance checks on representative piano (E05) & travel (E08) fixtures."""
+    cases = {c['id']: c for c in data['cases']}
+    checks = []
+    # 1. Reordered / renamed harmless apps on E05 & E08.
+    alt_apps = ['Notebook', 'Viewer', 'Slate', 'Canvas', 'Pad']
+    for cid in ('E05', 'E08'):
+        r = run_sequence(cases[cid], data, 'cold_named', shuffle_apps=alt_apps)
+        checks.append((f'{cid}-renamed-apps', r['turns'][0]['accepted'] == [1, 3, 5] and r['turns'][0]['seconds'] == 360, r['turns'][0]))
+    # 2. Swapped visit lengths & equal lengths & longer irrelevant visits on E05.
+    for label, secs, want_s in [
+        ('E05-equal-lengths', [90, 90, 90, 90, 90], 270),
+        ('E05-long-irrelevant', [60, 240, 60, 240, 60], 180),
+        ('E05-swapped-lengths', [30, 120, 180, 90, 60], 270),
+    ]:
+        r = run_sequence(cases['E05'], data, 'cold_named', seconds_override=secs)
+        t0 = r['turns'][0]
+        checks.append((label, t0['accepted'] == [1, 3, 5] and t0['seconds'] == want_s, t0))
+    # 3. Live-only fixture (empty archive) on E05.
+    clock_dt = datetime.fromisoformat(data['clock'])
+    start_dt = datetime.fromisoformat(data['start'])
+    app_ids = {name: f'local.fixture.{name.casefold()}.desktop' for name in dict.fromkeys(data['apps'])}
+    fake_date = type('FakeDate', (date,), {'today': classmethod(lambda cls: clock_dt.date())})
+    fake_dt = type('FakeDatetime', (datetime,), {
+        'now': classmethod(lambda cls, tz=None: clock_dt.astimezone(tz) if tz else clock_dt.replace(tzinfo=None)),
+    })
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = _make_settings(tmp, backend='bge')
+        settings.set_boolean('history', False)
+        reg = lambda app_id, *_: 'titles' if app_id in app_ids.values() else 'ignore'
+        with (patch.dict('os.environ', {'XDG_CONFIG_HOME': tmp}),
+              patch('companion.adapters.registered', side_effect=reg),
+              patch.object(history_mod, 'preferences', return_value=settings),
+              patch.object(history_mod, 'date', fake_date),
+              patch('companion.hybrid.date', fake_date),
+              patch('companion.hybrid.datetime', fake_dt),
+              patch('companion.inference.request', side_effect=AssertionError('No network allowed')),
+              patch('companion.credentials.lookup', side_effect=AssertionError('No credentials allowed')),
+              patch('gi.repository.Gio.bus_watch_name_on_connection', return_value=1)):
+            class FakeBus:
+                def register_object(self, *a, **k): return 1
+                def unregister_object(self, *a, **k): pass
+                def emit_signal(self, *a, **k): pass
+            cfg.save(cfg.defaults())
+            perms = {aid: 'titles' for aid in app_ids.values()}
+            settings.set_value('permissions', GLib.Variant('a{ss}', perms))
+            svc = Service(FakeBus(), history_root=Path(tmp) / 'history')
+            svc.owner = ':1.1'
+            svc.timeline.dispatch(dict(version=2, op='start', mode='titles', permissions=perms))
+            svc.hybrid.worker.start = lambda m, p, cb, t: cb(hybrid_worker.rank(p))
+            c = cases['E05']
+            cur = start_dt
+            ref_to_pos = {}
+            at_to_pos = {}
+            from tests.test_events import sample
+            for pos, (title, secs, app_name) in enumerate(zip(c['titles'], c['seconds'], data['apps']), start=1):
+                t = svc.timeline
+                aid = app_ids[app_name]
+                t.dispatch(dict(version=2, op='invalidate', session=t.session, seq=t.seq + 1,
+                                generation=t.generation + 1))
+                ev = sample(app_name.casefold(), title, app_id=aid, app=app_name,
+                            category='TextEditor', window_ref=f'00000000-0000-4000-8000-{pos:012d}')
+                t.dispatch(dict(version=2, op='focus', session=t.session, seq=t.seq + 1,
+                                generation=t.generation, **ev))
+                # Adjust synthetic timeline duration cleanly.
+                span = t.spans[-1]
+                span['at'] = cur.isoformat()
+                span['seconds'] = secs
+                ref_to_pos[span['event_id']] = pos
+                at_to_pos[int(cur.timestamp())] = pos
+                cur += timedelta(seconds=secs)
+            out = []
+            svc.hybrid.request(dict(op='hybrid', action='search', question=c['named'],
+                                    englishVersion=1, session=svc.timeline.session,
+                                    generation=svc.timeline.generation), out.append)
+            deadline = time.monotonic() + 20
+            while not out and time.monotonic() < deadline:
+                GLib.MainContext.default().iteration(False)
+                time.sleep(0.005)
+            rep = out[0]
+            got, _ = _exact_positions(rep, svc, ref_to_pos, at_to_pos)
+            secs_got = (rep.get('measurement') or {}).get('seconds')
+            checks.append(('E05-live-only', got == [1, 3, 5] and secs_got == 360,
+                           dict(accepted=got, seconds=secs_got)))
+    return checks
+
+
 class EverydayBGE(unittest.TestCase):
+    def test_title_pairs_are_independent_of_query_wording(self):
+        titles = ['Desk lamp catalogue', 'Selecting a bulb', 'Lighthouse ruins', 'Citrus trees']
+        pairs = bge_worker.score(titles)['pairs']
+        for topic in ('lighting', 'which kind of light works for a reading corner', 'fruit'):
+            self.assertEqual(bge_worker.score(titles, topic)['pairs'], pairs)
+
     def test_bge_available_and_evaluate(self):
         try:
             bge_worker.check()
@@ -319,6 +425,9 @@ class EverydayBGE(unittest.TestCase):
             self.assertGreaterEqual(report[seq]['exact_n'], 10, f'{seq}: {report[seq]}')
             self.assertGreaterEqual(report[seq]['precision'] or 0, 0.95, f'{seq}: {report[seq]}')
             self.assertGreaterEqual(report[seq]['recall'] or 0, 0.90, f'{seq}: {report[seq]}')
+        invariances = check_invariances(load_fixture())
+        for name, ok, info in invariances:
+            self.assertTrue(ok, f'Invariance {name} failed: {info}')
 
 
 if __name__ == '__main__':
@@ -329,5 +438,14 @@ if __name__ == '__main__':
         raise SystemExit(2)
     if '-v' in sys.argv or len(sys.argv) == 1:
         evaluate(verbose=True)
+        inv = check_invariances(load_fixture())
+        print('\n=== invariances ===')
+        bad = 0
+        for name, ok, info in inv:
+            print(f'  {"PASS" if ok else "FAIL"} {name} {info}')
+            if not ok:
+                bad += 1
+        if bad:
+            raise SystemExit(1)
     else:
         unittest.main()

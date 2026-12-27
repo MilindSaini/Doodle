@@ -224,9 +224,11 @@ class Service:
             raise
         op = request['op']
         if hasattr(self, 'hybrid') and op != 'recall':
-            # Opening Settings itself invalidates focus. Cancel the outstanding
-            # ticket and worker, but retain the last completed local subject.
-            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'))
+            # Opening Settings itself invalidates focus. Cancel live-dependent
+            # tickets/workers while keeping independent general chat and last local subject.
+            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'),
+                               keep_general=op in ('invalidate', 'focus', 'enrich'),
+                               keep_notes=op in ('mark', 'unmark', 'correct', 'notes', 'gap'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
             self.archive.accept_return(op, view)
@@ -255,7 +257,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '6.6.1'
+        view['build'] = '6.7.2'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()

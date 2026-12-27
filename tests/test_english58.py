@@ -1,4 +1,5 @@
 """English regression fixtures. No real providers, bus or credentials."""
+import json
 import unittest
 from doodle_hybrid import Evidence
 from tests import test_subjects as fixtures
@@ -138,8 +139,13 @@ class Integration(unittest.TestCase):
         probe.populate(self.c,False)
         with patch('companion.answers.canonical_question',side_effect=AssertionError):
             r=self.ask('What was I researching about photography excluding equipment?')
-            self.assertNotIn('equipment',str(r).lower())
-            self.assertNotIn('ticket',r)
+            # Phase 6 routes plain search questions directly to review without magic words,
+            # while keeping excluded items strictly absent from observations and review lines.
+            self.assertIn('ticket',r)
+            self.assertNotIn('equipment',str(r['review']).lower())
+            obs=json.loads(json.loads(r['preview'])['messages'][1]['content'])['observations']
+            self.assertNotIn('equipment',str(obs).lower())
+            self.assertNotIn('equipment',str(r['members']).lower())
             r=self.ask('Explain my photography research')
             self.assertIn('ticket',r)
             for hidden in probe.LABELS[2:]:
@@ -212,6 +218,56 @@ class Integration(unittest.TestCase):
 
 
 class Decisions(unittest.TestCase):
+    def test_query_noun_and_leading_command(self):
+        from companion.answers import plan
+        def topic(q):
+            return plan(q, 'search', {'englishVersion':1}).topic
+        self.assertEqual(topic('How long did I spend on the flower show?'), {'flower','show'})
+        self.assertEqual(topic('Show my notes about mosaics'), {'notes','mosaics'})
+
+    def test_named_evidence_can_correct_a_broad_cluster(self):
+        from doodle_hybrid import discovery as d
+        rows = [Evidence(k,i,k,True) for i,k in enumerate('abcde')]
+        links = {'ab':.80, 'ac':.64, 'bc':.62, 'ad':.71, 'bd':.54}
+        def sim(x,y):
+            return links.get(''.join(sorted((x,y))),.4)
+        scores = dict(a=.83,b=.84,c=.65,d=.64,e=.44)
+        yes, maybe = d.bge_named(rows,range(5),[0,1],[[0,1,3]],sim,scores,['topic'],d.POLICY['bge'])
+        self.assertEqual(yes, [2])
+        self.assertIn(3, maybe)
+
+    def test_single_word_overlap_cannot_expand_a_specific_group(self):
+        from doodle_hybrid import discovery as d
+        labels = ['paper folding guide','paper folding tools','origami folds','paper industry stocks']
+        rows = [Evidence(str(i),i,t,True) for i,t in enumerate(labels)]
+        scores = dict(zip(labels,[.89,.86,.77,.67]))
+        yes, maybe = d.bge_named(rows,range(4),[0,1],[[0,1,2]],lambda x,y: .68,
+                                 scores,['paper','folding'],d.POLICY['bge'])
+        self.assertEqual(yes, [2])
+        self.assertIn(3, maybe)
+
+    def test_competing_singletons_prefer_two_strong_witnesses(self):
+        from doodle_hybrid import discovery as d
+        rows = [Evidence(k,i,k) for i,k in enumerate('abcde')]
+        links = {'ab':.78, 'ac':.62, 'bc':.63, 'ad':.58, 'bd':.54, 'ce':.57}
+        def sim(x,y):
+            return links.get(''.join(sorted((x,y))),.4)
+        groups = [[0,1]]
+        possible = d.bge_groups(rows,range(5),groups,sim,d.POLICY['bge'])
+        self.assertEqual(groups, [[0,1,2]])
+        self.assertIn(3, possible)
+
+    def test_two_corroborated_proposals_still_use_local_contrast(self):
+        from doodle_hybrid import discovery as d
+        rows = [Evidence(k,i,k) for i,k in enumerate('abcde')]
+        links = {'ab':.76, 'ac':.63, 'bc':.61, 'ad':.65, 'bd':.64, 'de':.58}
+        def sim(x,y):
+            return links.get(''.join(sorted((x,y))),.4)
+        groups = [[0,1]]
+        possible = d.bge_groups(rows,range(5),groups,sim,d.POLICY['bge'])
+        self.assertEqual(groups, [[0,1,2]])
+        self.assertIn(3, possible)
+
     def test_matching_copy_and_competing_cluster(self):
         from doodle_hybrid import discovery as d
         from doodle_hybrid.topics import document_title
@@ -328,7 +384,7 @@ class Packaging(unittest.TestCase):
             sentinel.write_text('preserve')
             layout.apply('uninstall')
             self.assertTrue(sentinel.exists())
-            self.assertEqual(len(manifest),61)
+            self.assertEqual(len(manifest),64)
 
     def test_worker_deadline_and_private_pipe(self):
         from companion import bge_worker as b

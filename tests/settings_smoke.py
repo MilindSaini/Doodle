@@ -161,6 +161,43 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         assert not ui.sharing.get_active() and plan['provider'] == 'nvidia'
         assert 'Cinema' not in plan['preview'] and case.http.call_count == 0
         window57 = Settings(None, source, connected=True)
+        test_packets = Path.home() / 'verified-replies.json'
+        if test_packets.exists():
+            import json
+            packets = json.loads(test_packets.read_text())
+            assert len(packets) == 3
+            for packet in packets:
+                window57.display_reply(packet)
+                assert window57.response.get_text().count(packet['expected']) == 1
+                assert 'fixture:1b' in window57.question_status.get_subtitle()
+                with patch.object(window57, 'send') as send:
+                    retry = window57.reply_buttons.get_first_child()
+                    retry.emit('clicked')
+                    retry.emit('clicked')
+                    r = packet['hybridReply']
+                    send.assert_called_once_with('hybrid', dict(action='retry',turnId=r['turn_id'],attemptId=r['attempt_id']))
+            from gi.repository import Gtk
+            display = Gtk.Settings.get_default()
+            original = display.get_property('gtk-xft-dpi')
+            try:
+                for scale in (1, 1.5, 2):
+                    display.set_property('gtk-xft-dpi',int(96*1024*scale))
+                    window57.set_default_size(480,640)
+                    window57.present()
+                    window57.display_reply(packets[0])
+                    settle()
+                    assert window57.response.get_wrap() and window57.response.get_selectable()
+                    assert window57.response.get_text().count(packets[0]['expected']) == 1
+                    assert window57.reply_buttons.get_first_child().get_focusable()
+                    assert window57.reply_buttons.get_first_child().get_tooltip_text() == 'Retry'
+            finally:
+                display.set_property('gtk-xft-dpi',original)
+            import resource
+            usage = resource.getrusage(resource.RUSAGE_SELF)
+            (Path.home()/'gtk-resource').write_text(
+                f'GTK harness peak KiB {usage.ru_maxrss}, CPU {usage.ru_utime+usage.ru_stime:.3f} s')
+            print('PASS  GTK rendered the same general, daily and duration turns and bound Retry')
+            window57.destroy()
         window57.show_evidence(dict(revision='new',details=result['details'],expires=time.time()+10,
                               members=[dict(included=False,label='A < B',additional=23,reason='possible')]))
         control=window57.evidence.get_last_child()
@@ -183,6 +220,10 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
             window57.chat_send.emit('clicked')
             window57.chat_send.emit('clicked')
             command.assert_called_once_with('hybrid',dict(action='confirm',ticket='new-token'))
+            window57.show_hybrid_review(dict(plan,ticket='general', confirmAction='confirm-gen',review=[]))
+            assert window57.chat_review.get_expanded()
+            window57.chat_send.emit('clicked')
+            command.assert_called_with('hybrid', dict(action='confirm-gen',ticket='general'))
             window57.show_hybrid_review(dict(plan,expires=1))
             assert not window57.chat_review.get_visible()
         prefs.set_uint("unhelpful-count", 2)
@@ -250,11 +291,25 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         window.question.set_text('Synthetic')
         window.ask('search')
         sent.assert_called_with('hybrid', {'action':'search', 'question':'Synthetic'})
+        assert window.question.get_text() == ''
+        assert window.edit_question.get_visible()
+        window.edit_question.emit('clicked')
+        assert window.question.get_text() == 'Synthetic'
         window.question.set_text('Revised')
         sent.assert_called_with('hybrid', {'action':'cancel'})
         window.ask('summary')
-        sent.assert_called_with('hybrid', {'action':'summary','question':'Summarize my activities'})
+        sent.assert_called_with('hybrid', {'action':'search','question':'Summarize today'})
         window.cancel_question()
+        window.display_reply(dict(hybridReply=dict(state='answered', message='First answer')))
+        sent.reset_mock()
+        window.question.set_text('Follow-up')
+        sent.assert_not_called()
+        assert window.response.get_text() == 'First answer'
+        window.question.set_text('')
+        for action, page in [('open_note_settings', window.main_page), ('open_reminders', window.reminders_page)]:
+            window.display_reply(dict(hybridReply=dict(state='blocked', actions=[action])))
+            window.reply_buttons.get_first_child().emit('clicked')
+            assert window.get_visible_page() == page
         window.set_visible_page(window.observation_page)
         settle()
         sent.assert_called_with('app-page', {'visible': True})

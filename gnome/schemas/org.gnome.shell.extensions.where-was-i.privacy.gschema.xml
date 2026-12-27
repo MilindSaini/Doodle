@@ -46,6 +46,11 @@
     </key>
     <key name="hybrid-summaries" type="b"><default>false</default></key>
     <key name="hybrid-sharing" type="b"><default>false</default></key>
+    <key name="general-cloud-text" type="b"><default>false</default></key>
+    <key name="share-notes-cloud" type="b"><default>false</default></key>
+    <key name="ollama-auto-model" type="s"><default>''</default></key>
+    <key name="credential-revision" type="s"><default>''</default></key>
+    <key name="ollama-auto-local" type="b"><default>false</default></key>
     <key name="brief-answers" type="b"><default>false</default></key>
     <key name="count-feedback" type="b"><default>false</default></key>
     <key name="useful-count" type="u"><default>0</default></key>

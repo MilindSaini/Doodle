@@ -172,7 +172,10 @@ class Subjects(unittest.TestCase):
             r=self.ask('How long on photography?')
             self.assertEqual(r['measurement']['seconds'],194)
             self.assertIn('Keyword',r['answer']['fallback'])
-            self.assertNotIn('ticket',r)
+            # Search fallback is separate from the selected answer writer.
+            self.assertIn('ticket',r)
+            self.assertNotIn('194',r['preview'])
+            self.assertEqual(r['reply']['state'], 'review')
             self.c.ask('cancel')
         self.c.http.assert_not_called()
 

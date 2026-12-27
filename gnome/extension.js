@@ -147,7 +147,15 @@ export default class WhereWasI extends Extension {
             this._workAction('unmark', this._view?.mark?.event_id));
         quick.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('AI summary'));
         this._summary = row('', quick);
-        quick.addAction('Review AI summary…', () => this._phase?.open(true));
+        quick.addAction('Summarize my day', () => {
+            const panel = this._phase;
+            if (!panel)
+                return;
+            if (!this._character?.active || !this._character.settings.get_boolean('bubbles'))
+                panel.open(true);
+            else
+                panel.question({action: 'search', question: 'Summarize today'});
+        });
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const observation = new PopupMenu.PopupSubMenuMenuItem('Observation & app access');
         menu.addMenuItem(observation);
@@ -486,7 +494,7 @@ export default class WhereWasI extends Extension {
             Main.overview.visible ? 'overview' : !this._idleWatch ? 'no_monitor' : 'focus_changed');
         this._phase.pulse(uncertain || Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
-        if (this._phase.settingsOnly)
+        if (this._phase.settingsOnly && !this._phase.questionPending && !this._phase.questionResult?.independent)
             this._phase.stopQuestion();
         this._phase.activityRequest++;
         this._phase.badge = null;

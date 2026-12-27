@@ -21,6 +21,9 @@ def controls(provider, profile):
                   ('temperature', 'max_tokens', 'paid')})
     if provider == 'ollama':
         params['options']['num_ctx'] = 2048
+        params['options']['num_predict'] = min(400, params['options']['num_predict'])
+    else:
+        params['max_tokens'] = min(640,params['max_tokens'])
     return {k: v for k, v in params.items() if k in
             ('provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs')}
 
@@ -136,6 +139,18 @@ def nvidia_catalogue(client, model, key, previous):
     return dict(salt=salt, tag=binding(salt), expires=time.monotonic()+CATALOGUE_TTL), 'checked'
 
 
+def dispatch_allowed(job, key=None):
+    # Only the private subprocess transport has a parent. In-process tests
+    # supply fake adapters and do not run a second GLib event loop.
+    if job.get('dispatch_gate'):
+        if key and credentials.lookup(job['provider']) != key:
+            return False
+        print('{"dispatch":true}', flush=True)
+        if sys.stdin.readline(8) != 'yes\n':
+            return False
+    return time.monotonic() < job['deadline'] and cfg.load() == job['config']
+
+
 def confirm(job):
     provider, profile = job['provider'], job['profile']
     model = profile['model']
@@ -147,16 +162,17 @@ def confirm(job):
     receipt = None
 
     def authorized(_):
-        return time.monotonic() < job['deadline'] and cfg.load() == job['config']
+        # dispatch_allowed still checks the deadline just before transmission.
+        return (sent or time.monotonic() < job['deadline']) and cfg.load() == job['config']
 
     def transport(url, payload, key=''):
-        nonlocal error, sent, receipt
+        nonlocal error, outcome, sent, receipt
         require(url == CHAT[provider] and payload.decode() == job['payload'])
         try:
             if provider == 'ollama':
                 require(not key)
                 verify_local(model, 'completion')
-                if not authorized(None):
+                if not dispatch_allowed(job, key):
                     raise InvalidReview()
                 sent = True
                 begin = time.monotonic()
@@ -164,7 +180,9 @@ def confirm(job):
                     return client.call('/api/chat', payload)
                 finally:
                     metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
-            require(provider in ('nvidia', 'openrouter') and credentials.valid(key))
+            require(provider in ('nvidia', 'openrouter'))
+            if not credentials.valid(key):
+                raise RequestError('Key rejected')
             client.lookup = lambda: key
             begin = time.monotonic()
             if provider == 'nvidia':
@@ -173,7 +191,7 @@ def confirm(job):
                 client.get_capabilities(model)
                 metrics['catalogue'] = 'checked'
             metrics['catalogue_ms'] = int((time.monotonic()-begin)*1000)
-            if not authorized(None):
+            if not dispatch_allowed(job, key):
                 raise InvalidReview()
             sent = True
             begin = time.monotonic()
@@ -193,8 +211,9 @@ def confirm(job):
                 'Access denied': 'auth_error',
                 'Credits required': 'quota_error',
                 'Model missing from catalogue': 'model_missing',
+                'model missing': 'model_missing',
                 'Endpoint or model unavailable': 'transport_error',
-            }.get(error, 'transport_error')
+            }.get(error, 'auth_error' if 'verification blocked' in error else 'transport_error')
             raise
 
     # Reconstitute the frozen preview from the service's private pipe. No client
@@ -240,10 +259,134 @@ def confirm(job):
                 warning=error or result.warning, **meta)
 
 
+def generate(job):
+    """Purpose-specific generation worker for general, draft, and personal contracts."""
+    from . import answer_contracts as contracts
+    provider, profile = job['provider'], job['profile']
+    model = profile['model']
+    contract = job['contract']
+    client = adapter(provider, **profile)
+    error = outcome = ''
+    sent = False
+    metrics = {}
+    receipt = None
+
+    def authorized():
+        return time.monotonic() < job['deadline'] and cfg.load() == job['config']
+
+    raw_payload = job['payload'].encode('utf-8')
+    rows = [Evidence(**r) for r in job.get('rows', ())]
+    expected_bytes = contracts.build_payload(
+        contract=contract,
+        model=model,
+        question=job['question'],
+        controls=controls(provider, profile),
+        source_text=job.get('source_text', ''),
+        records=rows, brief=job.get("brief",False),
+    )
+    require(raw_payload == expected_bytes)
+
+    try:
+        if not authorized():
+            return dict(source=provider, sent=False, outcome='revoked', warning='Settings changed before sending.', metrics=metrics)
+        if provider == 'ollama':
+            verify_local(model, 'completion')
+            if not dispatch_allowed(job):
+                return dict(source=provider, sent=False, outcome='revoked', warning='Settings changed before sending.', metrics=metrics)
+            sent = True
+            begin = time.monotonic()
+            try:
+                response = client.call('/api/chat', raw_payload)
+            finally:
+                metrics['generation_ms'] = int((time.monotonic() - begin) * 1000)
+            content = ((response or {}).get('message') or {}).get('content', '')
+        else:
+            key = credentials.lookup(provider)
+            require(provider in ('nvidia', 'openrouter'))
+            if not credentials.valid(key):
+                return dict(source=provider, sent=False, outcome='auth_error', warning='Key rejected', metrics=metrics)
+            client.lookup = lambda: key
+            begin = time.monotonic()
+            if provider == 'nvidia':
+                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))
+            else:
+                client.get_capabilities(model)
+                metrics['catalogue'] = 'checked'
+            metrics['catalogue_ms'] = int((time.monotonic() - begin) * 1000)
+            if not dispatch_allowed(job, key):
+                return dict(source=provider, sent=False, outcome='revoked',
+                            warning='Settings changed before sending.', metrics=metrics)
+            sent = True
+            begin = time.monotonic()
+            try:
+                response = client.call('/chat/completions', raw_payload)
+            finally:
+                metrics['generation_ms'] = int((time.monotonic() - begin) * 1000)
+            choices = (response or {}).get('choices') or []
+            content = ((choices[0].get('message') or {}).get('content', '')) if choices else ''
+    except TimeoutError:
+        return dict(source=provider, sent=sent, outcome='timeout', warning='Provider timed out',
+                    metrics=metrics, catalogue=None)
+    except RequestError as exc:
+        error = str(exc)
+        outcome = {
+            'Rate limited': 'rate_limited',
+            'Key rejected': 'auth_error',
+            'Access denied': 'auth_error',
+            'Credits required': 'quota_error',
+            'Model missing from catalogue': 'model_missing',
+            'model missing': 'model_missing',
+            'Endpoint or model unavailable': 'transport_error',
+        }.get(error, 'auth_error' if 'verification blocked' in error.casefold() else 'transport_error')
+        return dict(source=provider, sent=sent, outcome=outcome, warning=error,
+                    metrics=metrics, catalogue=None)
+    except (ValueError, KeyError, TypeError, OSError):
+        return dict(source=provider, sent=sent,
+                    outcome='unknown_dispatch' if sent else 'transport_error',
+                    warning='Provider unavailable', metrics=metrics, catalogue=None)
+
+    started = time.monotonic()
+    if contract == 'general':
+        ok, msg, unc, out_code = contracts.validate_general(content)
+        metrics['validation_ms'] = int((time.monotonic() - started) * 1000)
+        return dict(source=provider, sent=sent, outcome=out_code, message=msg if ok else '',
+                    uncertainty=unc if ok else '', metrics=metrics,
+                    catalogue=receipt if sent and ok else None)
+    if contract == 'draft':
+        ok, draft, unc, out_code = contracts.validate_draft(content, source_text=job.get('source_text', ''))
+        metrics['validation_ms'] = int((time.monotonic() - started) * 1000)
+        return dict(source=provider, sent=sent, outcome=out_code, draft=draft if ok else '',
+                    uncertainty=unc if ok else '', metrics=metrics,
+                    catalogue=receipt if sent and ok else None)
+    if contract == 'personal' and job.get('source_text'):
+        from doodle_hybrid.topics import narration
+        note = Evidence('e1', int(time.time()), job['source_text'], True)
+        ok, parsed, code = contracts.validate_personal(content, allowed_aliases={'e1'})
+        if ok:
+            try:
+                narration(dict(interpretations=[dict(text=parsed['message'], evidence=['e1'])],
+                               suggestion=None), {'e1':note})
+            except ValueError:
+                ok, code = False, 'unverified'
+        return dict(source=provider, sent=sent, outcome=code, message=parsed['message'] if ok else '',
+                    metrics=metrics, catalogue=receipt if sent and ok else None)
+    aliases = {f'e{i}': r.ref for i, r in enumerate(rows[:4], 1)}
+    ok, parsed, out_code = contracts.validate_personal(content, allowed_aliases=set(aliases))
+    metrics['validation_ms'] = int((time.monotonic() - started) * 1000)
+    return dict(source=provider, sent=sent, outcome=out_code,
+                personal=parsed if ok else None, metrics=metrics,
+                catalogue=receipt if sent and ok else None)
+
+
 if __name__ == '__main__':
     try:
         job = json.loads(sys.stdin.readline(524288))
-        reply = confirm(job) if job['action'] == 'confirm' else rank(job)
+        if job['action'] == 'confirm':
+            reply = confirm(job)
+        elif job['action'] == 'generate':
+            reply = generate(job)
+        else:
+            reply = rank(job)
     except Exception:
         reply = {'status': 'Review unavailable'}
     print(json.dumps(reply), flush=True)

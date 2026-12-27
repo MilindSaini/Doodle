@@ -27,3 +27,19 @@ class Credentials(unittest.TestCase):
         store.side_effect = ImportError
         with self.assertRaises(ImportError):
             credentials.configure('set')
+
+    @patch('companion.credentials.store')
+    def test_nvidia_lookup_fallback_keeps_provider_scope(self, store):
+        api = Mock()
+        attrs = {'provider': 'nvidia'}
+        store.return_value = api, 'schema', attrs
+        api.password_lookup_sync.return_value = None
+        lookup = api.Service.get_sync.return_value.lookup_sync
+        key = 'nvapi-' + 'x'*32
+        lookup.return_value.get_text.return_value = key
+        self.assertEqual(credentials.lookup('nvidia'), key)
+        lookup.assert_called_once_with('schema', attrs, None)
+        lookup.return_value.get_text.return_value = 'invalid'
+        self.assertIsNone(credentials.lookup('nvidia'))
+        lookup.return_value = None
+        self.assertIsNone(credentials.lookup('nvidia'))

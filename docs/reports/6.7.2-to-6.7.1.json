@@ -1,0 +1,394 @@
+{
+  "companion/service.py": {
+    "changes": [
+      [
+        259,
+        260,
+        "        view['build'] = '6.7.1'\n"
+      ]
+    ],
+    "from": "b72cb71736942aea97460d2c8c5cd98daf73242689ca28d99abd3b28b5adbc7c",
+    "to": "dd6239033d27b170610338deb3d7be0ec633993cf7f2516d5e672253c5a3c212"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 30\n"
+      ]
+    ],
+    "from": "c4d0d01bc367cd2ffde14634a166db49ef1b2a2ff14402565cd891e66c1d1806",
+    "to": "a1a1b517194b7973a53a373969f679078edf462ad431f06b287961f1b5c51dca"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        464,
+        466,
+        ""
+      ],
+      [
+        468,
+        469,
+        "            Math.max(1, Math.min(90000, Math.floor(remaining))), () => {\n"
+      ],
+      [
+        722,
+        723,
+        "        const active = v?.build === '6.7.1' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        853,
+        854,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.1')\n"
+      ],
+      [
+        904,
+        905,
+        "        if (hard && o._view?.build === '6.7.1' && this.enabled())\n"
+      ],
+      [
+        922,
+        923,
+        "            v.build !== '6.7.1' || v.session !== r.request.session ||\n"
+      ],
+      [
+        989,
+        990,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.1')\n"
+      ],
+      [
+        991,
+        992,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.1')\n"
+      ],
+      [
+        1323,
+        1324,
+        "        this.focusHome = !(summary || this.focusQuestion || this.focusAnswers ||\n"
+      ],
+      [
+        1433,
+        1434,
+        "            if (!v || v.build !== '6.7.1' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1435,
+        1436,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.1' ? 'unavailable' :\n"
+      ],
+      [
+        1550,
+        1551,
+        "            shellBuild: '6.7.1',\n"
+      ],
+      [
+        1556,
+        1558,
+        ""
+      ],
+      [
+        1572,
+        1573,
+        "        this.focusHome = this.focusAnswers = this.focusMemory = false;\n"
+      ]
+    ],
+    "from": "2eb8d37246a0a056ff0d5f567974839db6c2b1e1e4cf9dd0f3b8d1200458fec3",
+    "to": "cd3c85e5ebd1d9d966594e05f7393e4f942e81b20fda6aa58f949262d1a41871"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        176,
+        178,
+        ""
+      ],
+      [
+        193,
+        202,
+        "        self.destinations['Reminders'].set_subtitle('Return \u00b7 ' + p.get_string('return-assistance')\n            + ' \u00b7 Away \u00b7 ' + p.get_string('away-assistance'))\n"
+      ],
+      [
+        474,
+        475,
+        "                subtitle='Separate opt-in for sending a selected note online with fresh review.')\n"
+      ],
+      [
+        593,
+        600,
+        ""
+      ],
+      [
+        635,
+        637,
+        "        for row, signal in [(self.question, 'changed'), (self.interval, 'notify::selected'),\n                            (self.scope_goal, 'notify::active')]:\n"
+      ],
+      [
+        639,
+        666,
+        ""
+      ],
+      [
+        706,
+        709,
+        ""
+      ],
+      [
+        754,
+        759,
+        ""
+      ],
+      [
+        835,
+        836,
+        ""
+      ],
+      [
+        874,
+        875,
+        ""
+      ],
+      [
+        876,
+        888,
+        ""
+      ],
+      [
+        1210,
+        1213,
+        "                self.away_choice.set_visible(shell == '6.7.1' and service == '6.7.1')\n            versions = f'Settings 6.7.1 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.1' or (message.get('view') and service != '6.7.1'):\n"
+      ],
+      [
+        1229,
+        1233,
+        ""
+      ],
+      [
+        1468,
+        1469,
+        "                'Optional local reminders. Observation and history permissions are separate.')\n"
+      ]
+    ],
+    "from": "c5f672937b2f580526a3c5ba49f6b04d0e775b0a0bcd07cbd47a4549be6f9a7b",
+    "to": "9ab78fbad684fb1902e94e5000f0b21b1dcaec6685abb6224226153c508b5638"
+  },
+  "gnome/character/conversation.js": {
+    "changes": [
+      [
+        367,
+        371,
+        ""
+      ],
+      [
+        406,
+        410,
+        ""
+      ],
+      [
+        621,
+        626,
+        ""
+      ]
+    ],
+    "from": "fc867d2f9eb8123c33a0ec875d57cf3162e48c4e40923d438766b1a42c8c4d57",
+    "to": "f0271a0fcd71bd5739121148f69a7230fda621eef272ffda1bc9b600f2d31971"
+  },
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        17,
+        18,
+        "from .conversation_state import ConversationState\n"
+      ],
+      [
+        519,
+        521,
+        "            expires=min(turn.expires_wall, time.time() + 90),\n"
+      ],
+      [
+        544,
+        547,
+        "            acts = ['change_model', 'open_settings']\n            if decision.can_use_builtin_once:\n"
+      ],
+      [
+        651,
+        652,
+        "    def _authorized(self, plan):\n"
+      ],
+      [
+        656,
+        658,
+        "                and decision.mode not in ('blocked', 'builtin') and time.monotonic() < plan['deadline']\n"
+      ],
+      [
+        703,
+        704,
+        "            if not self._authorized(plan):\n"
+      ],
+      [
+        969,
+        970,
+        ""
+      ],
+      [
+        1002,
+        1003,
+        "    def arm(self, expiry):\n"
+      ],
+      [
+        1006,
+        1010,
+        "        self.context['deadline'] = time.monotonic() + min(90, expiry-time.time())\n"
+      ],
+      [
+        1125,
+        1126,
+        "                        self._remember_note(ref, text, expiry)\n"
+      ],
+      [
+        1127,
+        1128,
+        "                            expires=min(expiry or time.time()+90, time.time()+90),\n"
+      ],
+      [
+        1144,
+        1146,
+        "                    msg = ('I can\u2019t set exact-time alarms yet. '\n                           'I can save a note or remind you when you return or switch away.')\n"
+      ],
+      [
+        1148,
+        1149,
+        "                                             actions=('save_note',))))\n"
+      ],
+      [
+        1190,
+        1191,
+        "                                self._remember_note(refs[0],note,expiry)\n"
+      ],
+      [
+        1193,
+        1195,
+        "                                self.conversation.start_turn(question=raw_q, task='note_choices',source_kind='note',\n                                    evidence_refs=refs, expires_wall=min([time.time()+600]+[g['expires_at'] for g in saved_hits]))\n"
+      ],
+      [
+        1198,
+        1199,
+        "                            expiry = min([time.time()+90] + [g['expires_at'] for g in saved_hits])\n"
+      ],
+      [
+        1577,
+        1578,
+        "            self.arm(time.time()+90)\n"
+      ],
+      [
+        2177,
+        2178,
+        "        out = dict(status=status, facts=facts, expires=expiry, suggestion=answer.suggestion,\n"
+      ],
+      [
+        2272,
+        2275,
+        ""
+      ],
+      [
+        2375,
+        2378,
+        ""
+      ],
+      [
+        2379,
+        2382,
+        "        self.worker.authorize = permitted_now\n        self.run(dict(action='confirm', deadline=c['deadline'], provider=plan.provider,\n"
+      ]
+    ],
+    "from": "9f14ca3ee7ca316d53f9ea2c7fa2a1f3f085c41c86b8ddacadc82851dd1ccf50",
+    "to": "3d9ed50f11b490c04a1018ae5af9dfff9abe2bacc9e9f57b1941bf9761e84d60"
+  },
+  "companion/hybrid_worker.py": {
+    "changes": [
+      [
+        164,
+        166,
+        "        return time.monotonic() < job['deadline'] and cfg.load() == job['config']\n"
+      ]
+    ],
+    "from": "2fb9eec4dee620776790bb14fa9207a43b005270706a7d8f553b68e18ce3d517",
+    "to": "33ff601e17a047049d9d77d1db11dda3b7fe525fa34a28446a022911d10cb713"
+  },
+  "companion/answers.py": {
+    "changes": [
+      [
+        228,
+        233,
+        "    return words - FILLER - {'latest','where','are','be','preparing','planning','practicing','subject'} - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',\n"
+      ]
+    ],
+    "from": "98a475f851b76e464e1cbbaacd7e128a56a48847b06c15e3ecbd9a1477354dc3",
+    "to": "ceb5394d5c5c01f6c430675986953dc186b7f3649607f6193850948489817fb4"
+  },
+  "companion/bge_worker.py": {
+    "changes": [
+      [
+        106,
+        106,
+        "    ordered=([topic] if topic else [])+labels\n    texts=list(dict.fromkeys(ordered))\n    batch=tok.encode_batch(texts,add_special_tokens=True)\n    values={'input_ids':[t.ids for t in batch],'attention_mask':[t.attention_mask for t in batch],\n            'token_type_ids':[t.type_ids for t in batch]}\n"
+      ],
+      [
+        115,
+        140,
+        "    feed={n.name:np.asarray(values[n.name],dtype=types[n.type]) for n in session.get_inputs()}\n    require({'input_ids','attention_mask'}<=feed.keys())\n    names={n.name for n in session.get_outputs()}\n    key='last_hidden_state' if 'last_hidden_state' in names else 'sentence_embedding'\n    require(key in names)\n    y=np.asarray(session.run([key],feed)[0],dtype=np.float32)\n    if key=='last_hidden_state':\n        require(y.shape==(len(texts),len(batch[0].ids),384))\n        y=y[:,0,:]\n    require(y.shape==(len(texts),384) and np.isfinite(y).all())\n    norms=np.linalg.norm(y,axis=1,keepdims=True)\n    require(np.isfinite(norms).all() and (norms>0).all())\n    vectors=dict(zip(texts,y/norms))\n"
+      ],
+      [
+        144,
+        145,
+        "                truncated=sum(bool(t.overflowing) for t in batch),\n"
+      ]
+    ],
+    "from": "655f53b7332302dd4e1410bc3209ae4c3c92a532e15b3802932511ce3b9957e4",
+    "to": "699f09dfce4ab67348f25d0f028dda1e47682fd5fb080235deb3e37b98323760"
+  },
+  "doodle_hybrid/discovery.py": {
+    "changes": [
+      [
+        194,
+        195,
+        "            proposals.append((affinity-max(0,competitor),support[1],n,i))\n"
+      ],
+      [
+        199,
+        202,
+        "    # related to one another. Resolve strongest contrast first. Other\n    # proposals may veto an addition, never supply its missing support.\n"
+      ],
+      [
+        324,
+        355,
+        ""
+      ]
+    ],
+    "from": "716abe169b6711633e9647d30b8c3585c278d8a8ca1e558edfe8f3b7ef82c94f",
+    "to": "8d74a93f0012cba94b716adba91d20911309b2262e1620dd9869c9adb5fd0ef1"
+  },
+  "companion/replies.py": {
+    "changes": [
+      [
+        6,
+        7,
+        ""
+      ]
+    ],
+    "from": "6118214bcac1f34145c0e2adb48421cadf731aa7a32d14ee2aac97c14718f8d6",
+    "to": "b4ec2f4dacb145044fd263c6ed293593fa01393f8515f0a9695d2c47ae03eced"
+  },
+  "companion/answer_policy.py": {
+    "changes": [
+      [
+        220,
+        223,
+        "                                  warning='Sending manual notes online is off. Enable it in Answers or use Built-in once.',\n"
+      ]
+    ],
+    "from": "5ceb2a8151654441a5d5950e2cfb5ec141a571611adb9217a665d5c7ce580bdd",
+    "to": "e487900fa7460384c95929a6ae81bbafe870946982e44593c5676abe5c3e0049"
+  }
+}

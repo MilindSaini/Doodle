@@ -1,6 +1,60 @@
-# Doodle 6.5.0 · owner checklist
+# Doodle 6.7.2 · owner checklist
 
-Complete the [installed desktop checks](#installed-desktop-checks) after updating.
+Read the [release results](reports/phase-6-7-2.md) before enabling a provider. The following desktop steps are for the owner alone.
+
+## Phase 6 owner checks
+
+Keep a copy of this checkout, including untracked source and the reverse deltas. Run the checkout checks below. Save your work and choose **Pause observation** to retain saved history. An update restarts the service and clears RAM-only notes and live recall.
+
+```bash
+cd ~/Programs/Doodle
+bash doctor.sh
+```
+
+If an installed file is unrecognized, stop and follow [recovery](../README.md#update-failed-or-an-installed-file-was-modified). If the installation is recognized and you are ready to update, run the following.
+
+```bash
+bash update.sh
+```
+
+Sign out and back in. Then check the running components.
+
+```bash
+cd ~/Programs/Doodle
+bash doctor.sh
+gnome-extensions info where-was-i@companion.local
+systemctl --user status where-was-i.service --no-pager
+```
+
+Expect extension 31 and build 6.7.2. Check that existing access, writer, history and reminder settings match the choices made before the update.
+
+### First checks after the update
+
+1. Open the **Session** page, ask “Show my notes” with a harmless session note available, and check that the entry clears. After two minutes the answer should still be readable. Type a follow-up, clear that draft and use the pencil to restore the last question. Clear the conversation and verify that the pencil disappears.
+2. With an already configured writer requiring review, open a preview. Wait over 90 seconds. Verify you cannot send the old preview. Prepare another, edit the question and verify the previous approval disappears. You can do all these checks without sending anything.
+3. For a voluntary online check, use a fresh approved request, review every field and choose **Send once** only if the cost and contents are acceptable. Keep the answer open for two minutes and check the writer in both views. Click **Retry** and cancel the new preview. A lock, reset, source expiry or permission change can end a turn early.
+4. For local BGE, use an approved app and a topic you have never tried. Record three related titles and two unrelated ones, including one that shares a word. Ask about the topic by name, paraphrase it, then ask “How long did I spend on it?” Check each included title and its seconds under **How do you know?** Compare the total with recorded foreground time.
+5. With a hosted writer selected and manual note sharing off, save a harmless session note and ask “Turn that into an email”. **Note sharing** should open the correct setting without changing it. Ask “Remind me in ten minutes”. **Reminders** should show the available modes without scheduling an alarm. Use the [quick test](../README.md#quick-test) to check the quiet dot, then restore your preferred mode.
+
+### Wider checks
+
+1. While paused, type “Ask whether the hall has chairs.” Preview it, save for this session and ask “Show my notes”. Verify that clearing the conversation leaves the note, and that restarting the service removes it. Then make two more session notes and enable saving. Verify neither has become persistent. Save only the second one on this computer and check that it survives a restart alongside existing activities. The first should disappear.
+2. Test an approved editor with multiple five-second visits and ten minutes of normal use. Compare stable observations, committed intervals, idle time and unknown gaps in Diagnostics. Test private and unrecognized windows with harmless labels in a disposable desktop account. Record browser versions and any uncertain privacy behavior.
+3. Try Built-in, then a verified offline chat writer. Ask “What is a terrarium?” and a question about one selected note. Check the wording, actual model, **Retry**, **Stop** and the exact local time line. Verify inference at the runtime separately. No online test is needed for these steps.
+4. Only with separate approval for a possible charge, review a fictional online question, cancel and verify zero sends. Approve one fresh preview only if authorized. Retry should open another preview. Cancel it.
+5. Check return and explicitly separated away reminders, quiet hours, mute, a break, Undo and same-title windows. Review must stay local. Ask about the mark and verify its identity. Count useful, false and missed cues without retaining titles.
+6. Test hidden-character keyboard access, screen reader names, Escape, IME composition, 100%, 150% and 200% text, reduced motion, focus return, Overview, fullscreen, locking, suspend, reconnect and physical monitors. Observe whether four of five new testers can save and recall a first note within a minute.
+
+### Roll back to the incoming build
+
+Pause and save work first. Keep the same checkout and verified package files. Run as the desktop user.
+
+```bash
+cd ~/Programs/Doodle
+/usr/bin/python3 -Bs manage.py rollback-v30
+```
+
+Sign out and in again. Repeat the doctor, extension and service checks. Expect extension 30 and build 6.7.1. A source difference from this checkout is expected. Confirm saved notes, history preferences and access. Leave hosted and automatic local generation off when evaluating the older build. Rollback restores runtime files and leaves data in place. It cannot recover deleted or expired items or retract earlier transmissions.
 
 ## 1. Check the checkout before updating
 
@@ -52,17 +106,17 @@ gnome-extensions info where-was-i@companion.local
 systemctl --user is-active where-was-i.service
 ```
 
-Look for extension version 26, an active extension and service, and matching files. If the extension is disabled, use `gnome-extensions enable where-was-i@companion.local`. After starting observation, check that Settings, Shell and service all show 6.5.0.
+Look for extension version 31, an active extension and service, and matching files. If the extension is disabled, use `gnome-extensions enable where-was-i@companion.local`. After starting observation, check that Settings, Shell and service all show 6.7.2.
 
 ## 3. Confirm long and short visits
 
 Use harmless local documents. Keep hosted sharing off and close unrelated windows. Saved title history is plaintext. Reducing an existing permission can delete the affected saved history. Use a separate test account if you need to change existing permissions without affecting that history.
 
 1. Open a fictional `River postcard.txt` in Text Editor and `Summer postcard.rtf` in LibreOffice Writer. Open Settings from the Doodle panel.
-2. Under **Observation → Refresh open apps**, set each editor to **Titles**. A temporary panel grant alone permits live observation only.
-3. Under **History**, enable **Keep activity on this device for 7 days** and **Save permitted titles and verified labels**. Changes pause capture. Under Observation, choose **Start · include titles** using saved access and close Settings.
+2. Under **Memory → Refresh open apps**, set each editor to **Titles**. A temporary panel grant alone permits live observation only.
+3. Under **History**, enable **Keep activity on this device for 7 days** and **Save permitted titles and verified labels**. Changes pause capture. Under Memory, choose **Start · include titles** using saved access and close Settings.
 4. If you prefer the panel, start there with **Observation & app access → Start fresh · include titles** instead. Use the first editor actively for 40 seconds, then switch directly to the second for 40 seconds. Switch to Doodle Settings to finish the second visit.
-5. Before pausing, check **Session → Last observed**, **Observation → Refresh health**, then **History → Show day** for today. Expect both fictional titles. Evaluate the newest entries to avoid confusing earlier attempts with this run.
+5. Before pausing, check **Session → Last observed**, **Help → Diagnostics → Refresh health**, then **History → Show day** for today. Expect both fictional titles. Evaluate the newest entries to avoid confusing earlier attempts with this run.
 6. Repeat with **two new filenames** for five seconds each. Switch away to finish the last visit. Allow a few seconds for the writer and refresh. Expected duration is measured foreground time after stabilization, with milliseconds retained until the total is rounded for display. A five-second display may contribute four seconds. A second fresh observation can save an early checkpoint. The boundary and 30-second checkpoint extend the same interval.
 
 In Ask Doodle, choose today's saved history. Ask “How long did I spend on River postcard.txt?” and compare the answer with the saved foreground intervals for that file. A History entry like `River postcard.txt [link] - Text Editor` should be searchable. The folder should remain hidden. The local filename can appear under **Why?** but should be absent from the evidence in a chat review. Use a fresh filename if you already have similar visits today. Check the selected day, app permissions and title saving before assuming that a missing result is a model problem.
@@ -82,7 +136,7 @@ Health is a snapshot of one live session. Pausing or starting fresh resets it. N
 
 Use the [5.8.5 replay table](reports/phase-5-8-5-replay.csv) for the short titles. Start with Q4 and Q7. Then try Q5, Q6 and X2 separately. For an uncertain result, open **Why?**, select the intended visits with **Include** and check duration and first-seen follow-ups. Record the automatic answer before making any changes. Keep the same time scope. Use only fictional records.
 
-Under **Settings → AI Models → Activity questions**, choose **BGE Small English (local)** and **Check local readiness**. Leave hosted reasoning off. Start a fresh title session after changing permissions. Alternate the two approved editors, using the following new fictional documents in order for about 10 seconds each.
+Under **Settings → Answers**, choose **BGE Small English (local)** and **Check local readiness**. Leave hosted reasoning off. Start a fresh title session after changing permissions. Alternate the two approved editors, using the following new fictional documents in order for about 10 seconds each.
 
 1. Kayak fittings.txt
 2. Radio guide.txt
@@ -121,7 +175,7 @@ bash doctor.sh
 bash update.sh
 ```
 
-2. Sign out and back in. Run `bash doctor.sh`, `gnome-extensions info where-was-i@companion.local` and `systemctl --user status where-was-i.service --no-pager`. Confirm one service instance and version 26. Verify the configured startup preference.
+2. Sign out and back in. Run `bash doctor.sh`, `gnome-extensions info where-was-i@companion.local` and `systemctl --user status where-was-i.service --no-pager`. Confirm one service instance and version 31. Verify the configured startup preference.
 3. Use a disposable account. For Chrome and Firefox separately open Privacy/Public.html normally. Open a private window first, verify its indicator, then use Open File for Privacy/Second.html. Alternate for 15 seconds and repeat rapidly. Repeat with temporary All Apps. Check bubble, previous place, history and corrections without querying the private title. Record selective pass, conservative suppression, blocked or failed for each browser. App-only suppression is expected. If Juniper Lantern Schedule appears anywhere, pause immediately and keep sharing off.
 4. With saved title access and history enabled alternate Warmup/River postcard.txt and Warmup/Summer postcard.rtf ten times each at about five seconds. Add a 60-second control, then switch away. Compare observed, approved, saved and displayed durations. Record the 54 documents by app if practical.
 5. Open Invitation designs, Laptop recycling, Banquet hall quotes and Guest list spreadsheet in order. Ask “Which activities might be related?” and “What connects these activities?” in fresh conversations. Record accepted and Possible visits. Under Why? include the venue if needed, ask “How long did I spend on it?”, exclude and Undo. Check unique duration changes, keyboard navigation and typing focus.
@@ -130,7 +184,7 @@ bash update.sh
 
 ## Return assistance
 
-1. Confirm version 26 and 6.5.0 in the panel and service. Verify Off on a clean install and an upgrade. Test manual recall with AI and history disabled. Complete the privacy checks above first. Stop observation if any protected title appears.
+1. Confirm version 31 and 6.7.2 in the panel and service. Verify Off on a clean install and an upgrade. Test manual recall with AI and history disabled. Complete the privacy checks above first. Stop observation if any protected title appears.
 2. On a disposable desktop use a harmless native editor. Enable only its approved selected-label access and one other permitted window. Choose Test quietly. Start fresh with titles, select a known tab, let it settle, mark it and add a fictional next step. A weak identity means use manual recall. Never grant extra browser access to make this work.
 3. Work actively elsewhere for over ten minutes without idle, lock, overview or permission changes. Return to the original tab for five seconds. Open Desktop and refresh counts. Expect one would_show and zero shown. Repeat separately below ten minutes and with a different tab. Expect no new would_show.
 4. Only after these pass, try Show a quiet reminder on a fresh run. Verify one static dot, retained editor focus, no automatic text and keyboard access through the panel. Review the approved place, note and Why. Test Escape, outside click, Later, Dismiss and Off separately. Check ordinary recall during cooldown.
@@ -147,7 +201,7 @@ bash update.sh
 
 ### Broader observation switch
 
-With synthetic documents, enable **Observation → Broader observation · this session**. Check that observation restarts and the previous live marker disappears. Start Quick test and mark a **Window ready** item. Move to a second eligible window for 15 active seconds, then return to the first for three stable seconds. Expect a window-specific Review in visible mode. Try a second window with an identical title and check that it cannot trigger the first window’s reminder. Verify Ignore, explicit App only and private-window rejection. Use fictional browser and terminal titles to check temporary display. Confirm they disappear after pause and stay out of saved history and provider previews. Turn the switch off and check that observation pauses and the next normal start restores the prior scope.
+With synthetic documents, enable **Memory → Broader observation · this session**. Check that observation restarts and the previous live marker disappears. Start Quick test and mark a **Window ready** item. Move to a second eligible window for 15 active seconds, then return to the first for three stable seconds. Expect a window-specific Review in visible mode. Try a second window with an identical title and check that it cannot trigger the first window’s reminder. Verify Ignore, explicit App only and private-window rejection. Use fictional browser and terminal titles to check temporary display. Confirm they disappear after pause and stay out of saved history and provider previews. Turn the switch off and check that observation pauses and the next normal start restores the prior scope.
 
 ## Phase 6.4 owner checks
 
@@ -164,20 +218,20 @@ Run `TMPDIR=/dev/shm bash test.sh --away` for the isolated Shell case. The [rele
 
 Use fictional documents and existing approved apps. Verify the Phase 6.4 checks first. Keep hosted sharing off. A separate desktop account is safest for changing grants or testing private windows. Record your original preferences before testing.
 
-1. Confirm extension 26, Settings and service 6.5.0. Check your original grants, startup choice, reminder modes, history and marker behavior. A fresh install has both modes Off and both delays at ten minutes with quiet hours disabled.
-2. In **Desktop → Reminder timing**, select 15 minutes for return and 30 minutes for away. Enable quiet hours and enter equal start and end times. Save must report an error. Save different valid times, close Settings, reopen, and verify the saved values. Ensure observation stays in the same session.
+1. Confirm extension 31, Settings and service 6.7.2. Check your original grants, startup choice, reminder modes, history and marker behavior. A fresh install has both modes Off and both delays at ten minutes with quiet hours disabled.
+2. In **Reminders → Reminder timing**, select 15 minutes for return and 30 minutes for away. Enable quiet hours and enter equal start and end times. Save must report an error. Save different valid times, close Settings, reopen, and verify the saved values. Ensure observation stays in the same session.
 3. Set a quiet period covering the next few minutes. Use Quick test with a verified marked tab and an explicitly separate visit. After 15 active seconds and a three-second input pause, expect no dot, even with cue mode enabled. Refresh counts to confirm the reason. Open manual Check in and Where was I? successfully. Verify no catch-up as the quiet period ends. Repeat across midnight when practical.
 4. With quiet hours off, repeat Quick test. Click a dot and mute the mark. Refresh counts. Verify both reminder types stay silent for that work, manual recall still shows the mark and no persistent delay changed. Unmute. Remove the mark and mark a different document with the same title. Verify the old choice does not follow it. Repeat with an explicitly linked goal and end the goal.
 5. Stop Quick test. Confirm 900 seconds for return and 1,800 for away. In a regular session qualify for a return dot, then select **Give me longer · save 20 min**. Only the return value should change. In a separate run, choose the corresponding away option. Check that an ignored dot and Dismiss do not change either value. Real cooldowns still apply.
 6. Start a countdown, then save changed timing or enter quiet hours. No pending dot or stale review should be usable. Check **Reset timing only** restores defaults without deleting history, changing mode switches, ending an active break, granting access or unmuting work. Verify session mutes disappear after pausing and restarting. Check persistence through sign-out and sign-in.
 7. With one or two monitors, try keyboard navigation, full screen, DND, lock/unlock and suspend/resume. Confirm no duplicate dot, stale reveal or focus theft. If a sensitive title appears, pause observation and investigate before further use. Restore your chosen timing and mode settings.
 
-## STARTER owner checks
+## Additional conversation checks
 
 Use a fictional document and an approved native app (for example, a harmless text note titled **Balcony Garden**). Keep hosted sharing off during initial checks.
 
-1. Confirm extension 28, Settings and service 6.6.1 after signing out and back in. Confirm previous grants, startup choice, history preferences, reminder modes and Phase 6.5 timing values survived unchanged.
-2. On a fresh or ungranted profile, click Doodle. Verify it shows **Hi, I’m Doodle**, stays **Paused**, and offers **Try an example** and **Choose what to remember**. Click **Try an example**, then close. Confirm observation stayed paused and nothing entered history.
+1. Confirm extension 31, Settings and service 6.7.2 after signing out and back in. Confirm previous grants, startup choice, history preferences, reminder modes and Phase 6.5 timing values survived unchanged (with `general-cloud-text`, `share-notes-cloud`, and `ollama-auto-local` defaulting to `false`).
+2. On a fresh or ungranted profile, click Doodle. Verify it shows **Hi, I’m Doodle**, stays **Paused**, and offers **Try an example** and **Memory**. Click **Try an example**, then close. Confirm observation stayed paused and nothing entered history.
 3. Start an approved title session. Click Doodle, choose **Remember this**, open **Settings → Session**, and save a short next-step note (e.g., “Check how often to water the seedlings”).
 4. Open two other harmless windows (e.g., a list and a sports page), then click Doodle or choose **More → Ask Doodle**. Confirm the inline input opens inside the bubble (not the full Settings window). Type while switching focus back briefly or waiting for a status refresh to confirm your draft stays intact.
 5. Ask “Where was I?”, then “What was I going to check?”, then “What did I open just before the sports results?” Verify the saved note answers the first two and chronological order answers the third.

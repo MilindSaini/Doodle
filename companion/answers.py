@@ -170,7 +170,7 @@ def route(question, english=False):
     if 'latest' in words or ('last' in words and 'where' in words):
         return 'last'
     if 'where' in words and words & {'leave','left'}:
-        return 'when'
+        return 'last'
     if not english and re.search(r'\b(kal|shaam|yesterday evening|last night)\b|कल|शाम', q):
         return 'clarify'
     if re.match(r'how (long|much time)\b|daily total|total time|time spent|foreground time', q):
@@ -216,7 +216,7 @@ def keywords(q):
                                 or 'summarize' in words):
         words -= {'research'}
     if 'leave' in words or 'left' in words:
-        words -= {'where','leave','left'}
+        words -= {'where','leave','left','off'}
     if 'explain' in words:
         words -= {'explain','simple','english','plain','language'}
     if 'summarize' in words and 'suggest' in words:
@@ -226,7 +226,11 @@ def keywords(q):
     if (re.search(r'\b(?:going to|wanted to|need to|supposed to) check\b', q.casefold()) or
             ('next step' in q.casefold() and not words & {'summarize','summarise','summary','overview'})):
         words -= {'going','wanted','want','need','supposed','check','next','step','note'}
-    return words - FILLER - {'latest','where','are','be','preparing','planning','practicing','subject'} - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
+    # A command at the start can also be a noun inside a subject phrase.
+    filler = FILLER
+    if 'show' in words and re.search(r'\b(?:on|into|about|for|at)\s+[^?!.]*\bshow\b', q, re.I):
+        filler = FILLER - {'show'}
+    return words - filler - {'latest','where','are','be','preparing','planning','practicing','subject'} - {'saw','encounter','find','found','first','seen','last','it','that','them','summarise','summary',
                                 'overview','related','windows','comparing','two','please','during',
                                 'connects','these','those','between','connection','might','suggest'}
 
@@ -330,7 +334,7 @@ def select(stream, action, plan, today, saved, stats):
     last = None
     marked_recall = None
     marked_note = ''
-    prefer_mark = action == 'last' and {'where','was'} <= q and 'latest' not in q
+    prefer_mark = action == 'last' and 'where' in q and bool(q & {'was', 'leave', 'left'}) and 'latest' not in q
     seconds = active = blocked = cursor = 0
     oldest = None
     for raw,r in stream:

@@ -104,11 +104,6 @@ def infer(directory, labels, topic):
     require(pad is not None)
     tok.enable_padding(pad_id=pad,pad_token='[PAD]')
     tok.enable_truncation(max_length=128)
-    ordered=([topic] if topic else [])+labels
-    texts=list(dict.fromkeys(ordered))
-    batch=tok.encode_batch(texts,add_special_tokens=True)
-    values={'input_ids':[t.ids for t in batch],'attention_mask':[t.attention_mask for t in batch],
-            'token_type_ids':[t.type_ids for t in batch]}
     opt=ort.SessionOptions()
     opt.intra_op_num_threads=opt.inter_op_num_threads=1
     opt.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
@@ -118,24 +113,36 @@ def infer(directory, labels, topic):
                                  providers=['CPUExecutionProvider'])
     require(session.get_providers()==['CPUExecutionProvider'])
     types={'tensor(int64)':np.int64,'tensor(int32)':np.int32}
-    feed={n.name:np.asarray(values[n.name],dtype=types[n.type]) for n in session.get_inputs()}
-    require({'input_ids','attention_mask'}<=feed.keys())
-    names={n.name for n in session.get_outputs()}
-    key='last_hidden_state' if 'last_hidden_state' in names else 'sentence_embedding'
-    require(key in names)
-    y=np.asarray(session.run([key],feed)[0],dtype=np.float32)
-    if key=='last_hidden_state':
-        require(y.shape==(len(texts),len(batch[0].ids),384))
-        y=y[:,0,:]
-    require(y.shape==(len(texts),384) and np.isfinite(y).all())
-    norms=np.linalg.norm(y,axis=1,keepdims=True)
-    require(np.isfinite(norms).all() and (norms>0).all())
-    vectors=dict(zip(texts,y/norms))
+    def encode(texts):
+        batch=tok.encode_batch(texts,add_special_tokens=True)
+        values={'input_ids':[t.ids for t in batch],'attention_mask':[t.attention_mask for t in batch],
+                'token_type_ids':[t.type_ids for t in batch]}
+        feed={n.name:np.asarray(values[n.name],dtype=types[n.type]) for n in session.get_inputs()}
+        require({'input_ids','attention_mask'}<=feed.keys())
+        names={n.name for n in session.get_outputs()}
+        key='last_hidden_state' if 'last_hidden_state' in names else 'sentence_embedding'
+        require(key in names)
+        y=np.asarray(session.run([key],feed)[0],dtype=np.float32)
+        if key=='last_hidden_state':
+            require(y.shape==(len(texts),len(batch[0].ids),384))
+            y=y[:,0,:]
+        require(y.shape==(len(texts),384) and np.isfinite(y).all())
+        norms=np.linalg.norm(y,axis=1,keepdims=True)
+        require(np.isfinite(norms).all() and (norms>0).all())
+        return dict(zip(texts,y/norms)), sum(bool(t.overflowing) for t in batch)
+
+    # Quantized activations depend on the batch. Keep the title matrix
+    # invariant when a user rephrases a question about the same evidence.
+    vectors, truncated = encode(list(dict.fromkeys(labels)))
+    if topic and topic not in vectors:
+        query, extra = encode([topic])
+        vectors.update(query)
+        truncated += extra
     x=np.stack([vectors[t] for t in labels])
     def compact(a):
         return [round(float(v),5) for v in np.clip(a,-1,1)]
     return dict(order=list(range(len(labels))),revision=REV,
-                truncated=sum(bool(t.overflowing) for t in batch),
+                truncated=truncated,
                 query=compact(x@vectors[topic]) if topic else [],
                 pairs=compact((x@x.T)[np.triu_indices(len(labels),1)]))
 
