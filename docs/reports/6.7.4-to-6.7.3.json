@@ -1,0 +1,448 @@
+{
+  "companion/answer_contracts.py": {
+    "changes": [
+      [
+        106,
+        107,
+        "        req.update(format='json', keep_alive=0)\n"
+      ]
+    ],
+    "from": "c27a2a09fa02a754260310fc96436b9e6ffcd55976d4beaf1cb3e8fa86fa0baf",
+    "to": "d975043cedc6f400cc5f993d6df2671e93bdb5874b224b0900964a0c5716787d"
+  },
+  "companion/answer_policy.py": {
+    "changes": [
+      [
+        6,
+        8,
+        "HOSTED = frozenset({'nvidia', 'openrouter'})\nWRITERS = frozenset({'off', 'ollama', 'nvidia', 'openrouter'})\n"
+      ],
+      [
+        72,
+        74,
+        ""
+      ]
+    ],
+    "from": "03dbfebd8e7280774e6a4f9f945e2cc380be609b4464b71de0015ab0f4f49a4a",
+    "to": "5ceb2a8151654441a5d5950e2cfb5ec141a571611adb9217a665d5c7ce580bdd"
+  },
+  "companion/history.py": {
+    "changes": [
+      [
+        673,
+        683,
+        "            self.cleaning = False\n            # Warm the restart check without retaining a snapshot in the service.\n            listen(self.writer.request('resume'), lambda f: self.fail() if f.exception() else None)\n"
+      ],
+      [
+        690,
+        692,
+        ""
+      ]
+    ],
+    "from": "257359fe00f77dec2dca07c948482e7a1e53b0560cf88933ddbb286b813cf238",
+    "to": "78ddb6eb909b00ce76fb8366845e159fbec8612b40de5012e319925de40e22f1"
+  },
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        21,
+        22,
+        "from .hybrid_worker import controls\n"
+      ],
+      [
+        27,
+        28,
+        "HOSTED = ('nvidia', 'openrouter')\n"
+      ],
+      [
+        308,
+        309,
+        "            for key in (*KEYS,'hybrid-backend','general-cloud-text','share-notes-cloud','ollama-auto-local','ollama-auto-model','credential-revision','brief-answers'):\n"
+      ],
+      [
+        450,
+        455,
+        ""
+      ],
+      [
+        579,
+        581,
+        "        ctrl = controls(decision.requested_writer, profile)\n"
+      ],
+      [
+        594,
+        595,
+        "        from doodle_hybrid.engine import CHAT\n        endpoint = CHAT[decision.requested_writer]\n"
+      ],
+      [
+        600,
+        601,
+        "                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,\n"
+      ],
+      [
+        633,
+        634,
+        "                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,\n"
+      ],
+      [
+        753,
+        754,
+        "            source_text=plan['source_text'], rows=[], brief=plan['brief'],\n"
+      ],
+      [
+        1808,
+        1809,
+        "        self.run(dict(action='rank', question=question, rows=[asdict(r) for r in records],\n"
+      ],
+      [
+        2225,
+        2226,
+        "                    controls=controls(provider,c['profile']))\n"
+      ],
+      [
+        2413,
+        2414,
+        "        self.run(dict(action='confirm', deadline=dispatch_by, provider=plan.provider,\n"
+      ]
+    ],
+    "from": "a8bc01e43d5102e35717ad761f41e4fb2f6b77dbd0550c97c60daaae29973231",
+    "to": "40d29f46578dcfc301c9547a8212f0322507e28ccd6fcbd413d489cdc3ef418e"
+  },
+  "companion/hybrid_worker.py": {
+    "changes": [
+      [
+        17,
+        18,
+        "def controls(provider, profile):\n"
+      ],
+      [
+        22,
+        24,
+        ""
+      ],
+      [
+        29,
+        30,
+        "            ('provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs')}\n"
+      ],
+      [
+        105,
+        111,
+        "    engine = Engine(transport=embed)\n"
+      ],
+      [
+        122,
+        123,
+        "        local = english_rank(job,[Evidence(**r) for r in job['rows']],embed,\n"
+      ],
+      [
+        148,
+        183,
+        ""
+      ],
+      [
+        187,
+        188,
+        "        if key and credentials.lookup(job['provider']) != key:\n"
+      ],
+      [
+        211,
+        212,
+        "        require(url == CHAT[provider] and payload.decode() == job['payload'])\n"
+      ],
+      [
+        224,
+        225,
+        "            require(provider in ('nvidia', 'openrouter'))\n            if not credentials.valid(key):\n                raise RequestError('Key rejected')\n            client.lookup = lambda: key\n            begin = time.monotonic()\n            if provider == 'nvidia':\n                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))\n            else:\n                client.get_capabilities(model)\n                metrics['catalogue'] = 'checked'\n            metrics['catalogue_ms'] = int((time.monotonic()-begin)*1000)\n"
+      ],
+      [
+        255,
+        257,
+        "                          model=model, cloud_enabled=job['cloud'], controls=controls(provider, profile))\n"
+      ],
+      [
+        261,
+        262,
+        "    result = engine.confirm(plan.nonce, still_allowed=authorized, get_key=credentials.lookup)\n"
+      ],
+      [
+        315,
+        316,
+        "        controls=controls(provider, profile),\n"
+      ],
+      [
+        336,
+        338,
+        "            key = credentials.lookup(provider)\n            require(provider in ('nvidia', 'openrouter'))\n            if not credentials.valid(key):\n                return dict(source=provider, sent=False, outcome='auth_error', warning='Key rejected', metrics=metrics)\n            client.lookup = lambda: key\n            begin = time.monotonic()\n            if provider == 'nvidia':\n                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))\n            else:\n                client.get_capabilities(model)\n                metrics['catalogue'] = 'checked'\n            metrics['catalogue_ms'] = int((time.monotonic() - begin) * 1000)\n"
+      ]
+    ],
+    "from": "9274dcda35e2a2316b5941aa9ef9f5c861451b987e1b4f267ac74edec570971a",
+    "to": "2fb9eec4dee620776790bb14fa9207a43b005270706a7d8f553b68e18ce3d517"
+  },
+  "companion/inference.py": {
+    "changes": [
+      [
+        98,
+        102,
+        "        return request(HTTPConnection('127.0.0.1', 11434, timeout=8), path, data,\n"
+      ],
+      [
+        146,
+        147,
+        "        timeout = 60 if self.provider == 'nvidia' and payload else 10\n"
+      ]
+    ],
+    "from": "0ea1fc6e1a606e1258381b82ab30011e62b52ea3ca2be5ca6ca0bf55e2b8f5f4",
+    "to": "f9370bd7946d66bb28a5b33d9423e5d212d3586679f3a76485d5a700f6fe23c7"
+  },
+  "companion/replies.py": {
+    "changes": [
+      [
+        226,
+        227,
+        "    hosted = context.get('provider') in ('nvidia', 'openrouter') or context.get('scope', (None,)*7)[-2][1] in ('nvidia', 'openrouter')\n"
+      ]
+    ],
+    "from": "fbdc1939851188c1bc6bc03532e066ef7da3da4a1aac6b6c5a0b50d61c75c449",
+    "to": "6118214bcac1f34145c0e2adb48421cadf731aa7a32d14ee2aac97c14718f8d6"
+  },
+  "companion/service.py": {
+    "changes": [
+      [
+        258,
+        259,
+        "        view['build'] = '6.7.3'\n"
+      ]
+    ],
+    "from": "a66ae417faffc3fb98659f315275a9d7fc610988a759c30f7e7ccb902f14721e",
+    "to": "cdd487440a08544ad4fae172c6eebd29d686cda9393ad6118a88c89e945d7645"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        21,
+        22,
+        ""
+      ],
+      [
+        226,
+        227,
+        "            'custom': 'Only use a trusted HTTPS server. Test and Refresh contact its models endpoint. Enter an ID manually if listing is unsupported. Fictional requests may cost money.',\n"
+      ],
+      [
+        456,
+        457,
+        "        self.reasoning = combo('Answer writer', ['Built-in', 'On this device \u00b7 Ollama', 'Online \u00b7 NVIDIA direct', 'Online \u00b7 OpenRouter'])\n"
+      ],
+      [
+        468,
+        473,
+        ""
+      ],
+      [
+        509,
+        510,
+        "        choices = ('off', 'ollama', 'nvidia', 'openrouter')\n"
+      ],
+      [
+        580,
+        581,
+        "        provider = ('off', 'ollama', 'nvidia', 'openrouter')[self.reasoning.get_selected()]\n"
+      ],
+      [
+        730,
+        731,
+        "                                           'openrouter':'OpenRouter'}[p['actual_writer']]\n"
+      ],
+      [
+        1229,
+        1232,
+        "                self.away_choice.set_visible(shell == '6.7.3' and service == '6.7.3')\n            versions = f'Settings 6.7.3 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.3' or (message.get('view') and service != '6.7.3'):\n"
+      ]
+    ],
+    "from": "1729e426eb4137c3e099880ef69194c43af39683888f424c61b2f1af462a5609",
+    "to": "5bc0dd23904edb4be12fff5e362afb36a02746aa7a892073c822d362ef847b50"
+  },
+  "companion/summaries.py": {
+    "changes": [
+      [
+        199,
+        200,
+        "        self.worker.start('companion.inference', config, done, 65000 if config['provider'] == 'nvidia' else 15000)\n"
+      ]
+    ],
+    "from": "cc8d97aa8b5201567e741c225166cb3ec94257381b93e868ddfda20ee41b9f3b",
+    "to": "575f3992baea152fbe4dc17681fbf544bc54db94ac48a4f6caca5cededef3a0f"
+  },
+  "doodle_hybrid/engine.py": {
+    "changes": [
+      [
+        30,
+        31,
+        "MODEL = re.compile(r\"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}\")\n"
+      ],
+      [
+        361,
+        362,
+        "    def prepare(self, question, local, *, provider, model, cloud_enabled=False, controls=None):\n"
+      ],
+      [
+        364,
+        373,
+        "        if provider not in CHAT or not MODEL.fullmatch(model) or not clean(question, 300):\n"
+      ],
+      [
+        397,
+        400,
+        "            if not set(controls) <= {'provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs'}:\n"
+      ],
+      [
+        402,
+        403,
+        "        plan = Preview(secrets.token_urlsafe(20), provider, CHAT[provider], model, encode(req), local)\n"
+      ]
+    ],
+    "from": "52b57d844a8227e3beb1f513b8dd43991181b9cf15ff7252e86c3baaf3cc3376",
+    "to": "61ae03629d169545da162875c76b412ba7b72fdcb491b33b139ad3d276136129"
+  },
+  "gnome/character/conversation.js": {
+    "changes": [
+      [
+        304,
+        305,
+        "            return p.model + ' \u00b7 ' + ({ollama:'On this device', nvidia:'NVIDIA', openrouter:'OpenRouter'}[p.actual_writer]);\n"
+      ]
+    ],
+    "from": "1a526b483d8703b8c3bd7a146028a08fce51dda572d345dc4bd8d84d54265280",
+    "to": "43567fa946b7547d163d5a1e3c5ae37a1541b538cac5c81ad71f0be8044dfa5b"
+  },
+  "gnome/extension.js": {
+    "changes": [
+      [
+        669,
+        670,
+        ""
+      ],
+      [
+        671,
+        672,
+        "            message = {version: 2, op: action};\n"
+      ],
+      [
+        727,
+        740,
+        "                if (this._live && request === this._serial)\n"
+      ],
+      [
+        741,
+        742,
+        ""
+      ],
+      [
+        751,
+        752,
+        "                new GLib.VariantType('(s)'), Gio.DBusCallFlags.NO_AUTO_START, 2000, null, onReply);\n"
+      ],
+      [
+        791,
+        796,
+        ""
+      ]
+    ],
+    "from": "c2858a47db1bcc417c88a12bb8e36f632a9d640017bf5eacf8db6296e18aa76b",
+    "to": "6da6f076136313ccbc2d64732b1b32ce7fe02634841d60d9a4c165ddd54f9bdc"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 32\n"
+      ]
+    ],
+    "from": "a9d972fa11f1d4d3e4e37ccb2f541a29d038d3a3b9ffee85cd6ee2a0683b8cfe",
+    "to": "232da4a719923dbd1f9b5b0257f5126d71f622676ae8bd626f14d536022b307d"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        151,
+        152,
+        "            'general-cloud-text', 'share-notes-cloud', 'ollama-auto-local', 'ollama-auto-model', 'credential-revision', 'brief-answers'])\n"
+      ],
+      [
+        469,
+        470,
+        "            if (!o._canStart() || (generation !== o._generation && !state.independent) || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||\n"
+      ],
+      [
+        472,
+        477,
+        ""
+      ],
+      [
+        750,
+        751,
+        "        const active = v?.build === '6.7.3' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        881,
+        882,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.3')\n"
+      ],
+      [
+        932,
+        933,
+        "        if (hard && o._view?.build === '6.7.3' && this.enabled())\n"
+      ],
+      [
+        950,
+        951,
+        "            v.build !== '6.7.3' || v.session !== r.request.session ||\n"
+      ],
+      [
+        1017,
+        1018,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.3')\n"
+      ],
+      [
+        1019,
+        1020,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.3')\n"
+      ],
+      [
+        1461,
+        1462,
+        "            if (!v || v.build !== '6.7.3' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1463,
+        1464,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.3' ? 'unavailable' :\n"
+      ],
+      [
+        1578,
+        1579,
+        "            shellBuild: '6.7.3',\n"
+      ]
+    ],
+    "from": "0859c93c0791acfeefe0489280607ff9eeaabc890648b52c7351eb49b90e29e8",
+    "to": "46e51d49d3cf954a1eb3950ce7266e846e2382c443e7894ae151a068b76a7a55"
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "changes": [
+      [
+        43,
+        44,
+        "      <choices><choice value=\"off\"/><choice value=\"ollama\"/><choice value=\"nvidia\"/><choice value=\"openrouter\"/></choices>\n"
+      ],
+      [
+        52,
+        53,
+        ""
+      ]
+    ],
+    "from": "5e1b8c9ecb81f8373b7843ecc02df8b734e3cb5ee5733fdc869e775ef0effa26",
+    "to": "d2f9b9ad7186d33e68575b42c7b8cec11d9366c99ea83e68cae50ff6dde31ad0"
+  }
+}

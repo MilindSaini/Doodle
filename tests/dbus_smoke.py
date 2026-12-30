@@ -12,7 +12,7 @@ if os.environ.get('WWI_ISOLATED_TEST') != '1':
     raise SystemExit('Use bash test.sh, which creates an isolated D-Bus session first.')
 
 
-# Only temporary non-browser desktop entries may supply detailed evidence.
+# These desktop entries exist only in the temporary test profile.
 from pathlib import Path
 apps = Path(os.environ['XDG_DATA_HOME'])/'applications'
 apps.mkdir(exist_ok=True)
@@ -173,7 +173,7 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), s
     denied(lambda: command(actor, 'titles'))
     from uuid import uuid4
     state = dispatch(actor, dict(start,all_apps=True))
-    assert state['build']=='6.7.2'
+    assert state['build']=='6.7.6'
     canary = uuid4().hex
     visit(sample('Viewer',canary,app_id='test.viewer.desktop',category='Office'))
     assert not state['current'] and canary not in json.dumps(state)
@@ -280,10 +280,19 @@ def pulse(activity):
 actor, outsider = client(), client()
 acquire_shell(actor)
 configure_history()
+(apps/'unseen.desktop').write_text(
+    '[Desktop Entry]\nName=Unseen\nType=Application\nExec=/bin/true\nCategories=Utility;\n')
 with service():
     boot()
     denied(lambda: archive(outsider,op='resume'))
     denied(lambda: archive(outsider,op='hybrid',action='note-list'))
+    # The size exception belongs only to a single Settings screenshot.
+    screen = dict(op='hybrid', action='screen', question='Describe this', image='A'*215000)
+    denied(lambda: archive(outsider, **screen))
+    denied(lambda: archive(actor, **dict(screen,action='search')))
+    denied(lambda: archive(actor, **dict(screen,extra='B'*5000)))
+    assert 'Gemini or Claude' in archive(actor, **screen)['status']
+    print('PASS  Private bus screenshot size and owner boundaries')
     assert archive(actor,op='hybrid',action='note-save-session',text='Venue check')['ok']
     assert 'Venue check' in archive(actor,op='hybrid',action='search',question='Show my notes')['reply']['message']
     archive(actor,op='hybrid',action='clear-thread',keepNotes=False)
@@ -294,6 +303,18 @@ with service():
     assert 'reason' in archive(actor,op='reminder',action='stats')
     assert 'Open Settings' in archive(actor,op='forget',scope={'everything':True},confirm=False)['status']
     assert 'Open Settings' in archive(actor,op='forget',scope={'everything':True},confirm=True)['status']
+    state = dispatch(actor,dict(start, permissions={}, all_apps=True, broad=True, context_all=True))
+    for app, identity, category, title in [
+            ('Unseen','unseen.desktop','Other','Orchard inventory'),
+            ('Viewer','test.viewer.desktop','WebBrowser','Harvest methods')]:
+        visit(sample(app,title,app_id=identity,category=category))
+        assert state['current']['title']==title
+        packet = archive(actor,op='hybrid',action='search',question=title.split()[0],
+                         session=state['session'],generation=state['generation'])
+        assert title in str(packet['reply']), packet
+    visit(sample('Forged','Should disappear',category='Other'))
+    assert not state['active']
+    print('PASS  Context across apps through verified desktop entries, service, local ranking and reply')
     state = dispatch(actor, start)
     visit(sample('code','Synthetic work'))
     query = dict(op='hybrid', session=state['session'], generation=state['generation'],

@@ -4,7 +4,7 @@ import json
 import sys
 from threading import Event
 
-from . import credentials
+from . import credentials, native
 from .catalog import normalize, remote
 from .configuration import NVIDIA_URL, TRIAL, check_model, endpoint, profile
 from .events import require, integer
@@ -23,9 +23,9 @@ def body(provider, model, evidence, temperature=0.3, max_tokens=1024, paid=False
     if provider != 'ollama':
         evidence = fixture()
     options = generation_options(provider, model, temperature, max_tokens, paid)
-    return dict(model=model, stream=False, messages=[
+    return native.wire(provider, dict(model=model, stream=False, messages=[
         dict(role='system', content=SYSTEM),
-        dict(role='user', content=json.dumps(evidence, ensure_ascii=False))], **options)
+        dict(role='user', content=json.dumps(evidence, ensure_ascii=False))], **options))
 
 
 def generation_options(provider, model, temperature, max_tokens, paid):
@@ -52,9 +52,13 @@ class RequestError(ValueError):
     pass
 
 
-def request(connection, path, data=None, key=None, limit=65536):
+def request(connection, path, data=None, key=None, limit=65536, *, provider=None):
     headers = {'Content-Type': 'application/json'}
-    if key:
+    if provider == 'gemini':
+        headers['x-goog-api-key'] = key
+    elif provider == 'claude':
+        headers.update({'x-api-key': key, 'anthropic-version': '2023-06-01'})
+    elif key:
         headers['Authorization'] = 'Bearer ' + key
     try:
         payload = data if isinstance(data, bytes) else (json.dumps(data, ensure_ascii=False).encode() if data else None)
@@ -96,7 +100,10 @@ class Adapter:
 class Ollama(Adapter):
     @staticmethod
     def call(path, data=None):
-        return request(HTTPConnection('127.0.0.1', 11434, timeout=8), path, data,
+        # Keep discovery short. Loading a local model and returning a complete
+        # non-streaming response are bounded by the separate worker deadline.
+        timeout = {'/api/chat': 60, '/api/embed': 25}.get(path, 8)
+        return request(HTTPConnection('127.0.0.1', 11434, timeout=timeout), path, data,
                        limit=65536 if path == '/api/chat' else CATALOG_LIMIT)
 
     def list_models(self):
@@ -141,7 +148,7 @@ class Compatible(Adapter):
             key = self.lookup()
             if not key:
                 raise RequestError('Save a valid key in the keyring first')
-        timeout = 60 if self.provider == 'nvidia' and payload else 10
+        timeout = 60 if payload else 10
         return request(HTTPSConnection(self.url.netloc, timeout=timeout), self.url.path + path,
                        payload, key, 65536 if payload else CATALOG_LIMIT)
 
@@ -152,11 +159,45 @@ class Compatible(Adapter):
         # No caller evidence or instructions enter an external request.
         payload = body(self.provider, self.model, fixture(), **self.controls)
         require(not cancellation.is_set())
-        reply = self.call('/chat/completions', payload)
+        reply = self.call(native.path(self.provider, self.model), payload)
         used = (reply.get('usage') or {}).get('total_tokens')
         if integer(used):
             self.tokens = used
         return reply['choices'][0]['message']['content']
+
+
+class Native(Compatible):
+    def __init__(self, provider, model, lookup, **controls):
+        self.provider = provider
+        super().__init__(model, lookup, native.BASE[provider], **controls)
+
+    def call(self, path, payload=None):
+        key = self.lookup()
+        if not credentials.valid(key):
+            raise RequestError('Save a valid key in the keyring first')
+        if payload:
+            require(path == native.path(self.provider, self.model))
+        data = request(HTTPSConnection(self.url.netloc, timeout=60 if payload else 10),
+                       self.url.path + path, payload, key, 65536 if payload else CATALOG_LIMIT,
+                       provider=self.provider)
+        if not payload:
+            return data
+        try:
+            return native.unwrap(self.provider, data)
+        except (KeyError, ValueError, TypeError, AttributeError, IndexError):
+            raise RequestError('Incomplete or invalid model response') from None
+
+    def list_models(self):
+        if self.provider == 'gemini':
+            rows = self.call('/models?pageSize=1000')['models']
+            models = [dict(id=r['name'].removeprefix('models/'), name=r.get('displayName'),
+                           context_length=r.get('inputTokenLimit'), capabilities=['completion'])
+                      for r in rows if 'generateContent' in r.get('supportedGenerationMethods', [])]
+        else:
+            rows = self.call('/models?limit=1000')['data']
+            models = [dict(id=r['id'], name=r.get('display_name'), capabilities=['completion'])
+                      for r in rows]
+        return normalize(self.provider, dict(data=models))
 
 
 class Nvidia(Compatible):
@@ -184,6 +225,9 @@ def adapter(provider, model='', url='', auth=True, **controls):
     def key():
         return credentials.lookup(provider, url)
 
+    if provider in native.BASE:
+        require(not url)
+        return Native(provider, model, key, **controls)
     if provider == 'nvidia':
         require(not url)
         return Nvidia(model, key, **controls)

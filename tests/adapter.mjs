@@ -54,7 +54,7 @@ function flush() {
 }
 const bus = {
     call(owner, path, iface, method, params, type, flags, timeout, cancel, callback) {
-        events.push({owner, method, args: params.data, reply: view => callback(bus, view)});
+        events.push({owner, method, timeout, args: params.data, reply: view => callback(bus, view)});
     },
     call_finish(view) {
         if (view instanceof Error) throw view;
@@ -657,6 +657,28 @@ reply('focus', {active: true, current, recent: [current]});
     delete context.GObject;
 }
 assert(ext._mark.enabled);
+// Only a typed transport timeout on an existing v2 session allows a
+// read-only check. Never replay a title, permission change, mark or send.
+{
+    context.Gio.io_error_quark = () => 1;
+    context.Gio.IOErrorEnum = {TIMED_OUT: 24};
+    const delay = Object.assign(new Error('timeout'), {matches: (domain, code) => domain === 1 && code === 24});
+    appWin.emit('notify::title');
+    reply('invalidate', {active:false});
+    flush();
+    const slow = events.shift();
+    assert.equal(JSON.parse(slow.args[0]).op, 'focus');
+    assert(slow.timeout > 2000);
+    slow.reply(delay);
+    assert(!ext._mark.enabled);
+    const probe = reply('recall', {active:true, current, recent:[current]});
+    assert.equal(probe.seq, JSON.parse(slow.args[0]).seq + 1);
+    assert(!probe.title && !probe.permissions);
+    reply('invalidate', {active:false});
+    flush();
+    reply('focus', {active:true, current, recent:[current]});
+    assert(ext._mark.enabled);
+}
 ext._mark.activate();
 const marker = {...current, goal: 'Work', note: 'Try this'};
 reply('mark', {mark: marker});
@@ -944,6 +966,16 @@ reply('invalidate');
 panel.command({op:'broad',session:ext._view.session,data:{enabled:false}});
 reply('off');
 assert(!panel.broad && !panel.permissions.sessionAll);
+panel.command({op:'context-all',session:null,data:{enabled:true,revision:panel.accessRevision-1}});
+assert.equal(events.length,0);
+panel.command({op:'context-all',session:null,data:{enabled:true,revision:panel.accessRevision}});
+const contextStart = reply('start');
+assert(contextStart.context_all && contextStart.broad && contextStart.all_apps);
+assert.match(panel.status('titles'), /Context across apps/);
+reply('invalidate');
+panel.command({op:'context-all',session:ext._view.session,data:{enabled:false,revision:panel.accessRevision}});
+reply('off');
+assert(!panel.permissions.contextAll && !panel.broad);
 const startSaved = panel.observationHealth(null).startRevision;
 assert(Number.isInteger(startSaved));
 const command = {op:'start-saved', data:{revision:startSaved, mode:'titles'}, session:null};
@@ -975,7 +1007,7 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
         conversation:{revision:1}, bubble:{visible:false}};
     const current = {app_id:'random.desktop',event_id:'event',window_ref:'window',title:'Fixture'};
     win = {is_fullscreen:()=>false};
-    const v = {active:true,mode:'titles',session:'s',build:'6.7.2',generation:1,current};
+    const v = {active:true,mode:'titles',session:'s',build:'6.7.6',generation:1,current};
     const o = p.owner = {_view:v,_window:win,_generation:1,_live:true,_idleWatch:1,_pid:1,
         _idleMonitor:{get_idletime:()=>0},_character:pet,_canStart:()=>true};
     p.returnItem = {};
@@ -1185,6 +1217,7 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
 
     // Stage B: repeated follow-up queries never leak Ready subscriptions.
     let subscribed = 0, unsubscribed = 0;
+    p.questionSerial = 0;
     o._bus = {
         signal_subscribe: () => ++subscribed,
         signal_unsubscribe: () => unsubscribed++,
@@ -1204,11 +1237,63 @@ console.log('PASS  Settings starts saved access only while paused and rejects st
     const accepted = {reply: {state: 'answered'}, expires: Date.now() / 1000 + 450};
     p.armQuestion(accepted);
     assert(delays.at(-1) > 400000);
+    p.armQuestion({...accepted, reply: {state: 'failed', earlier_answer: 'Last good answer'}});
+    assert(delays.at(-1) > 400000);
     p.armQuestion({...accepted, ticket: 'short'});
     assert(delays.at(-1) <= 90000);
+    const originalTimer = p.questionTimer;
+    p.questionOpen = p.settingsOnly = true;
+    p.questionResult = {ticket: 'old', preview: 'exact request', frozenActivity: true,
+        reply: {state: 'review', retry_allowed: true}, turnId: 'turn', attemptId: 'attempt'};
+    let rendered = 0;
+    pet.conversation.showQuestion = () => rendered++;
+    p.questionFocusChanged();
+    const frozen = p.questionResult;
+    assert(frozen.refreshReview && !frozen.ticket && frozen.preview === 'exact request');
+    assert.equal(rendered, 0);
+    p.questionFocusChanged();
+    assert.equal(p.questionResult, frozen);
+    assert.equal(p.questionTimer, originalTimer);
+    let refresh = null;
+    p.history = data => { refresh = data; };
+    p.question({action: 'confirm', ticket: 'old'}, true);
+    assert.equal(refresh, null);
+    p.question({action: 'retry', turnId: 'turn', attemptId: 'attempt'}, true);
+    assert.equal(refresh.action, 'retry');
+    assert(!refresh.ticket);
+    p.stopQuestion();
+    // A cancelled activity request leaves a neutral explanation, never stale evidence.
+    let callback;
+    p.history = (_, deliver) => { callback = deliver; };
+    p.question({action: 'search', question: 'Earlier'});
+    o._generation++;
+    callback({ticket:'stale',preview:'Old evidence',status:'Answer ready'});
+    assert.match(p.questionResult.status, /Focus changed/);
+    assert(!JSON.stringify(p.questionResult).includes('Old evidence'));
     p.stopQuestion();
     console.log('PASS  Inline Ask routing, hidden fallback and Ready subscription cleanup');
 
+    // Screenshot requests can only come from Session. No send action in the bubble.
+    p.child = {};
+    p.question({action:'search', question:'/screen', fromBubble:true});
+    assert(p.focusScreen);
+    const seen = [];
+    p.history = (data, deliver) => { seen.push(data); callback = deliver; };
+    p.command({op:'hybrid', data:{action:'screen', image:'fixture', question:'Color?'},
+        session:o._view?.session ?? null});
+    assert.equal(seen.at(-1).action, 'screen');
+    assert(p.settingsOnly);
+    callback({ticket:'one', imageHash:'abc', independent:true, reply:{state:'review'}});
+    p.question({action:'confirm-gen',ticket:'one'});
+    assert.equal(seen.length, 1);
+    p.command({op:'hybrid',data:{action:'confirm-gen',ticket:'one'},session:o._view?.session ?? null});
+    assert.equal(seen.at(-1).action,'confirm-gen');
+    assert(!seen.at(-1).image);
+    const previousRenders = rendered;
+    callback({reply:{state:'answered', source:'screen',message:'Blue.'}, independent:true});
+    assert.equal(rendered,previousRenders+1);
+    p.stopQuestion();
+    console.log('PASS  Screenshot review in GTK only, answer appears in the bubble');
     // Stage 6.6.1: Panel never sends bare confirm:true deletion; rejects legacy forget command.
     let sentOps = [];
     p.history = data => sentOps.push(data);

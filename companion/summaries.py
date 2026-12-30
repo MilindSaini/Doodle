@@ -127,6 +127,10 @@ class Summaries:
         elif provider == 'openrouter':
             warning = ' · zero price required'
         destination += '/api/chat' if provider == 'ollama' else '/chat/completions'
+        from . import native
+        if provider in native.BASE:
+            destination = native.BASE[provider] + native.path(provider, settings['model'])
+            warning = ' · charges possible'
         self.origin = dict(source=self.source, model=settings['model'], demo=demo,
                            count=len(evidence['events']))
         self.state = dict(**self.origin, ticket=self.ticket, status=self.source + ' · ' + destination + warning +
@@ -197,4 +201,4 @@ class Summaries:
             notify([*scope, 'model', ticket])
 
         attempt = reserve(self.limit)
-        self.worker.start('companion.inference', config, done, 65000 if config['provider'] == 'nvidia' else 15000)
+        self.worker.start('companion.inference', config, done, 70000)

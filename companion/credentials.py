@@ -13,7 +13,7 @@ def store(provider='openrouter', url=''):
     if provider == 'custom':
         endpoint(url)
         identity = 'custom-' + sha256(url.encode()).hexdigest()
-    elif provider in ('openrouter', 'nvidia') and not url:
+    elif provider in ('openrouter', 'nvidia', 'gemini', 'claude') and not url:
         identity = provider
     else:
         raise ValueError

@@ -536,3 +536,39 @@ The service maintains separate deadlines for dispatch and reading. The single-us
 The pinned quantized BGE worker encodes distinct titles together and the optional query separately in one CPU session. This removes query-dependent changes to the similarity between the same titles. When two additions compete, the second independent title matters until both have enough support, then contrast with unrelated titles decides. For named searches, two literal anchors can correct a broad cluster. Sharing only part of a multiword query cannot by itself add a title from outside the group. The local and shareable evidence sets continue to be ranked separately.
 
 The two new reply actions route to existing settings through the panel pipe or directly in GTK. They grant no access. The [release report](reports/phase-6-7-2.md) describes the tests and reverse delta.
+
+## Activity reviews and Retry in 6.7.3
+
+Once a search, summary, comparison, duration, time or app answer is rendered, the service can keep the fixed evidence for that turn. It checks the owner, session, archive epoch, goal revision, permissions, configuration and deadlines again on ordinary focus changes. Only the focus generation may advance. Current-window requests, marker and event references, privacy gaps, new sessions and in-flight work retain their cancellation rules.
+
+When the generation advances, the service discards the previous approval. The panel immediately removes the ticket from both renderers. A read-only preview keeps the original expiry. **Refresh review** uses the current turn and attempt to obtain a fresh approval for the same evidence. Retry reuses the reviewed subset. Exclusion and local corrections discard the previous subset before another preview can be made.
+
+A failed or stopped replacement that displays an earlier answer uses the remaining reading time. A review, including one opened by Retry, has at most 90 seconds. Neither focus changes nor retries extend the original turn beyond ten minutes or the evidence expiry.
+
+## Response handling in 6.7.4
+
+The v2 observation call has a six-second timeout. For a typed timeout on a running observation, the Shell makes one read-only recall at the next sequence. The authenticated owner, session, generation, mode and sequence must agree. On success the Shell samples fresh focus. Failure follows the existing paused reset path. No start, mark, provider call or grant is replayed.
+
+History recovery requires successful policy reconciliation and a read from the current writer revision. Older callbacks cannot clear a newer fault. A failed recovery leaves saving paused.
+
+Ask treats the custom writer as hosted. The saved HTTPS prefix determines both the displayed endpoint and the keyring scope. The worker rebuilds the approved bytes, checks configuration and authorization, and dispatches directly to Chat Completions. Model listing is optional. The generic standalone transport retains its fixed destinations. The Ollama warm setting only affects local requests and changing it invalidates pending approvals.
+
+## Screen questions in 6.7.5
+
+The Answer writer is still the user's explicit choice. Direct providers share the existing hosted policy, request budget and validation. `companion/native.py` converts the task contract into Gemini generateContent or Claude Messages before the preview is built. Only the worker resolves the key during an Ask. It regenerates and compares the payload, confirms current configuration and authorization, then sends to a fixed HTTPS origin. Native replies must finish normally. Tool calls and truncated output fail validation. The original evidence checks still apply to activities.
+
+The Session window reads a clipboard texture only on **Paste screenshot**. It scales to at most 1440 pixels on the longer side and encodes at most 160 KiB of JPEG. The selected JPEG is decoded for display. The Shell passes the image to the authenticated service through the existing History method. A larger message allowance applies only to the screen action, with the ordinary 4096-byte envelope limit outside the image.
+
+The service binds the preview to a digest of that JPEG. The GTK review substitutes the displayed image for the Base64 field. GTK checks the digest before showing approval and again on click. The character has no independent image approval button. Unsubmitted images time out after two minutes, and the review has a 90-second deadline. A dispatched image can remain in process memory until the worker finishes. The image is excluded from conversational turns and the database. The validated text goes to both Session and the character when bubbles are enabled.
+
+Explicitly saved screen text uses the existing SQLite note store with the label “Screen excerpt”. It shares the 32-entry activity and note limit, seven-day expiry, export and deletion paths. Search ranks only eligible, labeled excerpts, rechecks the archive revision and expiry before rendering and returns at most three matches. BGE and local MiniLM use the existing isolated inference paths. No embedding index or image collection persists. Ordinary note search can also find these excerpts. The label filters excerpts but cannot verify where the user obtained the text.
+
+## Context across apps in 6.7.6
+
+The panel, Memory page and optional login action start the same title session. The start envelope accepts the boolean `context_all` only with `all_apps`, `broad`, title mode and no exact-window matches. The session identity binds subsequent focus events and Ask reviews. Pause resets all temporary grants. The ordinary All apps and Broader observation modes keep their previous behavior.
+
+The observer accepts an unfamiliar category only with a verified desktop identity in this mode. The Python service independently resolves that entry. Explicit app restrictions, private-window indications, credential exclusions and title filtering run before titles become evidence. A title grant alone does not enable AT-SPI. New categories stay out of saved history. Browser and terminal details are stripped from restricted views.
+
+Live Ask uses the expanded title scope for local ranking and reviewed questions. Doodle checks the current desktop registry again before provider dispatch. Hosted generation still requires the appropriate sharing grant, a current preview and one approval. Dated archive retrieval uses its original registry and individual grants. If a query implicitly selecting today has zero archived candidates, a separate live query can supply today's session-only evidence. Doodle never adds the two durations together.
+
+A current-context question takes the current-window route. A session summary does not depend on a previous subject. When broad retrieval has no supported group, live context can show up to four recent observations in order without asserting a relationship.

@@ -22,7 +22,7 @@
       <summary>Include verified apps without an individual approval</summary>
     </key>
     <key name="startup" type="s">
-      <choices><choice value="off"/><choice value="apps"/><choice value="titles"/></choices>
+      <choices><choice value="off"/><choice value="apps"/><choice value="titles"/><choice value="context"/></choices>
       <default>'off'</default>
       <summary>Start a fresh session once per Shell login</summary>
     </key>
@@ -41,7 +41,7 @@
     <key name="hybrid-minilm" type="b"><default>false</default></key>
     <key name="hybrid-backend" type="s"><choices><choice value="legacy"/><choice value="keywords"/><choice value="bge"/><choice value="minilm"/></choices><default>'legacy'</default></key>
     <key name="hybrid-reasoning" type="s">
-      <choices><choice value="off"/><choice value="ollama"/><choice value="nvidia"/><choice value="openrouter"/></choices>
+      <choices><choice value="off"/><choice value="ollama"/><choice value="nvidia"/><choice value="openrouter"/><choice value="custom"/><choice value="gemini"/><choice value="claude"/></choices>
       <default>'off'</default>
     </key>
     <key name="hybrid-summaries" type="b"><default>false</default></key>
@@ -50,6 +50,7 @@
     <key name="share-notes-cloud" type="b"><default>false</default></key>
     <key name="ollama-auto-model" type="s"><default>''</default></key>
     <key name="credential-revision" type="s"><default>''</default></key>
+    <key name="ollama-keep-warm" type="b"><default>true</default></key>
     <key name="ollama-auto-local" type="b"><default>false</default></key>
     <key name="brief-answers" type="b"><default>false</default></key>
     <key name="count-feedback" type="b"><default>false</default></key>

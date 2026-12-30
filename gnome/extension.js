@@ -20,7 +20,7 @@ let startupChecked = false;
 const SERVICE = 'local.wherewasi.Companion';
 const PATH = '/local/wherewasi/Companion';
 const RESET_DELAYS = [250, 1000, 4000];
-const PRIVATE = /incognito|inprivate|private (window|browsing|tab)|password|keyring|\b(?:nvapi|sk)-[\w.-]{16,}/i;
+const PRIVATE = /incognito|inprivate|private (window|browsing|tab)|password|keyring|\b(?:(?:nvapi|sk)-|AIza|AQ\.)[\w.-]{16,}/i;
 const APPS = Object.freeze({
     'code': 'VS Code', 'com.visualstudio.code': 'VS Code', 'code_code': 'VS Code',
     'google-chrome': 'Chrome', 'google-chrome-stable': 'Chrome',
@@ -315,7 +315,7 @@ export default class WhereWasI extends Extension {
             this._call('recall');
     }
 
-    _setMode(mode, retry = false, matches = [], sessionAll = false, broad = false) {
+    _setMode(mode, retry = false, matches = [], sessionAll = false, broad = false, contextAll = false) {
         if (!this._owner || (mode !== 'off' && !this._canStart()) ||
             (mode === 'off' && this._starting && this._mode === 'off' && this._owner === this._resetOwner))
             return;
@@ -331,6 +331,7 @@ export default class WhereWasI extends Extension {
             this._phase.matches = matches;
             this._phase.permissions.sessionAll = sessionAll && mode === 'titles' && !matches.length;
             this._phase.permissions.broad = broad && this._phase.permissions.sessionAll;
+            this._phase.permissions.contextAll = contextAll && this._phase.permissions.broad;
         }
         this._mode = mode;
         this._resetOwner = mode === 'off' ? this._owner : null;
@@ -494,8 +495,7 @@ export default class WhereWasI extends Extension {
             Main.overview.visible ? 'overview' : !this._idleWatch ? 'no_monitor' : 'focus_changed');
         this._phase.pulse(uncertain || Main.sessionMode.isLocked || this._sleeping ? 'gap' : 'boundary');
         this._generation++;
-        if (this._phase.settingsOnly && !this._phase.questionPending && !this._phase.questionResult?.independent)
-            this._phase.stopQuestion();
+        this._phase.questionFocusChanged();
         this._phase.activityRequest++;
         this._phase.badge = null;
         this._phase.activityItem.label.text = 'Current activity';
@@ -668,8 +668,9 @@ export default class WhereWasI extends Extension {
         if (action === 'recall' && !this._phase)
             this._character?.thinking(true);
         let message;
+        const resync = action === 'resync';
         if (this._phase) {
-            message = {version: 2, op: action};
+            message = {version: 2, op: resync ? 'recall' : action};
             if (['apps', 'titles'].includes(action)) {
                 Object.assign(message, {op: 'start', mode: action,
                     permissions: this._phase.permissions.snapshot()});
@@ -677,6 +678,8 @@ export default class WhereWasI extends Extension {
                     message.all_apps = true;
                 if (this._phase.broad)
                     message.broad = true;
+                if (this._phase.permissions.contextAll)
+                    message.context_all = true;
                 if (this._phase.matches.length) {
                     for (const match of this._phase.matches)
                         if (match.anonymous) {
@@ -725,8 +728,21 @@ export default class WhereWasI extends Extension {
                         null, Gio.DBusCallFlags.NO_AUTO_START, 2000, null, null);
                     return;
                 }
-                if (this._live && request === this._serial)
+                if (this._live && request === this._serial) {
+                    // Ordered Dispatch may have committed before its reply timed out.
+                    // A single read with the next sequence proves continuity. Never
+                    // replay the lost operation or restart a paused/replaced session.
+                    if (message?.session && ['focus', 'invalidate', 'enrich', 'gap', 'recall'].includes(action) &&
+                        this._canStart() && !this._locked && this._view?.session === message.session &&
+                        (error.matches?.(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT) ||
+                         error.matches?.(Gio.dbus_error_quark(), Gio.DBusError.NO_REPLY))) {
+                        this._pending = true;
+                        this._status.text = 'Checking observation connection…';
+                        this._call('resync');
+                        return;
+                    }
                     this._unavailable();
+                }
                 return;
             }
             this._accept(action, view);
@@ -736,7 +752,7 @@ export default class WhereWasI extends Extension {
                 message ? 'Dispatch' : 'Step',
                 message ? new GLib.Variant('(s)', [JSON.stringify(message)]) :
                     new GLib.Variant('(sssii)', [action, app, title, monitor, workspace]),
-                new GLib.VariantType('(s)'), Gio.DBusCallFlags.NO_AUTO_START, 2000, null, onReply);
+                new GLib.VariantType('(s)'), Gio.DBusCallFlags.NO_AUTO_START, message ? 6000 : 2000, null, onReply);
             if (message?.op === 'focus')
                 this._phase.counts.dispatched++;
         } catch {
@@ -761,7 +777,9 @@ export default class WhereWasI extends Extension {
             if (this._startup) {
                 this._startup = false;
                 const mode = this._phase.settings.get_string('startup');
-                if (['apps', 'titles'].includes(mode) && this._canStart())
+                if (mode === 'context' && this._canStart())
+                    this._phase.startContext();
+                else if (['apps', 'titles'].includes(mode) && this._canStart())
                     this._setMode(mode);
                 this._phase.login();
             }
@@ -776,6 +794,11 @@ export default class WhereWasI extends Extension {
         this._view = view;
         if (this._phase)
             this._phase.hasUsedBefore = true;
+        if (action === 'resync') {
+            this._ready = null;
+            this._track(true);
+            return;
+        }
         if (['focus', 'gap'].includes(action) && !this._timer)
             this._pending = false;
         this._phase?.acceptedReturn(action, view);
@@ -915,6 +938,7 @@ export default class WhereWasI extends Extension {
     _controls() {
         const ready = this._canStart();
         if (this._phase) {
+            this._phase.contextItem.setSensitive(ready && !this._phase.permissions.contextAll);
             this._phase.monitorAll.setSensitive(ready && !this._phase.permissions.sessionAll);
             this._mark.visible = Boolean(this._view?.current &&
                 (!this._view.mark || this._phase.reminderStats?.quick));

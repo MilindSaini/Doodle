@@ -19,6 +19,7 @@ class Timeline:
     def reset(self):
         self.timing = True
         self.broad = False
+        self.context_all = False
         self.mode = 'off'
         self.policy = {}
         self.session = self.since = self.lookup = self.mark = None
@@ -50,7 +51,8 @@ class Timeline:
 
     def focus(self, data):
         try:
-            row, self.lookup = normalize(data, self.policy, self.mode, self.wall(), broad=self.broad)
+            row, self.lookup = normalize(data, self.policy, self.mode, self.wall(), broad=self.broad,
+                                         context_all=self.context_all)
         except (KeyError, TypeError, ValueError):
             self.close()
             self.segment += 1
@@ -124,9 +126,9 @@ class Timeline:
         before = 0 if self.gap else 1
         mark = self.mark
         if restricted and self.broad:
-            # Session-only titles must not enter activity storage or model evidence.
+            # Activity storage and legacy summaries never inherit live Ask access.
             def limit(row):
-                if row and row['category'] in ('WebBrowser', 'TerminalEmulator'):
+                if row and row['category'] in ('WebBrowser', 'TerminalEmulator', 'Other'):
                     return dict(row, title='', source='app only')
                 return row
             recent = [limit(row) for row in recent]
@@ -161,6 +163,7 @@ class Timeline:
             self.reset()
             self.session, self.mode, self.policy = token(), mode, policy
             self.broad = request.get('broad', False)
+            self.context_all = request.get('context_all', False)
         else:
             data = envelope(request, self.session, self.seq, self.generation)
             if op == 'invalidate' and not data:

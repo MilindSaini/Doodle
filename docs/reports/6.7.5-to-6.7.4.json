@@ -1,0 +1,668 @@
+{
+  "companion/adapters.py": {
+    "changes": [
+      [
+        7,
+        8,
+        "BLOCK = re.compile(r'(?a:\\b(?:nvapi|sk)-[\\w.-]{16,})|'\n"
+      ]
+    ],
+    "from": "bcfca53fe121f500e1fa01624bce843108464253f284c0fe25b75f659acae3be",
+    "to": "6b3ad4edc1ad7dc81d7251f13a07eafaa133cdb02801b0b0be849ff464eb617d"
+  },
+  "companion/answer_contracts.py": {
+    "changes": [
+      [
+        71,
+        72,
+        "def build_payload(*, contract, model, question, controls, source_text='', records=(), brief=False):\n"
+      ],
+      [
+        73,
+        84,
+        "    if contract == 'general':\n"
+      ],
+      [
+        121,
+        123,
+        "    body = encode(req)\n    if len(body) > 8192:\n"
+      ]
+    ],
+    "from": "f1f70bf5a4fd50d93efd5d9204b8676a6e75a205065bbb3f922f3f6e122fb4e8",
+    "to": "c27a2a09fa02a754260310fc96436b9e6ffcd55976d4beaf1cb3e8fa86fa0baf"
+  },
+  "companion/answer_policy.py": {
+    "changes": [
+      [
+        6,
+        7,
+        "HOSTED = frozenset({'nvidia', 'openrouter', 'custom'})\n"
+      ],
+      [
+        72,
+        75,
+        ""
+      ]
+    ],
+    "from": "932f0934b553088d1eedc27f693093d86859c6942247dda7fabf7da0c62a02ba",
+    "to": "03dbfebd8e7280774e6a4f9f945e2cc380be609b4464b71de0015ab0f4f49a4a"
+  },
+  "companion/configuration.py": {
+    "changes": [
+      [
+        11,
+        12,
+        "             'nvidia': 'NVIDIA Build (direct)'}\n"
+      ],
+      [
+        30,
+        31,
+        "            not model.lower().startswith(('nvapi-', 'sk-', 'key-', 'bearer')))\n"
+      ],
+      [
+        33,
+        35,
+        ""
+      ],
+      [
+        52,
+        53,
+        "        auth = provider in ('openrouter', 'nvidia')\n"
+      ]
+    ],
+    "from": "6503cb606caf5b454c6da0557164ba5e5ef4ae41082187cd0e08e7826a7223a9",
+    "to": "f2c3c2a8e75835523b0693f9c5d718b3d627d20aa401fe09b5b59bece3ba9544"
+  },
+  "companion/core.py": {
+    "changes": [
+      [
+        10,
+        11,
+        "                     r\"(?a:\\b(?:nvapi|sk)-[\\w.-]{16,})\", re.I)\n"
+      ]
+    ],
+    "from": "7f727f9c6011f8370ed977d03c07868ec2fcf4503d8724dd1bf3c4b9baf0b188",
+    "to": "fe413cb55019a3704e3225d84335a515c7607b6b1d1c3b7ef9f1f7f5f2702ea1"
+  },
+  "companion/credentials.py": {
+    "changes": [
+      [
+        15,
+        16,
+        "    elif provider in ('openrouter', 'nvidia') and not url:\n"
+      ]
+    ],
+    "from": "c37ad361ce03d34d8f8c6d41da20caf14a95e36dc846d1ffc3f8481c42692ded",
+    "to": "fa60cc517e7c4a9c171fab908ea97afff3776cc8c13636696ffd4aab28cb4e3b"
+  },
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        12,
+        13,
+        "from . import configuration as cfg\n"
+      ],
+      [
+        417,
+        418,
+        "        preserving_gen = bool(keep_general and gc and gc.get('source_kind') in ('none', 'general', 'note'))\n"
+      ],
+      [
+        505,
+        507,
+        ""
+      ],
+      [
+        549,
+        550,
+        "                 evidence_refs=(), reply_cb, allow_review=True):\n"
+      ],
+      [
+        590,
+        591,
+        ""
+      ],
+      [
+        601,
+        602,
+        "                ticket=nonce, turn_id=turn.turn_id, attempt_id=turn.attempt_id,\n"
+      ],
+      [
+        622,
+        623,
+        "            reply_cb(self._gen_reply(\n"
+      ],
+      [
+        629,
+        634,
+        "            ))\n"
+      ],
+      [
+        759,
+        760,
+        "            payload=plan['payload'], question=plan['question'],\n"
+      ],
+      [
+        952,
+        954,
+        ""
+      ],
+      [
+        1061,
+        1109,
+        ""
+      ],
+      [
+        1119,
+        1133,
+        ""
+      ],
+      [
+        1172,
+        1180,
+        ""
+      ]
+    ],
+    "from": "27de486eac8e7184b651c53ba45f23b353ea83866ec97c9274cb7fcd73700ed0",
+    "to": "a8bc01e43d5102e35717ad761f41e4fb2f6b77dbd0550c97c60daaae29973231"
+  },
+  "companion/hybrid_worker.py": {
+    "changes": [
+      [
+        12,
+        13,
+        "from . import configuration as cfg, credentials\n"
+      ],
+      [
+        26,
+        27,
+        "    else:\n"
+      ],
+      [
+        104,
+        136,
+        "def rank(job):\n"
+      ],
+      [
+        141,
+        146,
+        ""
+      ],
+      [
+        185,
+        187,
+        ""
+      ],
+      [
+        203,
+        204,
+        "    require(provider in ('nvidia', 'openrouter', 'custom'))\n"
+      ],
+      [
+        268,
+        269,
+        "                return client.call('/chat/completions', payload)\n"
+      ],
+      [
+        282,
+        283,
+        ""
+      ],
+      [
+        351,
+        352,
+        "        contract=contract,\n"
+      ],
+      [
+        383,
+        384,
+        "                response = client.call('/chat/completions', raw_payload)\n"
+      ],
+      [
+        398,
+        399,
+        ""
+      ],
+      [
+        411,
+        412,
+        "    if contract == 'general':\n"
+      ],
+      [
+        446,
+        449,
+        "        if job['action'] == 'confirm':\n"
+      ]
+    ],
+    "from": "1067069715a400e49c205459731a5d7edd8d03b7df40f363b194209fb3602be5",
+    "to": "9274dcda35e2a2316b5941aa9ef9f5c861451b987e1b4f267ac74edec570971a"
+  },
+  "companion/inference.py": {
+    "changes": [
+      [
+        6,
+        7,
+        "from . import credentials\n"
+      ],
+      [
+        25,
+        26,
+        "    return dict(model=model, stream=False, messages=[\n"
+      ],
+      [
+        27,
+        28,
+        "        dict(role='user', content=json.dumps(evidence, ensure_ascii=False))], **options)\n"
+      ],
+      [
+        54,
+        55,
+        "def request(connection, path, data=None, key=None, limit=65536):\n"
+      ],
+      [
+        56,
+        61,
+        "    if key:\n"
+      ],
+      [
+        161,
+        162,
+        "        reply = self.call('/chat/completions', payload)\n"
+      ],
+      [
+        166,
+        200,
+        ""
+      ],
+      [
+        227,
+        230,
+        ""
+      ]
+    ],
+    "from": "eca23a1146af0ed9a5d4bf413f35943e3c180c582f06b1d3761175707f339d7b",
+    "to": "0ea1fc6e1a606e1258381b82ab30011e62b52ea3ca2be5ca6ca0bf55e2b8f5f4"
+  },
+  "companion/replies.py": {
+    "changes": [
+      [
+        75,
+        76,
+        ""
+      ],
+      [
+        128,
+        129,
+        "    safe_source = source if source in ('activity', 'history', 'demo', 'note', 'general', 'none') else 'none'\n"
+      ],
+      [
+        227,
+        228,
+        "    hosted = context.get('provider') in ('nvidia', 'openrouter', 'custom') or context.get('scope', (None,)*7)[-2][1] in ('nvidia', 'openrouter', 'custom')\n"
+      ]
+    ],
+    "from": "22fafc61ea1223accb5b1f150baa2c286b6f2602c31f5d4d7067d566d29ceb5a",
+    "to": "fbdc1939851188c1bc6bc03532e066ef7da3da4a1aac6b6c5a0b50d61c75c449"
+  },
+  "companion/service.py": {
+    "changes": [
+      [
+        258,
+        259,
+        "        view['build'] = '6.7.4'\n"
+      ],
+      [
+        272,
+        274,
+        "                require(params.get_size() <= 4096)\n"
+      ],
+      [
+        276,
+        279,
+        ""
+      ]
+    ],
+    "from": "7afbf7756e0767a75fb2121a46b4711a16c8a89ee92183cd626fc3429d962b45",
+    "to": "a66ae417faffc3fb98659f315275a9d7fc610988a759c30f7e7ccb902f14721e"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        1,
+        2,
+        ""
+      ],
+      [
+        14,
+        15,
+        "from gi.repository import Adw, Gio, GLib, Gtk\n"
+      ],
+      [
+        16,
+        17,
+        "from . import configuration as cfg, credentials\n"
+      ],
+      [
+        22,
+        23,
+        "WRITERS = ('off', 'ollama', 'nvidia', 'openrouter', 'custom')\n"
+      ],
+      [
+        50,
+        66,
+        ""
+      ],
+      [
+        196,
+        197,
+        ""
+      ],
+      [
+        242,
+        244,
+        ""
+      ],
+      [
+        248,
+        251,
+        ""
+      ],
+      [
+        266,
+        267,
+        "        enabled = self.name in ('openrouter', 'nvidia') or (self.name == 'custom' and self.auth.get_active())\n"
+      ],
+      [
+        293,
+        297,
+        ""
+      ],
+      [
+        298,
+        299,
+        "        model = self.model.get_text().strip()\n"
+      ],
+      [
+        380,
+        381,
+        "        model = self.model.get_text().strip()\n"
+      ],
+      [
+        397,
+        398,
+        "        selected = self.model.get_text().strip()\n"
+      ],
+      [
+        456,
+        457,
+        "                    name, self.model.get_text().strip(), round(self.temp.get_value(), 1),\n"
+      ],
+      [
+        472,
+        474,
+        ""
+      ],
+      [
+        485,
+        486,
+        "        self.reasoning = combo('Answer writer', ['Built-in', 'On this device \u00b7 Ollama', 'Online \u00b7 NVIDIA direct', 'Online \u00b7 OpenRouter', 'Online \u00b7 OpenAI-compatible'])\n"
+      ],
+      [
+        640,
+        656,
+        ""
+      ],
+      [
+        690,
+        748,
+        ""
+      ],
+      [
+        824,
+        829,
+        ""
+      ],
+      [
+        838,
+        839,
+        "                                           'openrouter':'OpenRouter', 'custom':'OpenAI-compatible'}[p['actual_writer']]\n"
+      ],
+      [
+        889,
+        892,
+        ""
+      ],
+      [
+        909,
+        911,
+        ""
+      ],
+      [
+        936,
+        940,
+        ""
+      ],
+      [
+        968,
+        970,
+        ""
+      ],
+      [
+        983,
+        995,
+        ""
+      ],
+      [
+        1360,
+        1363,
+        "                self.away_choice.set_visible(shell == '6.7.4' and service == '6.7.4')\n            versions = f'Settings 6.7.4 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.4' or (message.get('view') and service != '6.7.4'):\n"
+      ],
+      [
+        1372,
+        1374,
+        ""
+      ],
+      [
+        1378,
+        1380,
+        ""
+      ]
+    ],
+    "from": "fef829583c3f78a2e277811d9f52ad3ed799ad3df5e5013185de9a5d50b3c30a",
+    "to": "1729e426eb4137c3e099880ef69194c43af39683888f424c61b2f1af462a5609"
+  },
+  "companion/summaries.py": {
+    "changes": [
+      [
+        129,
+        133,
+        ""
+      ]
+    ],
+    "from": "c25c047b4c6a14c111af4cc122587f5184117df4e6e32eda5d79b2fa5643ae79",
+    "to": "cc8d97aa8b5201567e741c225166cb3ec94257381b93e868ddfda20ee41b9f3b"
+  },
+  "doodle_hybrid/engine.py": {
+    "changes": [
+      [
+        29,
+        30,
+        "                   r\"(?:sk-|nvapi-)[\\w-]{6,}|\\d{8,}\")\n"
+      ],
+      [
+        364,
+        368,
+        "        if provider == \"custom\":\n"
+      ],
+      [
+        405,
+        406,
+        "        plan = Preview(secrets.token_urlsafe(20), provider, destination, model, encode(req), local)\n"
+      ]
+    ],
+    "from": "cdb63367e755cef598e50e3beec1f0f08d188896fadcd83e7ead6d95913a0418",
+    "to": "52b57d844a8227e3beb1f513b8dd43991181b9cf15ff7252e86c3baaf3cc3376"
+  },
+  "doodle_memory/store.py": {
+    "changes": [
+      [
+        19,
+        20,
+        "BLOCK = re.compile(r'(?i)(?a:\\b(?:nvapi|sk)-[\\w.-]{16,})|'\n"
+      ]
+    ],
+    "from": "adfe797f12bd86ecb023b419681eaff77706510ed6f0553ac800e896169c9ead",
+    "to": "ee3c449055b267de42dcd1289d731a6039a5e7d0098f045b7042f956defd71e2"
+  },
+  "gnome/character/conversation.js": {
+    "changes": [
+      [
+        304,
+        305,
+        "            return p.model + ' \u00b7 ' + ({ollama:'On this device', nvidia:'NVIDIA', openrouter:'OpenRouter', custom:'OpenAI-compatible'}[p.actual_writer]);\n"
+      ]
+    ],
+    "from": "48b1de03a3626a447425f33bb3528be9036c248b0442c26185ae5ef04684d5df",
+    "to": "1a526b483d8703b8c3bd7a146028a08fce51dda572d345dc4bd8d84d54265280"
+  },
+  "gnome/extension.js": {
+    "changes": [
+      [
+        22,
+        23,
+        "const PRIVATE = /incognito|inprivate|private (window|browsing|tab)|password|keyring|\\b(?:nvapi|sk)-[\\w.-]{16,}/i;\n"
+      ]
+    ],
+    "from": "53432f62be978bc682b1bf6b2702c1e7b39519b1e4f524ff85b241310643d478",
+    "to": "c2858a47db1bcc417c88a12bb8e36f632a9d640017bf5eacf8db6296e18aa76b"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 33\n"
+      ]
+    ],
+    "from": "8a28d7651d3a7ba25207b0d3608010d8e5d0f701e788a022ac27a3d840625bb7",
+    "to": "a9d972fa11f1d4d3e4e37ccb2f541a29d038d3a3b9ffee85cd6ee2a0683b8cfe"
+  },
+  "gnome/observer.js": {
+    "changes": [
+      [
+        110,
+        111,
+        "    if (/\\b(?:nvapi|sk)-[\\w.-]{16,}/i.test(raw))\n"
+      ]
+    ],
+    "from": "5384476fda6f23f2dd8019119bc7d9af24d070f71c56dc7a4b564644320d7f1d",
+    "to": "5df446e86b76fd24dfdcb69e48aefdb23be97063ec7e5058e0498e9ef4d90411"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        337,
+        343,
+        ""
+      ],
+      [
+        401,
+        404,
+        "        const hidden = !chat || !pet.active || !pet.settings.get_boolean('bubbles');\n"
+      ],
+      [
+        419,
+        420,
+        "            'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'].includes(payload.action);\n"
+      ],
+      [
+        488,
+        491,
+        ""
+      ],
+      [
+        761,
+        762,
+        "        const active = v?.build === '6.7.4' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        892,
+        893,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.4')\n"
+      ],
+      [
+        943,
+        944,
+        "        if (hard && o._view?.build === '6.7.4' && this.enabled())\n"
+      ],
+      [
+        961,
+        962,
+        "            v.build !== '6.7.4' || v.session !== r.request.session ||\n"
+      ],
+      [
+        1028,
+        1029,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.4')\n"
+      ],
+      [
+        1030,
+        1031,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.4')\n"
+      ],
+      [
+        1416,
+        1417,
+        "                'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'];\n"
+      ],
+      [
+        1472,
+        1473,
+        "            if (!v || v.build !== '6.7.4' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1474,
+        1475,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.4' ? 'unavailable' :\n"
+      ],
+      [
+        1589,
+        1590,
+        "            shellBuild: '6.7.4',\n"
+      ],
+      [
+        1602,
+        1603,
+        "                ticket: result.ticket, refreshReview: result.refreshReview, preview: result.preview,\n"
+      ],
+      [
+        1606,
+        1607,
+        ""
+      ],
+      [
+        1614,
+        1615,
+        "        this.clearQuestion = this.focusQuestion = this.focusHistory = this.showSummary = this.focusGoals = false;\n"
+      ]
+    ],
+    "from": "7fab9cf7239d5492c7ff5d0005df816b2d2d2afac4d6e1d8b05974a3a649bf23",
+    "to": "0859c93c0791acfeefe0489280607ff9eeaabc890648b52c7351eb49b90e29e8"
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "changes": [
+      [
+        43,
+        44,
+        "      <choices><choice value=\"off\"/><choice value=\"ollama\"/><choice value=\"nvidia\"/><choice value=\"openrouter\"/><choice value=\"custom\"/></choices>\n"
+      ],
+      [
+        52,
+        53,
+        "    <key name=\"ollama-keep-warm\" type=\"b\"><default>false</default></key>\n"
+      ]
+    ],
+    "from": "381a03c6ebfcd624cf5ea6127927c677486102ee7ff1313f9bd28158925cf793",
+    "to": "5e1b8c9ecb81f8373b7843ecc02df8b734e3cb5ee5733fdc869e775ef0effa26"
+  }
+}

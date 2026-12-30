@@ -49,7 +49,7 @@ class Transport(unittest.TestCase):
         reply.read.return_value = json.dumps({'choices': [{'message': {'content': response()}}]})
         hosted = OpenRouter(TRIAL, lambda: 'test-token')
         self.assertEqual(hosted.summarize({'goal': 'canary'}, 'canary', Event()), response())
-        connect.assert_called_once_with('openrouter.ai', timeout=10)
+        connect.assert_called_once_with('openrouter.ai', timeout=60)
         method, path, payload, headers = conn.request.call_args.args
         self.assertEqual((method, path), ('POST', '/api/v1/chat/completions'))
         self.assertNotIn(b'canary', payload)

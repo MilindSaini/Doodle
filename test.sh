@@ -23,9 +23,9 @@ case "${1:-}" in
     ""|--bus|--shell|--settings) ;;
     --guard) exit ;;
     --idle) exec /usr/bin/python3 -B -m tools.benchmark_returns --idle ;;
-    --switch|--capture|--away) exec /usr/bin/python3 -B -m tests.shell_smoke "$1" ;;
+    --switch|--capture|--away|--continuity) exec /usr/bin/python3 -B -m tests.shell_smoke "$1" ;;
     *)
-        echo "Usage: bash test.sh [--guard|--bus|--shell|--settings|--away|--switch|--capture|--idle]" >&2
+        echo "Usage: bash test.sh [--guard|--bus|--shell|--settings|--away|--continuity|--switch|--capture|--idle]" >&2
         exit 2
         ;;
 esac

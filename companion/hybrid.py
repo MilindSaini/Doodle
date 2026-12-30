@@ -10,7 +10,7 @@ from gi.repository import GLib
 from doodle_hybrid import Engine, Evidence, InvalidReview, Result
 from doodle_hybrid.engine import clean, MAX_AGE, MAX_ROWS, terms
 from doodle_hybrid.history import Permission, project
-from . import configuration as cfg
+from . import configuration as cfg, native
 from .adapters import BLOCK, BROWSERS, filtered, ceiling
 from .events import require, TOKEN, token
 from . import answers, intelligence as intel, replies
@@ -19,13 +19,13 @@ from .conversation_state import ConversationState, TURN_TTL
 from doodle_hybrid.topics import (FRAME_ROOTS, Narration, compatible, content, document_title,
                                   masked_document_name, shared, validate)
 from .history import day_value, listen
-from .hybrid_worker import controls
+from .hybrid_worker import controls, chat_endpoint
 from .providers import fixture
 from .summaries import reserve
 from .worker import Worker
 
 KEYS = ('hybrid-minilm', 'hybrid-reasoning', 'hybrid-sharing', 'hybrid-summaries')
-HOSTED = ('nvidia', 'openrouter')
+HOSTED = policy_mod.HOSTED
 ORDINALS = ('first','second','third','fourth','fifth','sixth')
 
 
@@ -36,7 +36,8 @@ def conversation_scope(snapshot):
 
 
 def live_rows(timeline, book, goal, marked, event):
-    view = (timeline.view(restricted=True) if getattr(timeline, 'broad', False) else timeline.view())
+    limited = getattr(timeline, 'broad', False) and not getattr(timeline, 'context_all', False)
+    view = timeline.view(restricted=True) if limited else timeline.view()
     marker = (view.get('mark') or {}).get('event_id')
     rows = view['recent']
     if marker and (marked or event == marker) and all(r['event_id'] != marker for r in rows):
@@ -56,8 +57,9 @@ def live_rows(timeline, book, goal, marked, event):
                    source='selected_label' if label else 'window_title' if row['title'] else 'app_only')
 
 
-def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals, separated, query, registry=None):
+def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals, separated, query, registry=None, context_all=False):
     """Filter on the trusted side. Only a frozen snapshot crosses the writer boundary."""
+    context_all = context_all and not saved and mode == 'titles' and policy.get('*') == 'titles'
     if registry and not saved:
         registry = lru_cache(maxsize=128)(registry)
     for row in rows:
@@ -78,7 +80,7 @@ def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals
                 yield row, Evidence('', row['start_s'], '')
             continue
         title = (level in ('titles','labels') and mode != 'apps' and action != 'app'
-                 and ceiling(app, row.get('category'),row['app']) == 'titles'
+                 and ceiling(app, row.get('category'), row['app'], context=context_all) == 'titles'
                  and (not saved or rules.get('titles')) and row['source'] != 'app_only')
         selected = title and level == 'labels' and row['source'] == 'selected_label'
         text = row.get('tab_label') if selected else row.get('title')
@@ -98,7 +100,7 @@ def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals
             row = dict(row, title=filename, local_filename=True)
         if not title or (saved and not rules.get('notes')):
             row['next_step'] = ''
-        cloud = bool(sharing and title and not masked and explicit in ('titles','labels') and
+        cloud = bool(sharing and title and not masked and (context_all or explicit in ('titles','labels')) and
                      (not selected or explicit == 'labels'))
         permission = Permission(True,cloud,bool(title),bool(selected))
         record = next(project((row,), lambda _:permission), None)
@@ -306,7 +308,7 @@ class Hybrid:
         self.timer = self.poll = self.generation = 0
         settings = service.archive.settings
         if settings and settings.props.settings_schema.has_key(KEYS[0]):
-            for key in (*KEYS,'hybrid-backend','general-cloud-text','share-notes-cloud','ollama-auto-local','ollama-auto-model','credential-revision','brief-answers'):
+            for key in (*KEYS,'ollama-keep-warm','hybrid-backend','general-cloud-text','share-notes-cloud','ollama-auto-local','ollama-auto-model','credential-revision','brief-answers'):
                 if settings.props.settings_schema.has_key(key):
                     settings.connect('changed::' + key, self.settings_changed)
 
@@ -415,7 +417,7 @@ class Hybrid:
 
     def cancel(self, notify=True, *, preserve=False, keep_general=False, keep_notes=False):
         gc = self.gen_context
-        preserving_gen = bool(keep_general and gc and gc.get('source_kind') in ('none', 'general', 'note'))
+        preserving_gen = bool(keep_general and gc and gc.get('source_kind') in ('none', 'general', 'note', 'screen'))
         if not preserve and not preserving_gen:
             self.catalogue = None
             self.forget_prior()
@@ -447,6 +449,11 @@ class Hybrid:
                 pass  # The bus may be closing. The UI also enforces its own deadline.
         if not preserving_gen:
             self.finish(dict(status='Request cancelled or expired.'))
+
+    def keep_warm(self):
+        prefs = self.service.archive.settings
+        return bool(prefs and prefs.props.settings_schema.has_key('ollama-keep-warm')
+                    and prefs.get_boolean('ollama-keep-warm'))
 
     def _read_policy(self, *, task='activity', source_kind='none', has_eligible_evidence=True,
                      broader_only=False, source_rev='', force_builtin_once=False):
@@ -498,6 +505,8 @@ class Hybrid:
             'scope': source,
             'coverage': coverage,
         }
+        if not turn.retryable:
+            actions = tuple(a for a in actions if a != 'retry_answer')
         reply_obj = replies.build_reply(
             kind=kind, message=message, qualification=qualification, next_step=next_step,
             source=source, evidence_refs=evidence_refs, actions=actions, coverage=coverage,
@@ -517,7 +526,7 @@ class Hybrid:
         )
         out = dict(
             status=message, independent=True,
-            expires=(turn.expires_wall if state == 'answered' else
+            expires=(turn.expires_wall if state == 'answered' or (earlier and not review_ticket) else
                      min(turn.expires_wall, time.time() + 90)),
             reply=reply_obj,
             turnId=turn.turn_id,
@@ -540,7 +549,7 @@ class Hybrid:
         return out
 
     def _run_gen(self, *, turn, decision, config, contract, source_text='', source_kind='general',
-                 evidence_refs=(), reply_cb, allow_review=True):
+                 evidence_refs=(), reply_cb, allow_review=True, image=''):
         if decision.mode == 'blocked':
             acts = (['open_note_settings'] if decision.blocked_reason == 'notes_cloud_off'
                     else ['change_model', 'open_settings'])
@@ -572,7 +581,8 @@ class Hybrid:
             ))
             return
         profile = config['profiles'][decision.requested_writer]
-        ctrl = controls(decision.requested_writer, profile)
+        warm = self.keep_warm()
+        ctrl = controls(decision.requested_writer, profile, warm)
         prefs = self.service.archive.settings
         brief = bool(prefs and prefs.props.settings_schema.has_key('brief-answers') and
                      prefs.get_boolean('brief-answers'))
@@ -580,20 +590,20 @@ class Hybrid:
             raw_bytes = contracts.build_payload(
                 contract=contract, model=decision.model, question=turn.question,
                 controls=ctrl, source_text=source_text, records=(), brief=brief,
+                provider=decision.requested_writer, image=image,
             )
         except ValueError:
             return reply_cb(self._gen_reply(turn=turn, decision=decision, kind=contract,
                 message='Use shorter text without sensitive details or paths.', state='blocked',
                 source=source_kind, evidence_refs=evidence_refs))
         payload_str = raw_bytes.decode('utf-8')
-        from doodle_hybrid.engine import CHAT
-        endpoint = CHAT[decision.requested_writer]
+        endpoint = chat_endpoint(decision.requested_writer, profile)
         if allow_review and decision.mode in ('review_local', 'review_hosted'):
             nonce = token()
             self.gen_plan = dict(
-                ticket=nonce, turn_id=turn.turn_id, attempt_id=turn.attempt_id,
+                ticket=nonce, image=image, turn_id=turn.turn_id, attempt_id=turn.attempt_id,
                 contract=contract, provider=decision.requested_writer, model=decision.model,
-                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,
+                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief, warm=warm,
                 question=turn.question, source_text=source_text, source_kind=source_kind,
                 evidence_refs=tuple(evidence_refs), policy_rev=decision.policy_rev,
                 deadline=time.monotonic() + 90, decision=decision,
@@ -612,21 +622,25 @@ class Hybrid:
                 turn.turn_id, turn.attempt_id, state='review',
                 actual_writer='off', model=decision.model,
             )
-            reply_cb(self._gen_reply(
+            review = self._gen_reply(
                 turn=turn, message='Review the exact request before sending.',
                 decision=decision, kind=contract, state='review',
                 outcome='review_pending', actions=('review_send', 'stop_request'),
                 review_ticket=nonce, payload=payload_str, endpoint=endpoint,
                 source=source_kind, evidence_refs=evidence_refs,
                 earlier=turn.last_valid_message,
-            ))
+            )
+            if image:
+                review['imageHash'] = native.image_hash(image)
+                review['preview'] = payload_str.replace(image, '[JPEG shown above]')
+            reply_cb(review)
             return
         # Direct verified local-auto dispatch (Ollama only).
         self._dispatch_gen(
             dict(
                 turn_id=turn.turn_id, attempt_id=turn.attempt_id,
                 contract=contract, provider=decision.requested_writer, model=decision.model,
-                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief,
+                profile=profile, config=deepcopy(config), payload=payload_str, brief=brief, warm=warm,
                 question=turn.question, source_text=source_text, source_kind=source_kind,
                 evidence_refs=tuple(evidence_refs), policy_rev=decision.policy_rev,
                 deadline=time.monotonic() + 70, decision=decision,
@@ -745,8 +759,8 @@ class Hybrid:
         job = dict(
             action='generate', contract=plan['contract'], provider=plan['provider'],
             profile=plan['profile'], config=plan['config'], deadline=plan['deadline'],
-            payload=plan['payload'], question=plan['question'],
-            source_text=plan['source_text'], rows=[], brief=plan['brief'],
+            payload=plan['payload'], question=plan['question'], image=plan.get('image', ''),
+            source_text=plan['source_text'], rows=[], brief=plan['brief'], warm=plan['warm'],
             catalogue=cached if plan['provider'] == 'nvidia' else None,
         )
         self.worker.authorize = lambda: gen == self.generation and self._authorized(plan)
@@ -938,6 +952,8 @@ class Hybrid:
             if action == 'draft' and not data.get('reminderRef') and not re.search(r'\b(?:that|this|it|them|above|my note)\b', q, re.I):
                 text = q
             elif action != 'general':
+                if previous and previous.source_kind == 'screen':
+                    return reply(dict(status='Paste the screenshot again to ask about it, or save a screen note first.'))
                 if not self._valid_sources(previous) or previous.source_kind == 'activity' or previous.task == 'note_choices':
                     reply(dict(status='Select a note or supply the text first.'))
                     return True
@@ -992,6 +1008,21 @@ class Hybrid:
                 (s.timeline.mode, s.timeline.policy.copy(), a.enabled, a.rules.copy(),
                  a.rules.get('levels',{}).copy()), modes, config)
 
+    def focus_changed(self):
+        """Keep a rendered snapshot, never a live operation or an old approval."""
+        c = self.context
+        if c and c.get('frozen') and not self.waiting and not c.get('sending'):
+            old = c['scope']
+            # Only the focus generation may move. Recheck the full owner, session,
+            # storage, policy and provider snapshot and both original deadlines.
+            c['scope'] = (*old[:2], self.service.timeline.generation, *old[3:])
+            if self.fresh() and self._valid_sources(c['turn']):
+                if old != c['scope'] and self.plan:
+                    self.engine.invalidate()
+                    self.plan = None
+                return
+        self.cancel(preserve=True, keep_general=True)
+
     def fresh(self):
         try:
             return (self.context and self.context['scope'] == self.snapshot()
@@ -1030,6 +1061,54 @@ class Hybrid:
         self.worker.start('companion.hybrid_worker', job, lambda r: GLib.idle_add(done, r),
                           70000 if job['action'] == 'confirm' else 30000)
 
+    def _search_screens(self, query, reply):
+        """Rank only deliberately saved text. Recheck the archive before rendering."""
+        from .bge_worker import backend
+        from .hybrid_worker import screen_matches
+        self.cancel(notify=False, preserve=True)
+        archive = self.service.archive
+        generation = self.generation
+        self.waiting = reply
+
+        def loaded(notes):
+            if generation != self.generation:
+                return
+            items = [n for n in notes if n['label'] == 'Screen excerpt'][:32]
+            revision = archive.book.revision
+            epoch = archive.epoch
+            mode = backend(archive.settings) if archive.settings else 'keywords'
+            job = dict(action='screen-search', question=query, labels=[n['text'] for n in items],
+                       backend=mode, warm=self.keep_warm())
+
+            def render(result):
+                if generation != self.generation:
+                    return
+                if items and (not archive.saving_goals() or archive.failed or archive.pending()
+                        or archive.epoch != epoch or archive.book.revision != revision
+                        or backend(archive.settings) != mode):
+                    return self.finish(dict(status='Saved notes changed. Ask again.'))
+                if 'indices' not in result:
+                    result = screen_matches(dict(job, backend='keywords'))
+                    result['fallback'] = True
+                hits = [items[i] for i in result['indices'] if type(i) is int and
+                        0 <= i < len(items) and items[i]['expires_at'] > time.time()][:3]
+                msg = '\n'.join('“' + n['text'] + '”' for n in hits) or (
+                    'No matching saved screen notes. Save an excerpt in Session to search it later.')
+                qualification = 'Saved screen notes · ' + result['retrieval']
+                if result.get('fallback'):
+                    qualification += ' · embeddings unavailable'
+                packet = replies.build_reply(kind='screen_notes', source='history', message=msg,
+                    qualification=qualification, evidence_refs=[n['id'] for n in hits],
+                    provenance=dict(retrieval=result['retrieval'], scope='saved screen notes'))
+                self.finish(dict(status=msg, reply=packet, independent=True,
+                    expires=min([time.time()+90] + [n['expires_at'] for n in hits])))
+
+            if not query or not items or mode == 'keywords':
+                return render(screen_matches(job))
+            self.worker.start('companion.hybrid_worker', job, lambda r: GLib.idle_add(render, r), 30000)
+
+        archive.search_saved_notes('', loaded)
+
     def request(self, data, reply):
         try:
             action = data['action']
@@ -1040,6 +1119,20 @@ class Hybrid:
                 return reply(dict(status='The session changed. Ask again.'))
             if self.waiting and action not in ('cancel','dismiss','clear-thread','stop','abort','exclude','note-delete-session'):
                 return reply(dict(status='One request is already running. Cancel it first.'))
+            if action == 'screen':
+                q = data.get('question')
+                if not isinstance(q, str) or len(q) > 300 or not clean(q, 300) or BLOCK.search(q):
+                    return reply(dict(status='Enter a short question about the screenshot.'))
+                self.cancel(notify=False, preserve=True)
+                self.forget_prior()
+                dec, config, _, _ = self._read_policy(task='screen', source_kind='screen')
+                if dec.requested_writer not in native.BASE:
+                    return reply(dict(status='Choose a vision-capable Gemini or Claude model under Answers.'))
+                turn = self.conversation.start_turn(question=clean(q, 300), task='screen',
+                    source_kind='screen', policy_rev=dec.policy_rev, retryable=False,
+                    requested_writer=dec.requested_writer, model=dec.model)
+                return self._run_gen(turn=turn, decision=dec, config=config, contract='screen',
+                    source_kind='screen', image=data.get('image'), reply_cb=reply)
             if action == 'search' and data.get('reminderRef'):
                 if any(data.get(k) for k in ('first','last','goal','event','pair','demo')):
                     return reply(dict(status='Review this reminder again before asking.'))
@@ -1079,6 +1172,14 @@ class Hybrid:
                 raw = data['question']
                 if not isinstance(raw, str) or len(raw) > 300 or not clean(raw,300) or BLOCK.search(raw):
                     return reply(dict(status='Use a short, non-sensitive question without links or paths.'))
+                screens = re.fullmatch(
+                    r'(?:(?:search|find|show)(?: my)? (?:saved )?(?:screens|screenshots?|screen notes?)'
+                    r'|what (?:was on my screen|did I see on my screen))'
+                    r'(?: (?:for|about|related to) (.+?))?\??', raw.strip(), re.I)
+                if action == 'search' and screens and not data.get('reminderRef'):
+                    if any(data.get(k) for k in ('first','last','goal','event','pair')):
+                        return reply(dict(status='Choose Live session without an activity filter to search all saved screen notes.'))
+                    return self._search_screens(screens.group(1) or '', reply)
             if action in ('note-save-session', 'note-save-saved'):
                 self.cancel(notify=False, preserve=True)
             if action in ('policy-status', 'note-list', 'note-save-session', 'note-delete-session',
@@ -1288,6 +1389,7 @@ class Hybrid:
                 self.engine.invalidate()
                 self.plan = None
                 c.pop('turn', None)
+                c.pop('last_projection', None)
                 c.pop('outcome', None)
                 c['correction'] = True
                 self.conversation.clear(keep_notes=True)
@@ -1297,9 +1399,9 @@ class Hybrid:
                 fields = {'op', 'action', 'session', 'generation', 'ticket'}
                 if action == 'exclude':
                     fields.add('index')
-                require(data.keys() == fields and self.fresh() and self.plan and
-                        (data['session'], data['generation']) == self.context['scope'][1:3])
-                if data['ticket'] != self.plan.nonce:
+                require(data.keys() == fields and self.fresh())
+                if (not self.plan or data['ticket'] != self.plan.nonce or
+                        (data['session'], data['generation']) != self.context['scope'][1:3]):
                     reply(dict(status='Review replaced. Use the current review.'))
                     return
                 self.waiting = reply
@@ -1410,7 +1512,7 @@ class Hybrid:
                     prior = dict(prior, single=row['ref'], refs={row['ref']:row['at']}, ambiguous=False)
                     query = replace(query, text='What came before that?', topic=frozenset(), referent=True)
             explicit_ref = query.referent and not (
-                words & {'morning','afternoon','evening'} and not words & {'it','them','that','those'})
+                words & {'morning','afternoon','evening','session'} and not words & {'it','them','that','those'})
             short_time = (q and action in ('duration','when') and valid_prior and
                           prior['action'] in ('search','when','duration') and
                           not words & {'daily','total','today','yesterday','morning','evening','afternoon'})
@@ -1527,10 +1629,13 @@ class Hybrid:
                     query = replace(query,periods=prior['periods'],
                                     words=words.union(prior['periods']))
             history_off_day = False
+            fallback_live_today = False
             if not demo:
                 want_day = (words & {'today','yesterday'} or (query.intent=='overview' and query.periods))
                 if not data.get('first') and want_day:
                     if self.service.archive.enabled:
+                        fallback_live_today = bool(getattr(self.service.timeline, 'context_all', False)
+                            and 'today' in words and 'yesterday' not in words and not refs and not data.get('goal'))
                         day = date.today()-timedelta(days=int('yesterday' in words))
                         data = dict(data, first=day.isoformat(),last=day.isoformat())
                     elif 'today' in words or 'yesterday' in words:
@@ -1567,7 +1672,7 @@ class Hybrid:
                 (query.topic and not query.goal and (query.literal or not (action=='when' and 'last' in words)))))
             self.context = dict(scope=scope, bounds=bounds, writer=selected, query=query, analyze=bool(analyze),
                                 cutoff=subject.get('cutoff',time.time()) if subject else time.time(), refs=refs, sharing=sharing, subject=subject, anchor=anchor,
-                                periods=query.periods, history_off_day=history_off_day,
+                                periods=query.periods, history_off_day=history_off_day, fallback_live_today=fallback_live_today,
                                 now_dt=datetime.now(), live_active=bool(self.service.timeline.current and getattr(self.service.timeline, 'active', True)),
                                 stats=dict(candidates=0, eligible=0, sources=set(), access={}),
                                 label='Fictional connection test' if demo else 'Live session', provider=provider if active else 'off', profile=profile,
@@ -1610,6 +1715,11 @@ class Hybrid:
             if not preserve:
                 self.forget_prior()
 
+    def _ask_registry(self, context):
+        if context.get('context_all'):
+            return getattr(self.service, 'context_registry', getattr(self.service, 'registry', None))
+        return getattr(self.service, 'registry', None)
+
     def fetch(self, data):
         a, t = self.service.archive, self.service.timeline
         c = self.context
@@ -1624,6 +1734,9 @@ class Hybrid:
         if goal:
             self.arm(min(c['expires'], a.book.goals[goal]['saved'] + MAX_AGE))
         saved = bool(data.get('first'))
+        c['context_all'] = bool(not saved and not c['demo'] and getattr(t, 'context_all', False))
+        if c['context_all']:
+            c['label'] = 'Live context across apps'
         if saved:
             c['label'] = data['first'] + (' – '+data['last'] if data['first'] != data['last'] else '')
         for period in ('morning','afternoon','evening'):
@@ -1650,7 +1763,7 @@ class Hybrid:
         active_goal = a.book.current()
         select = partial(scoped, active_goal=active_goal['id'] if active_goal else None, plan=c['query'], analyze=c['analyze'], mode=t.mode, policy=t.policy.copy(), rules=rules,
                          saved=saved, sharing=c['sharing'], action=c['action'],
-                         registry=getattr(self.service,'registry',None),
+                         context_all=c['context_all'], registry=self._ask_registry(c),
                          provider=c['provider'], references=c['refs'], anchor=c['anchor'],
                          today=date.today(), links=a.book.links.copy(),
                          goals={k:terms(g['name']) for k,g in a.book.goals.items()},
@@ -1675,7 +1788,16 @@ class Hybrid:
                 return
             try:
                 require(self.fresh())
-                self.process(*job.result())
+                batch = job.result()
+                # Only an implicit today query with no saved candidates may
+                # fall back to the live session. Never mix durations or IDs.
+                if c['fallback_live_today'] and not batch[2]['candidates']:
+                    c['fallback_live_today'] = False
+                    c['bounds'] = {k:v for k,v in c['bounds'].items() if k not in ('first','last')}
+                    c['query'] = replace(c['query'], first=None, last=None)
+                    c['live_today'] = True
+                    return self.fetch(c['bounds'])
+                self.process(*batch)
             except Exception:
                 self.cancel(keep_notes=True)
         listen(a.writer.request('hybrid_rows', first=first, last=last, marked=marked,
@@ -1785,7 +1907,7 @@ class Hybrid:
                 result = replace(result,warning=f"Partial semantic coverage · {stats['embedded']} of {stats['distinct']} distinct labels.")
             self.resolved(result,value.get('signals',{}),review)
 
-        self.run(dict(action='rank', question=question, rows=[asdict(r) for r in records],
+        self.run(dict(action='rank', warm=self.keep_warm(), question=question, rows=[asdict(r) for r in records],
                       # Keep correction boundaries in the service for validation.
                       # Provider selection needs no private local group hints.
                       projection=[asdict(replace(r,group='',separate=())) for r in projected]
@@ -1907,6 +2029,11 @@ class Hybrid:
                                  ' Direct evidence only.' if not signals and not stats.get('embedded') and not query.literal else '')
                 c['warning'] += c['coverage']
                 return self.present_subject(result,review)
+        if (c.get('context_all') and query.broad and c['action'] == 'search'
+                and not result.hits and rows and not query.pair and not c.get('choice')):
+            # Report observed visits in order without inferring a shared purpose.
+            c['recent_context'] = True
+            result = replace(result, hits=tuple(reversed(rows[:4])))
         c['local'] = result
         self.show(result,preview=True,reviewed=review)
 
@@ -2030,7 +2157,7 @@ class Hybrid:
         return replace(answer,fact=fact,explanation=why+'\n'+answer.explanation,
                        interpretation='' if inferred and not prose and not c['query'].broad else answer.interpretation)
 
-    def show(self, result, preview=False, decision=None, duration='', reviewed=None):
+    def show(self, result, preview=False, decision=None, duration='', reviewed=None, *, frozen_projection=False):
         c = self.context
         require(self.fresh())
         expiry = min([c['expires']] + [r.at+MAX_AGE for r in result.hits])
@@ -2041,6 +2168,8 @@ class Hybrid:
             c['local'], c['duration_line'] = result, duration
             if c.get('choice') or c.get('choose_group') or c.get('correction'):
                 reviewed, preview = None, False
+            elif frozen_projection:
+                preview = True
             elif provider != 'off':
                 # Rank remote candidates independently. For exact facts constrain
                 # the projection to the chosen members, never manual/possible rows.
@@ -2200,7 +2329,7 @@ class Hybrid:
             try:
                 self.plan = self.engine.prepare(c['query'].original, reviewed, provider=provider,
                     model=c['profile']['model'], cloud_enabled=c['demo'] or c['sharing'],
-                    controls=controls(provider,c['profile']))
+                    controls=controls(provider, c['profile'], self.keep_warm()), custom_base=c['profile']['url'])
             except InvalidReview:
                 c['reviewed'] = 0
                 c['outcome'] = 'unverified'
@@ -2257,9 +2386,17 @@ class Hybrid:
             else:
                 r['qualification'] = 'Local wording with a reviewed model decision.'
         elif eligible and writer.mode != 'builtin' and not c.get('correction'):
-            state = 'blocked'
-            r.update(message=writer.warning or 'No eligible titles for this writer. Check individual access.',
-                     qualification='', next_step='')
+            if c.get('context_all') and writer.blocked_reason in ('sharing_off', 'summaries_off'):
+                # Keep the supported local result visible alongside the sharing status.
+                r['qualification'] = 'Built-in · ' + writer.warning
+                r['actions'] = ['show_sources', 'open_settings']
+            else:
+                state = 'blocked'
+                r.update(message=writer.warning or 'No eligible titles for this writer. Check individual access.',
+                         qualification='', next_step='')
+        if c.get('live_today') and state == 'answered':
+            detail = r['qualification'].removesuffix('Measured in this live session only.')
+            r['qualification'] = ('Live session only. No saved visits matched today. ' + detail).strip()[:300]
         if state in ('blocked','stopped','failed'):
             r['actions'] = ['use_builtin_once','change_model']
         if turn.retryable and state != 'review':
@@ -2270,12 +2407,15 @@ class Hybrid:
                  provenance=prov, retry_allowed=turn.retryable)
         if state != 'answered' and turn.last_valid_message:
             r['earlier_answer'] = turn.last_valid_message
-        if state == 'answered':
+        if state == 'answered' or (state != 'review' and turn.last_valid_message):
             out['expires'] = min(c['expires'], turn.expires_wall)
             self.arm(out['expires'], answered=True)
         self.conversation.finish_attempt(turn.turn_id, turn.attempt_id, state=state, message=r['message'],
                                          source=prov, actual_writer=actual)
-        out.update(turnId=turn.turn_id, attemptId=turn.attempt_id)
+        c['frozen'] = bool(turn.retryable and not c['anchor'] and
+                           not {'goal', 'event'}.intersection(c['bounds']) and
+                           c['action'] in ('search', 'summary', 'compare', 'duration', 'when', 'apps'))
+        out.update(turnId=turn.turn_id, attemptId=turn.attempt_id, frozenActivity=c['frozen'])
         out['details'].append(f"Writer requested · {writer.requested_writer} · actual {actual} · {state}")
 
     def _retry_activity(self, turn, reply, once):
@@ -2291,7 +2431,10 @@ class Hybrid:
             c.pop(name, None)
         writer, _, _, _ = self._read_policy(task=turn.task, source_kind='activity', force_builtin_once=once)
         c.update(writer=writer, provider=writer.actual_writer, started=time.monotonic(), correction=False)
-        self.show(c['local'], reviewed=c.get('last_projection'), duration=c.get('duration_line',''))
+        # Reuse exactly the approved subset, including any explicit exclusions.
+        projection = c.get('last_projection') if c['provider'] != 'off' else None
+        self.show(c['local'], reviewed=projection, frozen_projection=projection is not None,
+                  duration=c.get('duration_line',''))
         return True
 
     def consume(self, data):
@@ -2305,6 +2448,9 @@ class Hybrid:
             require(type(i) is int and 0 <= i < len(result.hits))
             hits = result.hits[:i]+result.hits[i+1:]
             c['projected'] = hits
+            # A final exclusion can leave no replacement plan. Never let
+            # Retry fall back to the plan from before the removal.
+            c.pop('last_projection', None)
             c['excluded'] = True
             if c.get('turn'):
                 turn = c['turn']
@@ -2314,7 +2460,7 @@ class Hybrid:
             review = replace(result,hits=hits)
             return self.show(c['local'],preview=True,reviewed=review, duration=c.get('duration_line',''))
         require(self.fresh())
-        registry = getattr(self.service, 'registry', None)
+        registry = self._ask_registry(c)
         def permitted_now():
             return (self.context is c and self.fresh() and not self.service.archive.quarantined_erase
                     and (not registry or c['demo'] or all(registry(*c['stats']['origins'][r.ref]) == 'titles'
@@ -2379,7 +2525,7 @@ class Hybrid:
         c['sending'] = True
         self.arm(c['expires'])
         self.worker.authorize = lambda: time.monotonic() < dispatch_by and permitted_now()
-        self.run(dict(action='confirm', deadline=dispatch_by, provider=plan.provider,
+        self.run(dict(action='confirm', deadline=dispatch_by, provider=plan.provider, warm=self.keep_warm(),
                       catalogue=cached if plan.provider=='nvidia' and not c['demo'] else None,
                       question=c['query'].original, profile=c['profile'], config=config, payload=plan.payload.decode(),
                       cloud=c['demo'] or c['sharing'], retrieval=result.retrieval,

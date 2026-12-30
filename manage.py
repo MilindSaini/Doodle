@@ -64,8 +64,9 @@ V21 = (*V15, 'companion/bge_worker.py', 'doodle_hybrid/discovery.py')
 V25 = (*V21, 'companion/proactive.py')
 V26 = (*V25, 'companion/reminder_preferences.py')
 V28 = (*V26, 'companion/replies.py')
-RUNTIME = (*V28, 'companion/answer_policy.py', 'companion/conversation_state.py',
+V33 = (*V28, 'companion/answer_policy.py', 'companion/conversation_state.py',
            'companion/answer_contracts.py')
+RUNTIME = (*V33, 'companion/native.py')
 
 
 def source_path(name):
@@ -89,8 +90,8 @@ def restore_release(sources, delta_name):
         sources[name] = restored
 
 
-def package(rollback=False, *, v24=False, v25=False, v26=False, v28=False, v29=False, v30=False):
-    check(sum((rollback, v24, v25, v26, v28, v29, v30)) <= 1, 'Choose one rollback target.')
+def package(rollback=False, *, v24=False, v25=False, v26=False, v28=False, v29=False, v30=False, v31=False, v32=False, v33=False, v34=False):
+    check(sum((rollback, v24, v25, v26, v28, v29, v30, v31, v32, v33, v34)) <= 1, 'Choose one rollback target.')
     def read(name):
         path = source_path(name)
         if not rollback:
@@ -102,6 +103,15 @@ def package(rollback=False, *, v24=False, v25=False, v26=False, v28=False, v29=F
                                         commit + ':' + str(path.relative_to(ROOT))],
                                        cwd=ROOT, timeout=10)
     sources = {name: read(name) for name in (V21 if rollback else RUNTIME) if name != COMPILED}
+    if v24 or v25 or v26 or v28 or v29 or v30 or v31 or v32 or v33 or v34:
+        restore_release(sources, '6.7.6-to-6.7.5.json')
+    if v24 or v25 or v26 or v28 or v29 or v30 or v31 or v32 or v33:
+        del sources['companion/native.py']
+        restore_release(sources, '6.7.5-to-6.7.4.json')
+    if v24 or v25 or v26 or v28 or v29 or v30 or v31 or v32:
+        restore_release(sources, '6.7.4-to-6.7.3.json')
+    if v24 or v25 or v26 or v28 or v29 or v30 or v31:
+        restore_release(sources, '6.7.3-to-6.7.2.json')
     if v24 or v25 or v26 or v28 or v29 or v30:
         restore_release(sources, '6.7.2-to-6.7.1.json')
     if v24 or v25 or v26 or v28 or v29:
@@ -143,6 +153,20 @@ def output(*args):
         return subprocess.check_output(args, text=True, timeout=5, stderr=subprocess.DEVNULL,
                                        env={**os.environ, 'LC_ALL': 'C'}).strip()
     except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def answer_selections():
+    """Read the same installed GSettings schema and legacy fallback as Ask."""
+    try:
+        from companion import bge_worker, history
+        prefs = history.preferences()
+        if prefs is None or not prefs.props.settings_schema.has_key('hybrid-reasoning'):
+            return None
+        search = {'keywords': 'Keywords', 'minilm': 'MiniLM', 'bge': 'Local BGE Small English'}
+        writer = {'off': 'Built-in', 'nvidia': 'NVIDIA', 'ollama': 'Ollama', 'openrouter': 'OpenRouter', 'custom': 'OpenAI-compatible', 'gemini': 'Google Gemini', 'claude': 'Anthropic Claude'}
+        return search[bge_worker.backend(prefs)], writer[prefs.get_string('hybrid-reasoning')]
+    except (ImportError, KeyError, ValueError):
         return None
 
 
@@ -202,7 +226,7 @@ class Installation:
             check(self.manifest.is_file() and not self.manifest.is_symlink()
                   and self.manifest.stat().st_uid == os.getuid(), 'Unsafe installation manifest.')
             hashes = json.loads(self.manifest.read_text())
-            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), set(V25), set(V26), set(V28), self.files.keys()),
+            check(isinstance(hashes, dict) and hashes.keys() in (LEGACY.keys(), set(PHASE_TWO), set(PHASE_THREE), set(V7), set(V9), set(V10), set(V11), set(V12), set(V14), set(V15), set(V21), set(V25), set(V26), set(V28), set(V33), self.files.keys()),
                   'Unexpected installation manifest.')
         for name in hashes:
             path = self.files[name]
@@ -240,7 +264,8 @@ class Installation:
             check(set(installed) == set(RUNTIME), 'Expected the complete Phase 6 installation.')
         sources = package(rollback, v24=action == 'rollback-v24', v25=action == 'rollback-v25',
                           v26=action == 'rollback-v26', v28=action == 'rollback-v28', v29=action == 'rollback-v29',
-                          v30=action == 'rollback-v30')
+                          v30=action == 'rollback-v30', v31=action == 'rollback-v31', v32=action == 'rollback-v32',
+                          v33=action == 'rollback-v33', v34=action == 'rollback-v34')
         check(json.loads(sources['gnome/metadata.json'])['uuid'] == UUID and
               f'WantedBy={TARGET}' in sources[UNIT].decode().splitlines() and
               f'BusName={BUS}' in sources[UNIT].decode().splitlines(), 'Inconsistent package.')
@@ -351,6 +376,9 @@ class Installation:
                        '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner', 's', BUS)
         report('Session bus', 'reachable' if owner else 'unavailable', owner is not None)
         report('Companion bus name', 'owned' if owner == 'b true' else 'absent or unknown', owner == 'b true')
+        if output('/usr/bin/busctl', '--user', '--auto-start=no', 'call', 'org.gnome.ScreenSaver',
+                  '/org/gnome/ScreenSaver', 'org.gnome.ScreenSaver', 'GetActive') == 'b true':
+            print('INFO  GNOME screen lock active. Unlock and recheck before troubleshooting the extension.')
         if not any(os.path.lexists(p) for p in (self.app, self.addon, self.unit, self.old, self.link)):
             report('Installation', 'Not installed. Run bash install.sh.', False)
             return 1
@@ -363,6 +391,12 @@ class Installation:
                          if name not in installed_files or
                          (name != COMPILED and path.read_bytes() != source_path(name).read_bytes())]
             report('Source comparison', ', '.join(different) or 'matches', not different)
+            selections = answer_selections()
+            if selections:
+                print(f'INFO  Ask Doodle  Search selected · {selections[0]}  Writer selected · {selections[1]}')
+                print('INFO  Selections only. No model, keyring or provider test performed.')
+            else:
+                print('INFO  Ask Doodle selections unavailable with this installation.')
         except (ValueError, OSError) as exc:
             report('Installation', str(exc), False)
         return int(bool(problems))
@@ -375,7 +409,7 @@ def main(action):
     if action == 'doctor':
         return layout.doctor()
     check(action in ('install', 'update', 'uninstall', 'rollback-v21', 'rollback-v24',
-                     'rollback-v25', 'rollback-v26', 'rollback-v28', 'rollback-v29', 'rollback-v30'), 'Unknown operation.')
+                     'rollback-v25', 'rollback-v26', 'rollback-v28', 'rollback-v29', 'rollback-v30', 'rollback-v31', 'rollback-v32', 'rollback-v33', 'rollback-v34'), 'Unknown operation.')
     check(os.geteuid() != 0, 'Run as the desktop user without sudo.')
     os.umask(0o077)
     if action != 'uninstall':

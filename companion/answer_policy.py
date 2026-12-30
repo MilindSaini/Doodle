@@ -4,8 +4,8 @@ from hashlib import sha256
 import json
 import re
 
-HOSTED = frozenset({'nvidia', 'openrouter'})
-WRITERS = frozenset({'off', 'ollama', 'nvidia', 'openrouter'})
+HOSTED = frozenset({'nvidia', 'openrouter', 'custom', 'gemini', 'claude'})
+WRITERS = HOSTED | {'off', 'ollama'}
 PERSONAL_TASKS = frozenset({'recall', 'duration', 'when', 'summary', 'activity', 'relationship', 'note_recall'})
 TEXT_ONLY_TASKS = frozenset({'general', 'draft', 'plan'})
 
@@ -70,6 +70,11 @@ def provider_display(writer, model=''):
     if writer == 'nvidia':
         short = model.split('/')[-1].split('-')[0].title() if model else 'NVIDIA'
         return f'{short} · NVIDIA'
+    if writer in ('gemini', 'claude'):
+        label = 'Google Gemini' if writer == 'gemini' else 'Anthropic Claude'
+        return f'{model} · {label}' if model else label
+    if writer == 'custom':
+        return f'{model} · OpenAI-compatible' if model else 'OpenAI-compatible'
     if writer == 'openrouter':
         short = model.split('/')[-1].split(':')[0].title() if model else 'OpenRouter'
         return f'{short} · OpenRouter'

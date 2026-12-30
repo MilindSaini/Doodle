@@ -9,7 +9,19 @@ from companion import configuration as cfg, replies
 from tests import test_hybrid_service as harness
 
 
-class DeletionSafety(harness.HybridHarness, unittest.TestCase):
+class DayHarness(harness.HybridHarness):
+    """The last synthetic morning visit ends at 09:10, even on an early CI run."""
+    def setUp(self):
+        from functools import partial
+        from doodle_memory.worker import Writer
+        noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+        for target in ('companion.hybrid.time', 'companion.history.time'):
+            self.enterContext(patch(target, wraps=time)).time.return_value = noon
+        self.enterContext(patch('companion.history.Writer', partial(Writer, clock=lambda: noon)))
+        super().setUp()
+
+
+class DeletionSafety(DayHarness, unittest.TestCase):
     def seed_two_days(self):
         today = date.today()
         yesterday = today - timedelta(days=1)
@@ -99,7 +111,7 @@ class DeletionSafety(harness.HybridHarness, unittest.TestCase):
         self.assertEqual(len(self._rows(yesterday)), 1)
 
 
-class UnifiedTodaySummary(harness.HybridHarness, unittest.TestCase):
+class UnifiedTodaySummary(DayHarness, unittest.TestCase):
     def test_D01_button_and_typed_today_agree_with_empty_live_session(self):
         today = date.today()
         yesterday = today - timedelta(days=1)
@@ -219,7 +231,7 @@ class BudgetsAndAnchors(harness.HybridHarness, unittest.TestCase):
         self.assertFalse(out['facts'])
 
 
-class ExtendedMatrix661(harness.HybridHarness, unittest.TestCase):
+class ExtendedMatrix661(DayHarness, unittest.TestCase):
     def _seed_entries(self, entries):
         w = self.a.writer
         sessions = {}

@@ -10,22 +10,24 @@ import time
 from doodle_hybrid import Engine, Evidence, Result, InvalidReview
 from doodle_hybrid.topics import Narration
 from doodle_hybrid.engine import CHAT, EMBED, EMBED_MODEL, ModelError
-from . import configuration as cfg, credentials
+from . import native, configuration as cfg, credentials
 from .events import require
 from .inference import Ollama, RequestError, adapter, generation_options
 
 
-def controls(provider, profile):
+def controls(provider, profile, warm=False):
     # Keep the existing gateway's cost limits, generation controls and routing rules.
     params = generation_options(provider, profile['model'], **{k: profile[k] for k in
                   ('temperature', 'max_tokens', 'paid')})
     if provider == 'ollama':
+        if warm:
+            params['keep_alive'] = '5m'
         params['options']['num_ctx'] = 2048
         params['options']['num_predict'] = min(400, params['options']['num_predict'])
-    else:
+    elif provider not in native.BASE:
         params['max_tokens'] = min(640,params['max_tokens'])
     return {k: v for k, v in params.items() if k in
-            ('provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs')}
+            ('provider', 'temperature', 'max_tokens', 'options', 'chat_template_kwargs', 'keep_alive')}
 
 
 CATALOGUE_TTL = 300
@@ -100,8 +102,49 @@ def embed(url, payload):
         raise ModelError('local verification blocked') from None
 
 
+def screen_matches(job):
+    """Hybrid retrieval for up to 32 seven-day excerpts. No hosted transport."""
+    from .answer_policy import note_words
+    from doodle_hybrid.discovery import matrix
+    labels, query, backend = job['labels'], job['question'], job['backend']
+    require(len(labels) <= 32)
+    if not labels or not query:
+        return dict(indices=list(range(min(len(labels), 3))), retrieval='recent')
+    words = note_words(query)
+    scores = {}
+    for i, label in enumerate(labels):
+        if query.casefold() in label.casefold():
+            scores[i] = 2.0
+        elif words & note_words(label):
+            scores[i] = len(words & note_words(label)) / len(words)
+    retrieval = 'Keywords'
+    fallback = False
+    if backend in ('bge', 'minilm'):
+        try:
+            similarities, _, _ = matrix(backend, labels, query, local_transport(job))
+            threshold = (cfg.bge_policy() or (0.65,))[0] if backend == 'bge' else 0.45
+            for i, value in enumerate(similarities):
+                if i in scores or value >= threshold:
+                    scores[i] = scores.get(i, 0) + value
+            retrieval += ' + ' + ('BGE' if backend == 'bge' else 'MiniLM')
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+            fallback = True
+    return dict(indices=sorted(scores, key=lambda i: (-scores[i], i))[:3],
+                retrieval=retrieval, fallback=fallback)
+
+
+def local_transport(job):
+    def local_embed(url, payload):
+        # Both ranking paths use this local-only transport.
+        if job.get('warm'):
+            payload = json.dumps(dict(json.loads(payload), keep_alive='5m')).encode()
+        return embed(url, payload)
+    return local_embed
+
+
 def rank(job):
-    engine = Engine(transport=embed)
+    local_embed = local_transport(job)
+    engine = Engine(transport=local_embed)
     def select(items, semantic):
         signals, scores = {}, {}
         rows = [Evidence(**r) for r in items]
@@ -113,7 +156,7 @@ def rank(job):
                     warning=result.warning, signals=signals, embedded=len(scores))
     if job.get('english') or job['semantic']=='bge':
         from doodle_hybrid.discovery import rank as english_rank
-        local = english_rank(job,[Evidence(**r) for r in job['rows']],embed,
+        local = english_rank(job,[Evidence(**r) for r in job['rows']],local_embed,
                              policy=cfg.bge_policy() if job['semantic']=='bge' else None)
     else:
         local = select(job['rows'], job['semantic'])
@@ -139,11 +182,48 @@ def nvidia_catalogue(client, model, key, previous):
     return dict(salt=salt, tag=binding(salt), expires=time.monotonic()+CATALOGUE_TTL), 'checked'
 
 
+def chat_endpoint(provider, profile):
+    if provider in native.BASE:
+        return native.BASE[provider] + native.path(provider, profile['model'])
+    if provider == 'custom':
+        cfg.endpoint(profile['url'])
+        return profile['url'] + '/chat/completions'
+    return CHAT[provider]
+
+
+def lookup_key(job):
+    provider, profile = job['provider'], job['profile']
+    if provider == 'custom':
+        require(profile == job['config']['profiles']['custom'])
+        return credentials.lookup(provider, profile['url']) if profile['auth'] else None
+    return credentials.lookup(provider)
+
+
+def check_hosted(client, job, key, metrics):
+    provider, profile = job['provider'], job['profile']
+    require(provider in ('nvidia', 'openrouter', 'custom', 'gemini', 'claude'))
+    if profile['auth'] and not credentials.valid(key):
+        raise RequestError('Key rejected')
+    client.lookup = (lambda: key) if profile['auth'] else None
+    begin = time.monotonic()
+    receipt = None
+    if provider == 'nvidia':
+        receipt, metrics['catalogue'] = nvidia_catalogue(client, profile['model'], key, job.get('catalogue'))
+    elif provider == 'openrouter':
+        client.get_capabilities(profile['model'])
+        metrics['catalogue'] = 'checked'
+    else:
+        # A compatible chat endpoint need not expose a model catalogue.
+        metrics['catalogue'] = 'manual'
+    metrics['catalogue_ms'] = int((time.monotonic()-begin)*1000)
+    return receipt
+
+
 def dispatch_allowed(job, key=None):
     # Only the private subprocess transport has a parent. In-process tests
     # supply fake adapters and do not run a second GLib event loop.
     if job.get('dispatch_gate'):
-        if key and credentials.lookup(job['provider']) != key:
+        if key and lookup_key(job) != key:
             return False
         print('{"dispatch":true}', flush=True)
         if sys.stdin.readline(8) != 'yes\n':
@@ -167,7 +247,7 @@ def confirm(job):
 
     def transport(url, payload, key=''):
         nonlocal error, outcome, sent, receipt
-        require(url == CHAT[provider] and payload.decode() == job['payload'])
+        require(url == chat_endpoint(provider, profile) and payload.decode() == job['payload'])
         try:
             if provider == 'ollama':
                 require(not key)
@@ -180,23 +260,13 @@ def confirm(job):
                     return client.call('/api/chat', payload)
                 finally:
                     metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
-            require(provider in ('nvidia', 'openrouter'))
-            if not credentials.valid(key):
-                raise RequestError('Key rejected')
-            client.lookup = lambda: key
-            begin = time.monotonic()
-            if provider == 'nvidia':
-                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))
-            else:
-                client.get_capabilities(model)
-                metrics['catalogue'] = 'checked'
-            metrics['catalogue_ms'] = int((time.monotonic()-begin)*1000)
+            receipt = check_hosted(client, job, key, metrics)
             if not dispatch_allowed(job, key):
                 raise InvalidReview()
             sent = True
             begin = time.monotonic()
             try:
-                return client.call('/chat/completions', payload)
+                return client.call(native.path(provider, model), payload)
             finally:
                 metrics['generation_ms'] = int((time.monotonic()-begin)*1000)
         except TimeoutError:
@@ -210,6 +280,7 @@ def confirm(job):
                 'Key rejected': 'auth_error',
                 'Access denied': 'auth_error',
                 'Credits required': 'quota_error',
+                'Incomplete or invalid model response': 'malformed',
                 'Model missing from catalogue': 'model_missing',
                 'model missing': 'model_missing',
                 'Endpoint or model unavailable': 'transport_error',
@@ -221,12 +292,13 @@ def confirm(job):
     engine = Engine(transport=transport)
     hits = tuple(Evidence(**row) for row in job['rows'])
     plan = engine.prepare(job['question'], Result(hits, job['retrieval']), provider=provider,
-                          model=model, cloud_enabled=job['cloud'], controls=controls(provider, profile))
+                          model=model, cloud_enabled=job['cloud'], controls=controls(provider, profile, job.get('warm')),
+                          custom_base=profile['url'])
     require(plan.payload.decode() == job['payload'])
     # The service has already consumed the user's ticket. This one-use engine
     # only releases its independently reconstructed, byte-identical request.
     started = time.monotonic()
-    result = engine.confirm(plan.nonce, still_allowed=authorized, get_key=credentials.lookup)
+    result = engine.confirm(plan.nonce, still_allowed=authorized, get_key=lambda _: lookup_key(job))
     # Never send a key or an unvalidated explanation through the private pipe.
     metrics['validation_ms'] = max(0,int((time.monotonic()-started)*1000)
         -metrics.get('catalogue_ms',0)-metrics.get('generation_ms',0))
@@ -277,10 +349,10 @@ def generate(job):
     raw_payload = job['payload'].encode('utf-8')
     rows = [Evidence(**r) for r in job.get('rows', ())]
     expected_bytes = contracts.build_payload(
-        contract=contract,
+        contract=contract, provider=provider, image=job.get('image', ''),
         model=model,
         question=job['question'],
-        controls=controls(provider, profile),
+        controls=controls(provider, profile, job.get('warm')),
         source_text=job.get('source_text', ''),
         records=rows, brief=job.get("brief",False),
     )
@@ -301,25 +373,15 @@ def generate(job):
                 metrics['generation_ms'] = int((time.monotonic() - begin) * 1000)
             content = ((response or {}).get('message') or {}).get('content', '')
         else:
-            key = credentials.lookup(provider)
-            require(provider in ('nvidia', 'openrouter'))
-            if not credentials.valid(key):
-                return dict(source=provider, sent=False, outcome='auth_error', warning='Key rejected', metrics=metrics)
-            client.lookup = lambda: key
-            begin = time.monotonic()
-            if provider == 'nvidia':
-                receipt, metrics['catalogue'] = nvidia_catalogue(client, model, key, job.get('catalogue'))
-            else:
-                client.get_capabilities(model)
-                metrics['catalogue'] = 'checked'
-            metrics['catalogue_ms'] = int((time.monotonic() - begin) * 1000)
+            key = lookup_key(job)
+            receipt = check_hosted(client, job, key, metrics)
             if not dispatch_allowed(job, key):
                 return dict(source=provider, sent=False, outcome='revoked',
                             warning='Settings changed before sending.', metrics=metrics)
             sent = True
             begin = time.monotonic()
             try:
-                response = client.call('/chat/completions', raw_payload)
+                response = client.call(native.path(provider, model), raw_payload)
             finally:
                 metrics['generation_ms'] = int((time.monotonic() - begin) * 1000)
             choices = (response or {}).get('choices') or []
@@ -334,6 +396,7 @@ def generate(job):
             'Key rejected': 'auth_error',
             'Access denied': 'auth_error',
             'Credits required': 'quota_error',
+            'Incomplete or invalid model response': 'malformed',
             'Model missing from catalogue': 'model_missing',
             'model missing': 'model_missing',
             'Endpoint or model unavailable': 'transport_error',
@@ -346,7 +409,7 @@ def generate(job):
                     warning='Provider unavailable', metrics=metrics, catalogue=None)
 
     started = time.monotonic()
-    if contract == 'general':
+    if contract in ('general', 'screen'):
         ok, msg, unc, out_code = contracts.validate_general(content)
         metrics['validation_ms'] = int((time.monotonic() - started) * 1000)
         return dict(source=provider, sent=sent, outcome=out_code, message=msg if ok else '',
@@ -381,7 +444,9 @@ def generate(job):
 if __name__ == '__main__':
     try:
         job = json.loads(sys.stdin.readline(524288))
-        if job['action'] == 'confirm':
+        if job['action'] == 'screen-search':
+            reply = screen_matches(job)
+        elif job['action'] == 'confirm':
             reply = confirm(job)
         elif job['action'] == 'generate':
             reply = generate(job)

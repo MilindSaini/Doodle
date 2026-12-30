@@ -13,9 +13,17 @@ Read the [current architecture](architecture.md) for service boundaries and data
 
 ## Current release
 
-[Doodle 6.7.2 · extension 31](reports/phase-6-7-2.md) covers answer expiry, local BGE grouping, reminder setup, note permissions and rollback. See the [owner checks](verification.md#phase-6-owner-checks).
+[Doodle 6.7.6 · extension 35](reports/phase-6-7-6.md) adds live context across apps and a login option.
 
 ## Previous releases
+
+[Doodle 6.7.5 · extension 34](reports/phase-6-7-5.md) adds direct Gemini and Claude profiles, screenshot review and searchable screen notes.
+
+[Doodle 6.7.4 · extension 33](reports/phase-6-7-4.md) covers slow responses, history recovery and OpenAI-compatible answer writers.
+
+[Doodle 6.7.3 · extension 32](reports/phase-6-7-3.md) keeps activity reviews readable across ordinary focus changes and preserves the earlier answer after an unsuccessful retry. See the [owner checks](verification.md#phase-6-owner-checks).
+
+[Doodle 6.7.2 · extension 31](reports/phase-6-7-2.md) covers answer expiry, local BGE grouping, reminder setup, note permissions and rollback. See the [owner checks](verification.md#phase-6-owner-checks).
 
 [Doodle 6.7.1 · extension 30](reports/phase-6-delivery.md) documents the earlier Phase 6 delivery and provider checks.
 

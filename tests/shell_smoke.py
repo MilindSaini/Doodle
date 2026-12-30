@@ -39,10 +39,12 @@ time.sleep(60)
                         b'Exec=/usr/bin/python3\nCategories=TextEditor;Utility;\n')
 
 
-def run(capture=False, switch=False, away=False):
+def run(capture=False, switch=False, away=False, continuity=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         stage(root)
+        if continuity:
+            (root/'continuity-test').touch()
         if away:
             (root/'away-test').touch()
         if capture:
@@ -67,7 +69,7 @@ def run(capture=False, switch=False, away=False):
                         str([manage.UUID])], env=env, check=True)
         command = ['dbus-run-session', '--', sys.executable, '-B', '-m', 'tests.shell_smoke', 'desktop']
         with (root / 'session.log').open('w+') as log:
-            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture else 150)
+            result = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=360 if capture or continuity else 150)
             # The private document portal may still be unmounting after the bus exits.
             # Wait for its own cleanup before TemporaryDirectory walks the profile.
             portal = root / 'run/doc'
@@ -89,6 +91,10 @@ def run(capture=False, switch=False, away=False):
             if result.returncode:
                 log.seek(0)
                 raise SystemExit(log.read()[-6000:])
+        if continuity:
+            elapsed = int((root/'continuity-ms').read_text())
+            assert elapsed >= 100000
+            print('PASS  Focus switch, revoked Send, identical refreshed preview, visible answer and Retry after',elapsed,'ms')
         if not capture:
             calls = [json.loads(line) for line in (root/'fixture-calls').read_text().splitlines()]
             assert len(calls) == 6
@@ -135,7 +141,7 @@ def desktop():
         # Leave room for compositor startup and the real 15 s + 3 s
         # departure/return. Each individual UI assertion has its own deadline.
         started = time.monotonic()
-        for _ in range(3300 if capture.exists() else 1200):
+        for _ in range(3300 if capture.exists() or (root/'continuity-test').exists() else 1200):
             if (root / 'passed').exists():
                 break
             if (root / 'failed').exists():
@@ -213,6 +219,8 @@ def editor():
 if __name__ == '__main__':
     if len(sys.argv) == 1:
         run()
+    elif sys.argv[1]=='--continuity':
+        run(continuity=True)
     elif sys.argv[1]=='--away':
         run(away=True)
     elif sys.argv[1] in ('--capture','--switch'):

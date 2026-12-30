@@ -357,6 +357,21 @@ export default class SmokeTest extends WhereWasI {
             this._setMode('off');
             await waitFor('session scope cleared', () => this._canStart() && !this._view &&
                 !this._phase.permissions.all && !this._phase.trackerSignal);
+            this._phase.contextItem.activate(null);
+            await waitFor('live cross-app title', () => this._phase.permissions.contextAll &&
+                this._view?.current?.title === 'Synthetic document');
+            this._phase.askDoodle();
+            await waitFor('cross-app composer', () => pet.bubble.composerSlot.visible && pet.bubble.entry?.mapped);
+            pet.bubble.entry.set_text('What is my current context?');
+            pet.bubble.entry.clutter_text.emit('activate');
+            await waitFor('cross-app bubble answer', () => pet.bubble.card?.page === 'question' &&
+                pet.bubble.card?.body?.includes('Synthetic document'));
+            if (calls().length !== approved.length)
+                throw Error('Local context sent a request');
+            pet.bubble.buttons.get('close').emit('clicked', 1);
+            this._setMode('off');
+            await waitFor('cross-app scope cleared', () => this._canStart() && !this._view &&
+                !this._phase.permissions.contextAll && !this._phase.permissions.all);
             this._phase.permissions.set(id, 'titles');
             this._setMode('apps');
             await waitFor('app only', () => this._view?.current?.app_id === id && !this._view.current.title);
@@ -415,7 +430,7 @@ export default class SmokeTest extends WhereWasI {
             pet.bubble.buttons.get('ai').emit('clicked', 1);
             await waitFor('direct review', () => pet.bubble.buttons?.has('send-question'));
             const ticket = this._phase.questionResult.ticket;
-            if (!ticket || this._view.build !== '6.7.2' ||
+            if (!ticket || this._view.build !== '6.7.6' ||
                 global.stage.get_key_focus() === pet.bubble.buttons.get('send-question'))
                 throw Error('Review must require a separate send');
             const seat = global.backend.get_default_seat?.() ?? Clutter.get_default_backend().get_default_seat();
@@ -424,10 +439,53 @@ export default class SmokeTest extends WhereWasI {
                 throw Error('Summary did not review real observations');
             if (/Postcard|Canary Folder|\[link\]/.test(pet.bubble.card.preview))
                 throw Error('Local-only evidence reached a provider preview');
+            const continuity = GLib.file_test(GLib.get_home_dir() + '/continuity-test', GLib.FileTest.EXISTS);
+            if (continuity) {
+                const preview = pet.bubble.card.preview;
+                GLib.file_set_contents(GLib.get_home_dir() + '/second-window', '1');
+                const second = () => global.get_window_actors().find(a =>
+                    a.meta_window.get_title() === 'Second window')?.meta_window;
+                await waitFor('second test window', second);
+                Main.activateWindow(second());
+                await waitFor('review retained across focus', () => this._view?.current?.title === 'Second window'
+                    && this._phase.questionResult?.refreshReview);
+                if (pet.bubble.card.preview !== preview || pet.bubble.buttons.has('send-question'))
+                    throw Error('Stale approval or changed preview');
+                this._phase.question({action:'confirm', ticket});
+                pet.bubble.buttons.get('retry-question').emit('clicked', 1);
+                await waitFor('refreshed approval', () => pet.bubble.buttons?.has('send-question'));
+                if (this._phase.questionResult.ticket === ticket || pet.bubble.card.preview !== preview)
+                    throw Error('Approval was reused or evidence drifted');
+            }
             send('send-question');
             const prose = 'The titles suggest a likely interest in collecting rainwater.';
             await waitFor('reviewed model prose', () => pet.bubble.label?.text.includes(prose));
             record(prose);
+            if (continuity) {
+                const started = GLib.get_monotonic_time();
+                const attempt = this._phase.questionResult.attemptId;
+                // Return to a different document so the duration test still has two matching visits.
+                GLib.file_set_contents(GLib.get_home_dir() + '/fixture-title', 'Community calendar');
+                await waitFor('background fixture renamed', () => window.get_title() === 'Community calendar');
+                Main.activateWindow(window);
+                await waitFor('answer after focus switch', () =>
+                    this._view?.current?.title === 'Community calendar');
+                await waitFor('answer visible past approval timeout', () => {
+                    if (!pet.bubble.visible || !pet.bubble.label?.text.includes(prose) ||
+                        this._phase.questionResult?.attemptId !== attempt || !pet.bubble.buttons?.has('retry-question'))
+                        throw Error('Lost answer or Retry after ' + (GLib.get_monotonic_time() - started)/1000000 + ' s');
+                    return GLib.get_monotonic_time() - started >= 100000000;
+                }, 1200);
+                GLib.file_set_contents(GLib.get_home_dir() + '/continuity-ms',
+                    String(Math.floor((GLib.get_monotonic_time() - started) / 1000)));
+                // The 100 s wait crosses Mutter's idle threshold. Resume with
+                // real compositor input before testing Retry and the live mark.
+                const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+                const move = await ensureReadyForInput(pointer, window);
+                await move(651, 401);
+                await waitFor('active after reading', () => !this._idle && !this._pending &&
+                    this._view?.active && this._view.current?.title === 'Community calendar');
+            }
             if (/Local evidence|local-bge/i.test(pet.bubble.label.text))
                 throw Error('Internal label leaked onto main answer card');
             pet.bubble.buttons.get('why-question').emit('clicked', 1);
@@ -470,7 +528,8 @@ export default class SmokeTest extends WhereWasI {
             await waitFor('window capability', () => this._face.text.includes('Window ready'));
             this._workAction('mark',this._view.current.event_id);
             await waitFor('window mark', () => this._phase.reminderStats?.anchor);
-            GLib.file_set_contents(GLib.get_home_dir() + '/second-window','1');
+            if (!continuity)
+                GLib.file_set_contents(GLib.get_home_dir() + '/second-window','1');
             await waitFor('second window', () => global.get_window_actors().some(a =>
                 a.meta_window.get_title() === 'Second window'));
             Main.activateWindow(global.get_window_actors().find(a =>

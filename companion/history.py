@@ -671,9 +671,16 @@ class Archive:
             if f.exception():
                 self.fail()
                 return
-            self.cleaning = False
-            # Warm the restart check without retaining a snapshot in the service.
-            listen(self.writer.request('resume'), lambda f: self.fail() if f.exception() else None)
+            # A healthy writer can survive a transient capture failure. Clear
+            # the fault only after the current policy and a read both succeed.
+            def checked(result):
+                if revision != self.revision or self.closing:
+                    return
+                if result.exception() or self.writer.done.done():
+                    self.fail()
+                    return
+                self.failed = self.cleaning = False
+            listen(self.writer.request('resume'), checked)
         listen(self.writer.request('reconcile', **self.rules), complete)
 
     def ended(self, f):
@@ -681,6 +688,8 @@ class Archive:
             self.fail()
 
     def fail(self):
+        self.revision = token()
+        self.cleaning = False
         self.failed = True
         self.cancel_return()
         self.stop()
@@ -795,7 +804,7 @@ class Archive:
         # Temporary grants (including exact-title matches) never authorize disk storage.
         saved = self.rules['levels'].get(app, self.rules['fallback'])
         actual = t.policy.get(app, t.policy.get('*', 'ignore'))
-        if app.startswith('window-') and row['app'] == 'Unregistered window':
+        if row['category'] == 'Other' or (app.startswith('window-') and row['app'] == 'Unregistered window'):
             self.last_storage = 'Temporary window access is live only'
             self.gap()
             return

@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.permissions.set_string('return-assistance','off')
     assert window.scope.get_selected() == window.startup.get_selected() == 0
     window.scope.set_selected(1)
+    window.startup.set_selected(3)
+    assert privacy.get_string('startup') == 'context'
     window.startup.set_selected(2)
     assert privacy.get_boolean('all-apps') and privacy.get_string('startup') == 'titles'
     window.show_apps({'new.desktop': 'Test app'})
@@ -117,6 +119,25 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
     window.model.set_text('fixture')
     window.save()
     assert not cfg.load()['profiles']['custom']['auth']
+    window.reasoning.set_selected(4)
+    assert privacy.get_string('hybrid-reasoning') == 'custom'
+    assert 'fixture' in window.hybrid_info.get_subtitle()
+    assert window.keep_warm.get_active()
+    window.keep_warm.set_active(False)
+    assert not privacy.get_boolean('ollama-keep-warm')
+    window.keep_warm.set_active(True)
+    assert privacy.get_boolean('ollama-keep-warm')
+    window.keep_warm.set_active(False)
+    for index, provider in [(5,'gemini'),(6,'claude')]:
+        window.provider.set_selected(index)
+        assert window.name == provider and window.key.get_visible()
+        window.model.set_text(('models/' if provider == 'gemini' else '') + 'example-chat')
+        window.save()
+        assert cfg.load()['profiles'][provider]['model'] == 'example-chat'
+        window.reasoning.set_selected(index)
+        assert privacy.get_string('hybrid-reasoning') == provider
+        assert 'example-chat' in window.hybrid_info.get_subtitle()
+    window.reasoning.set_selected(0)
     window.provider.set_selected(1)
     assert window.model.get_text() == cfg.TRIAL
     window.provider.set_selected(0)
@@ -213,6 +234,21 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
             window57.chat_review.set_expanded(True)
             command.assert_not_called()
             previous = window57.chat_send
+            frozen = dict(plan, ticket=None, refreshReview=True)
+            window57.show_hybrid_review(frozen)
+            window57.display_reply(dict(hybridReview=frozen, hybridReply=dict(
+                state='review', message='Focus changed', turn_id='t', attempt_id='a')))
+            assert window57.chat_review.get_expanded()
+            assert window57.chat_preview.get_text() == plan['preview']
+            assert window57.chat_actions.get_first_child() is None
+            previous.emit('clicked')
+            command.assert_not_called()
+            refresh = window57.reply_buttons.get_last_child()
+            assert refresh.get_label() == 'Refresh review'
+            refresh.emit('clicked')
+            refresh.emit('clicked')
+            command.assert_called_once_with('hybrid', dict(action='retry', turnId='t', attemptId='a'))
+            command.reset_mock()
             window57.show_hybrid_review(dict(plan,ticket='new-token'))
             previous.emit('clicked')
             command.assert_not_called()
@@ -270,6 +306,13 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
             assert window.permissions.get_string('away-assistance') == value
             assert window.permissions.get_string('return-assistance') == 'off'
         window.sync_broad(dict(broad=False,accessRevision=4))
+        window.context_switch.set_active(True)
+        sent.assert_called_with('context-all',dict(enabled=True,revision=4))
+        window.sync_broad(dict(broad=True,contextAll=True,accessRevision=5))
+        assert not window.broad_switch.get_sensitive()
+        window.context_switch.set_active(False)
+        sent.assert_called_with('context-all',dict(enabled=False,revision=5))
+        window.sync_broad(dict(broad=False,accessRevision=4))
         window.broad_switch.set_active(True)
         sent.assert_called_with('broad',dict(enabled=True,revision=4))
         window.sync_broad(dict(broad=True,accessRevision=5))
@@ -288,6 +331,33 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
                               ('Stop test', 'quick-stop')]:
             controls[label].emit('clicked')
             sent.assert_called_with(action, {})
+        from companion.settings import Gdk, GdkPixbuf, native
+        pixels = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 240, 90)
+        pixels.fill(0x0000ffff)
+        texture = Gdk.Texture.new_for_pixbuf(pixels)
+        with patch.object(window, 'get_clipboard') as clipboard:
+            cb = clipboard.return_value
+            cb.read_texture_finish.return_value = texture
+            cb.read_texture_async.side_effect = lambda _,loaded: loaded(cb,None)
+            window.paste_image()
+        assert window.image_preview.get_visible()
+        window.question.set_text('What color?')
+        window.ask('search')
+        image = sent.call_args.args[1]['image']
+        plan = dict(ticket='t',expires=time.time()+60,provider='gemini',model='example-chat',
+                    confirmAction='confirm-gen',endpoint='example',preview='[JPEG shown above]')
+        window.show_hybrid_review(dict(plan,imageHash='mismatch'))
+        assert not window.chat_review.get_visible()
+        window.show_hybrid_review(dict(plan,imageHash=native.image_hash(image)))
+        window.chat_review.set_expanded(True)
+        window.chat_send.emit('clicked')
+        sent.assert_called_with('hybrid',dict(action='confirm-gen',ticket='t'))
+        assert not window.image_data and not window.image_preview.get_visible()
+        window.display_reply(dict(hybridReply=dict(source='screen',state='answered',message='Blue.')))
+        assert window.excerpt.get_text() == 'Blue.'
+        window.save_excerpt()
+        sent.assert_called_with('hybrid',dict(action='note-save-saved',label='Screen excerpt',text='Blue.'))
+        window.display_reply({})
         window.question.set_text('Synthetic')
         window.ask('search')
         sent.assert_called_with('hybrid', {'action':'search', 'question':'Synthetic'})
@@ -305,6 +375,12 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOM
         window.question.set_text('Follow-up')
         sent.assert_not_called()
         assert window.response.get_text() == 'First answer'
+        window.display_reply(dict(hybridReply=dict(state='failed', message='Try again',
+                                                   earlier_answer='First answer')))
+        window.asking = True
+        window.question.set_text('Another follow-up')
+        sent.assert_not_called()
+        assert 'Earlier answer' in window.response.get_text()
         window.question.set_text('')
         for action, page in [('open_note_settings', window.main_page), ('open_reminders', window.reminders_page)]:
             window.display_reply(dict(hybridReply=dict(state='blocked', actions=[action])))

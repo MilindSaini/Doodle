@@ -1,4 +1,5 @@
 """Doodle's separate GTK preferences process. Opening it performs no network I/O."""
+import base64
 import json
 from datetime import date, timedelta
 import time
@@ -11,14 +12,15 @@ import threading
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
 
-from . import configuration as cfg, credentials
+from . import configuration as cfg, credentials, native
 from .adapters import filtered
 from . import reminder_preferences as timing
 from .inference import RequestError, adapter
 
 NAMES = {'rules': 'Local rules · offline', **cfg.PROVIDERS}
+WRITERS = ('off', 'ollama', 'nvidia', 'openrouter', 'custom', 'gemini', 'claude')
 SCHEMA = 'org.gnome.shell.extensions.where-was-i'
 
 
@@ -46,6 +48,22 @@ def actions(section, buttons):
         button.connect('clicked', lambda _, run=callback: run())
         box.append(button)
     return box
+
+
+def screen_jpeg(texture):
+    """Bound both the working set and the transport. Discard source metadata."""
+    width, height = texture.get_width(), texture.get_height()
+    if not 0 < width * height <= 18000000:
+        raise ValueError
+    pixbuf = Gdk.pixbuf_get_from_texture(texture)
+    for edge, quality in [(1440, 84), (1280, 75), (1024, 65), (800, 55)]:
+        scale = min(1, edge / max(width, height))
+        scaled = pixbuf.scale_simple(max(1, int(width*scale)), max(1, int(height*scale)),
+                                     GdkPixbuf.InterpType.BILINEAR)
+        ok, data = scaled.save_to_bufferv('jpeg', ['quality'], [str(quality)])
+        if ok and len(data) <= native.MAX_IMAGE:
+            return data
+    raise ValueError
 
 
 def installed_schemas():
@@ -176,6 +194,7 @@ class Settings(Adw.PreferencesWindow):
         self.closed = True
         if hasattr(self, 'edit_question'):
             self.forget_question()
+            self.clear_image()
         self.show_hybrid_review()
         self.key.set_text('')
         return False
@@ -221,10 +240,15 @@ class Settings(Adw.PreferencesWindow):
             section.set_visible(name != 'rules')
         self.discovery.set_description({
             'rules': '', 'ollama': 'Only 127.0.0.1:11434. Choose an installed local model. No downloads.',
+            'gemini': 'Use a Gemini API key and a generateContent model. Save, then select Google Gemini as Answer writer. Charges may apply.',
+            'claude': 'Use an Anthropic API key and a Claude model ID. Save, then select Anthropic Claude as Answer writer. Charges may apply.',
             'nvidia': 'Store your full nvapi- key from build.nvidia.com. Refresh and Test contact NVIDIA directly. Choose a chat model without :free. Real activity needs separate consent and review.',
             'openrouter': 'Refresh lists public models. Test checks the saved key and selected ID. Real activity needs separate consent and review.',
-            'custom': 'Only use a trusted HTTPS server. Test and Refresh contact its models endpoint. Enter an ID manually if listing is unsupported. Fictional requests may cost money.',
+            'custom': 'Only use a trusted HTTPS server. Test and Refresh contact its models endpoint. Enter the model ID manually if listing is unsupported. Save, then select Online · OpenAI-compatible above. Each send may cost money.',
         }[name])
+        self.temp.set_visible(name != 'claude')
+        self.tokens.set_subtitle('Includes thinking tokens. Increase if the response is cut short.'
+            if name in native.BASE else 'Ask caps each response at 400 tokens locally or 640 online. Lower limits still apply.')
         self.temp.set_value(saved.get('temperature', 0.3))
         self.tokens.set_value(saved.get('max_tokens', 1024))
         self.paid.set_visible(name == 'openrouter')
@@ -240,7 +264,7 @@ class Settings(Adw.PreferencesWindow):
 
     def endpoint_changed(self, *_):
         self.key.set_text('')
-        enabled = self.name in ('openrouter', 'nvidia') or (self.name == 'custom' and self.auth.get_active())
+        enabled = self.name in ('openrouter', 'nvidia', 'gemini', 'claude') or (self.name == 'custom' and self.auth.get_active())
         self.keys.set_visible(enabled)
         self.key.set_visible(enabled)
         self.results = []
@@ -267,8 +291,12 @@ class Settings(Adw.PreferencesWindow):
         if not self.updating and 0 < index <= len(self.filtered):
             self.model.set_text(self.filtered[index-1].id)
 
+    def model_id(self):
+        value = self.model.get_text().strip()
+        return value.removeprefix('models/') if self.name == 'gemini' else value
+
     def describe(self, *_):
-        model = self.model.get_text().strip()
+        model = self.model_id()
         if model != getattr(self, 'last_model', None):
             self.paid.set_active(False)
             self.last_model = model
@@ -350,7 +378,7 @@ class Settings(Adw.PreferencesWindow):
 
     def client(self):
         name, url = self.target()
-        model = self.model.get_text().strip()
+        model = self.model_id()
         return adapter(name, model, url, self.auth.get_active())
 
     def refresh(self):
@@ -367,7 +395,7 @@ class Settings(Adw.PreferencesWindow):
 
         if self.name != 'ollama':
             return self.run_job(client.list_models, show)
-        selected = self.model.get_text().strip()
+        selected = self.model_id()
         def compatible():
             from .hybrid_worker import verify_local, LocalModeError
             # On-demand metadata only. Never run inference or pull a model.
@@ -426,7 +454,7 @@ class Settings(Adw.PreferencesWindow):
                            profiles=self.config['profiles'].copy())
             if name != 'rules':
                 updated['profiles'][name] = cfg.profile(
-                    name, self.model.get_text().strip(), round(self.temp.get_value(), 1),
+                    name, self.model_id(), round(self.temp.get_value(), 1),
                     int(self.tokens.get_value()), url, self.auth.get_active(), self.paid.get_active())
             if name == 'ollama' and hasattr(self,'ollama_auto') and (
                     updated['profiles'][name] != self.config['profiles'].get(name)):
@@ -442,6 +470,8 @@ class Settings(Adw.PreferencesWindow):
             self.hybrid_status()
             self.update_home()
         self.update_default()
+        if name in native.BASE and hasattr(self, 'reasoning') and WRITERS[self.reasoning.get_selected()] != name:
+            return self.message('Saved. Select ' + NAMES[name] + ' under Answer writer to use it.')
         self.message('Configuration saved · no request sent')
 
     def hybrid_options(self):
@@ -453,11 +483,11 @@ class Settings(Adw.PreferencesWindow):
         self.retrieval.set_subtitle('BGE uses optional local files. MiniLM uses local-only Ollama. '
                                     'Both process permitted labels before any chat review.')
         section.add(self.retrieval)
-        self.reasoning = combo('Answer writer', ['Built-in', 'On this device · Ollama', 'Online · NVIDIA direct', 'Online · OpenRouter'])
+        self.reasoning = combo('Answer writer', ['Built-in', 'On this device · Ollama', 'Online · NVIDIA direct', 'Online · OpenRouter', 'Online · OpenAI-compatible', 'Online · Google Gemini', 'Online · Anthropic Claude'])
         section.add(self.reasoning)
         self.sharing = Adw.SwitchRow(title='Allow reviewed hosted questions',
             subtitle='Only for this feature. Enables review of your question and up to four labels from '
-                     'individually approved apps. Each send needs confirmation. Charges and provider logging '
+                     'approved apps or live Context across apps. Each send needs confirmation. Charges and provider logging '
                      'may apply. With this off, hosted providers can only test fictional data.')
         section.add(self.sharing)
         self.summary_sharing = Adw.SwitchRow(title='Also allow reviewed hosted summaries',
@@ -465,6 +495,11 @@ class Settings(Adw.PreferencesWindow):
                      'Review up to four individually eligible titles and confirm each send.')
         section.add(self.summary_sharing)
         p = self.permissions
+        if p.props.settings_schema.has_key('ollama-keep-warm'):
+            self.keep_warm = Adw.SwitchRow(title='Keep Ollama models loaded for 5 minutes',
+                subtitle='Speeds up repeat chat and MiniLM searches. Uses memory and may keep prompt data in Ollama RAM. Off requests unloading after use.')
+            section.add(self.keep_warm)
+            p.bind('ollama-keep-warm', self.keep_warm, 'active', Gio.SettingsBindFlags.DEFAULT)
         if p.props.settings_schema.has_key('general-cloud-text'):
             self.general_cloud = Adw.SwitchRow(title='Allow general questions online',
                 subtitle='Send independent typed questions or non-note drafts online with review. '
@@ -501,7 +536,7 @@ class Settings(Adw.PreferencesWindow):
             self.hybrid_status()
         self.retrieval.connect('notify::selected', select_backend)
         p.bind('hybrid-sharing', self.sharing, 'active', Gio.SettingsBindFlags.DEFAULT)
-        choices = ('off', 'ollama', 'nvidia', 'openrouter')
+        choices = WRITERS
         self.reasoning.set_selected(choices.index(p.get_string('hybrid-reasoning')))
         def changed(*_):
             name = choices[self.reasoning.get_selected()]
@@ -572,7 +607,7 @@ class Settings(Adw.PreferencesWindow):
         self.run_job(verify, self.message)
 
     def hybrid_status(self):
-        provider = ('off', 'ollama', 'nvidia', 'openrouter')[self.reasoning.get_selected()]
+        provider = WRITERS[self.reasoning.get_selected()]
         text = [['Keywords ready','BGE Small English selected','all-minilm:22m selected'][self.retrieval.get_selected()]]
         if provider == 'off':
             text.insert(0,'Built-in')
@@ -603,6 +638,22 @@ class Settings(Adw.PreferencesWindow):
         self.interval = combo('Search in', ['Live session', 'Today', 'Yesterday', 'Last 3 calendar days',
                                             'Last 7 calendar days'])
         actions(section, [('Ask', lambda: self.ask('search')), ('Clear conversation', self.clear_conversation)])
+        self.image_data = ''
+        self.image_serial = self.image_timer = 0
+        self.image_preview = Gtk.Picture(visible=False, height_request=180, can_shrink=True,
+                                         alternative_text='Screenshot going to the selected model')
+        section.add(self.image_preview)
+        self.screen_controls = Adw.ExpanderRow(title='Ask about a screenshot',
+            subtitle='Copy a selection with Print Screen. Paste here, type a question above and review.')
+        section.add(self.screen_controls)
+        actions(self.screen_controls, [('Paste screenshot', self.paste_image),
+                                       ('Remove image', self.remove_image)])
+        actions(self.screen_controls, [('Review with Gemini or Claude', lambda: self.ask('screen'))])
+        self.excerpt = Adw.EntryRow(title='Screen note · up to 160 characters')
+        self.excerpt.set_enable_undo(False)
+        self.screen_controls.add_row(self.excerpt)
+        actions(self.screen_controls, [('Save text locally', self.save_excerpt),
+                                       ('Find screen notes', self.find_excerpts)])
         options = Adw.ExpanderRow(title='Search scope and shortcuts')
         section.add(options)
         options.add_row(self.interval)
@@ -637,6 +688,64 @@ class Settings(Adw.PreferencesWindow):
         for row, signal in [(self.interval, 'notify::selected'), (self.scope_goal, 'notify::active')]:
             row.connect(signal, lambda *_: self.cancel_question())
         self.asking = False
+
+    def clear_image(self):
+        self.image_serial += 1
+        if self.image_timer:
+            GLib.source_remove(self.image_timer)
+            self.image_timer = 0
+        self.image_data = ''
+        self.image_preview.set_paintable(None)
+        self.image_preview.set_visible(False)
+
+    def remove_image(self):
+        self.clear_image()
+        self.cancel_question()
+
+    def paste_image(self):
+        self.remove_image()
+        serial = self.image_serial
+
+        def loaded(clipboard, result):
+            if self.closed or serial != self.image_serial:
+                return
+            try:
+                data = screen_jpeg(clipboard.read_texture_finish(result))
+                picture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+            except (GLib.Error, ValueError, TypeError, AttributeError):
+                self.message('Copy a smaller screenshot or selection first.')
+                return
+            self.image_data = base64.b64encode(data).decode('ascii')
+            self.image_preview.set_paintable(picture)
+            self.image_preview.set_visible(True)
+            self.message('Image attached. Ask will open a review before sending.')
+            self.arm_image()
+            self.question.grab_focus()
+
+        self.get_clipboard().read_texture_async(None, loaded)
+
+    def arm_image(self):
+        if self.image_timer:
+            GLib.source_remove(self.image_timer)
+        def expire():
+            self.image_timer = 0
+            self.remove_image()
+            return False
+        self.image_timer = GLib.timeout_add_seconds(120, expire)
+
+    def save_excerpt(self):
+        value = self.excerpt.get_text().strip()
+        if not 0 < len(value) <= 160:
+            return self.message('Enter a screen note of 1 to 160 characters.')
+        self.remove_image()
+        self.send('hybrid', dict(action='note-save-saved', text=value, label='Screen excerpt'))
+
+    def find_excerpts(self):
+        self.remove_image()
+        self.interval.set_selected(0)
+        self.scope_goal.set_active(False)
+        self.question.set_text('Show screen notes')
+        self.ask('search')
 
     def forget_question(self):
         if self.edit_timer:
@@ -704,7 +813,8 @@ class Settings(Adw.PreferencesWindow):
         r = packet.get('hybridReply') or {}
         p = r.get('provenance') or {}
         pending = packet.get('hybridPending')
-        self.answered = not pending and r.get('state') == 'answered'
+        self.answered = not pending and not packet.get('hybridReview') and bool(
+            r.get('state') == 'answered' or r.get('earlier_answer'))
         if packet.get('clearQuestion') or packet.get('hybridStatus') == 'Ready for local search':
             self.forget_question()
         draft = packet.get('noteDraft')
@@ -712,6 +822,11 @@ class Settings(Adw.PreferencesWindow):
         if revision == self.reply_revision:
             return
         self.reply_revision = revision
+        if self.answered and r.get('source') == 'screen':
+            self.excerpt.set_text(r.get('message', '')[:160])
+            self.screen_controls.set_expanded(True)
+        elif not pending and draft is None:
+            self.excerpt.set_text('')
         while child := self.reply_buttons.get_first_child():
             self.reply_buttons.remove(child)
         text = [r.get(k) for k in ('message','qualification','next_step')]
@@ -721,7 +836,7 @@ class Settings(Adw.PreferencesWindow):
         source = ''
         if p.get('actual_writer','off') != 'off':
             source = p['model'] + ' · ' + {'ollama':'On this device','nvidia':'NVIDIA',
-                                           'openrouter':'OpenRouter'}[p['actual_writer']]
+                                           'openrouter':'OpenRouter', 'custom':'OpenAI-compatible','gemini':'Google Gemini','claude':'Anthropic Claude'}[p['actual_writer']]
         elif r.get('state') == 'answered':
             source = 'Built-in' + (' · Your note' if r.get('source') == 'note' else '')
         self.question_status.set_subtitle(' · '.join(filter(None,[source,
@@ -745,6 +860,10 @@ class Settings(Adw.PreferencesWindow):
         if packet.get('sessionNoteId'):
             add('Save on this computer · up to seven days','note-save-saved',note_id=packet['sessionNoteId'])
             add('Remove this session note', 'note-delete-session', note_id=packet['sessionNoteId'])
+        if (packet.get('hybridReview') or {}).get('refreshReview'):
+            add('Cancel review', 'stop')
+            add('Refresh review', 'retry', turnId=r['turn_id'], attemptId=r['attempt_id'])
+            return
         if r.get('retry_allowed') and not r.get('review_required'):
             ids = dict(turnId=r['turn_id'],attemptId=r['attempt_id'])
             add('Retry','retry',**ids)
@@ -768,6 +887,9 @@ class Settings(Adw.PreferencesWindow):
             return
         packet = packet or {}
         ticket = packet.get('ticket')
+        digest = packet.get('imageHash')
+        if digest and (not self.image_data or native.image_hash(self.image_data) != digest):
+            packet, ticket = {}, None
         expiry = packet.get('expires', 0)
         if ticket and ticket == self.chat_ticket and expiry > time.time():
             return
@@ -781,18 +903,29 @@ class Settings(Adw.PreferencesWindow):
         self.chat_preview.set_text('')
         while child := self.chat_actions.get_first_child():
             self.chat_actions.remove(child)
-        if not ticket or time.time() >= expiry:
+        if time.time() >= expiry:
+            return
+        def expire():
+            self.chat_expiry = 0
+            if digest:
+                self.clear_image()
+            self.show_hybrid_review()
+            return False
+
+        if not ticket and not packet.get('refreshReview'):
+            return
+        self.chat_expiry = GLib.timeout_add(max(1, min(90000, int((expiry-time.time())*1000))), expire)
+        if packet.get('refreshReview'):
+            self.chat_preview.set_text(packet['preview'])
+            self.chat_review.set_subtitle('Focus changed · approval cancelled')
+            self.chat_review.set_visible(True)
+            self.chat_review.set_expanded(True)
             return
         self.chat_ticket = ticket
         self.chat_preview.set_text(packet['preview'])
         self.chat_review.set_subtitle(' · '.join([packet['provider'], packet['model'], packet['endpoint'],
             'Expires ' + time.strftime('%H:%M:%S', time.localtime(expiry)),
             'On this device' if packet['provider'] == 'ollama' else 'Charges and logging possible. Cannot retract.']))
-
-        def expire():
-            self.chat_expiry = 0
-            self.show_hybrid_review()
-            return False
 
         def button(label, action, **args):
             def clicked(_):
@@ -801,6 +934,10 @@ class Settings(Adw.PreferencesWindow):
                 if time.time() >= expiry:
                     self.show_hybrid_review()
                     return
+                if digest:
+                    if not self.image_data or native.image_hash(self.image_data) != digest:
+                        return
+                    self.clear_image()
                 if action != 'focus-review':
                     self.show_hybrid_review()
                 self.send('hybrid', dict(action=action, ticket=ticket, **args))
@@ -818,7 +955,6 @@ class Settings(Adw.PreferencesWindow):
         self.chat_send = button('Send once', packet.get('confirmAction','confirm'))
         self.chat_review.set_visible(True)
         self.chat_review.set_expanded(bool(packet.get('confirmAction') or packet.get('direct')))
-        self.chat_expiry = GLib.timeout_add(max(1, min(90000, int((expiry-time.time())*1000))), expire)
 
     def compare_pair(self):
         pair = [key for key, row in self.clue_rows.items() if row.get_active()]
@@ -830,6 +966,8 @@ class Settings(Adw.PreferencesWindow):
         self.send('hybrid', dict(action='search', question='Are these activities related?', pair=pair))
 
     def clear_conversation(self):
+        self.clear_image()
+        self.excerpt.set_text('')
         self.show_hybrid_review()
         self.asking = False
         self.question.set_text('')
@@ -843,6 +981,18 @@ class Settings(Adw.PreferencesWindow):
             self.send('hybrid', dict(action='cancel'))
 
     def ask(self, action):
+        if action == 'screen' or action == 'search' and self.image_data:
+            if not self.image_data:
+                return self.message('Paste a screenshot first.')
+            question = self.question.get_text().strip()
+            if not 0 < len(question) <= 300:
+                return self.message('Type a question above before reviewing the image.')
+            self.show_hybrid_review()
+            self.arm_image()
+            self.answered = False
+            self.asking = True
+            return self.send('hybrid', dict(action='screen', question=question, image=self.image_data))
+        self.clear_image()
         if action == 'cancel':
             self.show_hybrid_review()
             self.send('hybrid',dict(action='abort'))
@@ -1208,9 +1358,9 @@ class Settings(Adw.PreferencesWindow):
                 self.display_returns(message.get('reminderStats') or
                     dict(reason='no_anchor' if self.session else 'paused'))
             if hasattr(self,'away_choice'):
-                self.away_choice.set_visible(shell == '6.7.2' and service == '6.7.2')
-            versions = f'Settings 6.7.2 · Shell {shell} · service {service}'
-            if shell != '6.7.2' or (message.get('view') and service != '6.7.2'):
+                self.away_choice.set_visible(shell == '6.7.6' and service == '6.7.6')
+            versions = f'Settings 6.7.6 · Shell {shell} · service {service}'
+            if shell != '6.7.6' or (message.get('view') and service != '6.7.6'):
                 versions += ' · Version mismatch. Check source comparison and sign out after updating.'
             self.build_status.set_subtitle(versions)
             self.show_evidence(message.get('hybridWhy'))
@@ -1220,10 +1370,14 @@ class Settings(Adw.PreferencesWindow):
                 self.question_status.set_title(message['hybridStatus'])
                 self.asking = message['hybridStatus'] != 'Ready for local search'
             if message.get('clearQuestion'):
+                self.clear_image()
+                self.excerpt.set_text('')
                 self.asking = False
                 self.question.set_text('')
             if message.get('focusHome'):
                 self.set_visible_page(self.home)
+            if message.get('focusScreen'):
+                self.screen_controls.set_expanded(True)
             if message.get('focusQuestion'):
                 self.set_visible_page(self.live_page)
                 self.question.grab_focus()
@@ -1249,10 +1403,14 @@ class Settings(Adw.PreferencesWindow):
 
     def sync_broad(self, message):
         self.broad_revision = message.get('accessRevision')
+        active = bool(message.get('contextAll'))
+        with self.context_switch.handler_block(self.context_handler):
+            self.context_switch.set_active(active)
+        self.context_switch.set_sensitive(type(self.broad_revision) is int)
         self.broad_switch.handler_block(self.broad_handler)
-        self.broad_switch.set_active(bool(message.get('broad')))
+        self.broad_switch.set_active(bool(message.get('broad')) and not active)
         self.broad_switch.handler_unblock(self.broad_handler)
-        self.broad_switch.set_sensitive(type(self.broad_revision) is int)
+        self.broad_switch.set_sensitive(type(self.broad_revision) is int and not active)
 
     def change_broad(self, row, *_):
         self.send('broad', dict(enabled=row.get_active(), revision=self.broad_revision))
@@ -1543,6 +1701,13 @@ class Settings(Adw.PreferencesWindow):
             'Choose Ignore to hide app presence. All apps includes new verified apps. '
             'Reducing access removes affected saved history. Changes pause recall. Restart here or from the panel.')
         if self.connected:
+            self.context_switch = Adw.SwitchRow(title='Context across apps', sensitive=False,
+                subtitle='Start fresh with live titles from verified apps, including browsers and terminals. '
+                         'Ask can search them and offer them for online review. Ignore and App only still apply. '
+                         'Private windows can be missed. Off pauses and clears the session.')
+            self.context_handler = self.context_switch.connect('notify::active', lambda row, _:
+                self.send('context-all', dict(enabled=row.get_active(), revision=self.broad_revision)))
+            scope.add(self.context_switch)
             self.broad_switch = Adw.SwitchRow(title='Broader observation · this session', sensitive=False,
                 subtitle='Starts fresh and clears live visits and your marker. Includes browser and terminal titles. '
                          'Private windows may be indistinguishable and sensitive titles may appear. '
@@ -1559,8 +1724,8 @@ class Settings(Adw.PreferencesWindow):
         self.scope.connect('notify::selected', lambda row, _:
                            self.permissions.set_boolean('all-apps', bool(row.get_selected())))
         scope.add(self.scope)
-        modes = ['off', 'apps', 'titles']
-        self.startup = combo('At login', ['Stay paused', 'Start with app names', 'Start with titles'])
+        modes = ['off', 'apps', 'titles', 'context']
+        self.startup = combo('At login', ['Stay paused', 'Start with app names', 'Start with titles', 'Context across apps'])
         self.startup.set_selected(modes.index(self.permissions.get_string('startup')))
         self.startup.connect('notify::selected', lambda row, _:
                              self.permissions.set_string('startup', modes[row.get_selected()]))

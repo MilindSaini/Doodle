@@ -17,7 +17,7 @@ from typing import Iterable
 RETENTION = 7 * 24 * 3600
 VERSION = 3
 APP_ID = 0x444F4F44
-BLOCK = re.compile(r'(?i)(?a:\b(?:nvapi|sk)-[\w.-]{16,})|'
+BLOCK = re.compile(r'(?i)(?a:\b(?:(?:nvapi|sk)-|AIza|AQ\.)[\w.-]{16,})|'
                    r'\b(incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer|api[_ -]?key|access[_ -]?token)\b|'
                    r'://|\bwww\.|(?:^|\s)(?:/|~/|[a-z]:\\)|\b\S+@\S+\.\S+')
 ROLES = ('app','title','label')

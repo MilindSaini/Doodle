@@ -165,3 +165,29 @@ console.log('PASS  Browser identity, unknown metadata, custom launchers and loca
     assert.equal(read(),null);
     console.log('PASS  Broader observation respects protected and explicitly restricted windows');
 }
+
+{
+    const grants = new api.Permissions();
+    grants.sessionAll = grants.broad = true;
+    const win = windowFor('unseen-utility.desktop');
+    const info = win.app.get_app_info();
+    win.app.get_app_info = () => ({...info, get_categories: () => 'Utility;NewType;'});
+    win.get_monitor = () => 0;
+    win.get_workspace = () => null;
+    const read = () => api.sample(win, tracker, grants, 'titles');
+    assert.equal(read(), null);
+    grants.contextAll = true;
+    win.get_title = () => 'Marine atlas';
+    assert.equal(read().title, 'Marine atlas');
+    win.is_private = () => true;
+    assert.equal(read(), null);
+    win.is_private = () => false;
+    win.get_title = () => 'Password';
+    assert.equal(read(), null);
+    grants.set('unseen-utility.desktop', 'apps');
+    win.get_title = () => { throw Error('No title access'); };
+    assert.equal(read().title, '');
+    grants.set('unseen-utility.desktop', 'ignore');
+    assert.equal(read(), null);
+    console.log('PASS  Context across apps includes new registered categories and preserves overrides');
+}

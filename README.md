@@ -1,6 +1,19 @@
 # Doodle · Where Was I?
 
-Doodle is an animated desktop companion for GNOME Shell 46 or 50 on Wayland. **6.7.2 · extension 31** is a checkout for owner testing. Observation and saving start off. Existing installations keep their choices.
+Doodle is an animated desktop companion for GNOME Shell 46 or 50 on Wayland. **6.7.6 · extension 35** is a checkout for owner testing. Observation and saving start off. Existing installations keep their choices.
+
+## Context across apps
+
+1. Click the panel face → **Observation & app access → Start fresh · Context across apps**. The same mode is in **Settings → Memory → Observation scope**. Starting fresh clears live visits and the marker. It does not change saved app permissions.
+2. Work normally in a few apps. Doodle uses the focused application's name and filtered window title. This includes newly installed apps with verified desktop entries, browsers, terminals and unfamiliar desktop categories. You can skip separate approvals for each app.
+3. Ask **What is my current context?**, **What was I doing earlier?** or **Summarize this session**. Topic searches use your selected local search engine. If the titles do not support a shared topic, Doodle can list recent windows in order. For questions about text inside a page, use [a screenshot](#ask-about-a-screenshot).
+4. For automatic startup, choose **Settings → Memory → At login → Context across apps**. **Pause observation** clears the active session. To stop future starts, choose **Stay paused**.
+
+**What this mode shares.** Context applies to the live session, up to 100 spans. Browser and terminal titles can expose personal information. GNOME may miss private windows. Explicit **Ignore** and **App only** restrictions still apply. This mode does not read document bodies, enumerate inactive tabs or grant accessibility access to new apps. It does not turn on history or online sharing.
+
+With reviewed hosted questions enabled, the selected writer can receive up to four eligible live labels after **Send once**. Summaries also require the summary switch. Check the destination and each title first. With sharing off, local recall remains available.
+
+**Today versus this session.** Saved history still follows your saved scope. Additional live titles are not automatically written to SQLite. If an implicit question about today finds no saved candidates, Doodle can use today's live observations and labels the answer session-only. An explicit date range always searches saved records. For all the current live titles, ask about this session.
 
 ## First conversation
 
@@ -13,9 +26,11 @@ Doodle is an animated desktop companion for GNOME Shell 46 or 50 on Wayland. **6
 
 On the **Session** page, submitting a question clears the input. Use the pencil **Edit last question** to bring it back. Typing a follow-up keeps an accepted answer visible. Editing a pending review cancels that approval. A review lasts up to 90 seconds. A validated answer can stay visible for up to ten minutes from the start of the turn. Closing it, clearing the conversation, losing access or reaching an earlier source expiry can end it sooner.
 
-Online general text, manual notes, individually permitted titles and daily summaries have separate grants. Check the model, destination, purpose and full body each time. **Send once** can incur charges. **Stop** cannot recall transmitted bytes. **Retry** keeps the original scope and requires fresh approval where applicable. An earlier answer is labeled if the replacement fails. **Use built-in once** leaves your selected writer unchanged.
+When you switch between permitted windows during an activity search or summary, the preview stays visible until its original deadline. Choose **Refresh review** to check the same request again. Only **Send once** approves a reviewed request. Switching windows after an answer keeps **Retry** available for the rest of the turn. A failed or stopped replacement keeps the **Earlier answer** label. A private or excluded window, a live request about the current window, or a change in access can still clear the view.
 
-[Verification and rollback](docs/verification.md#phase-6-owner-checks) · [6.7.2 results and limitations](docs/reports/phase-6-7-2.md) · [Architecture](docs/architecture.md#answer-lifetime-and-local-search-in-672) · [Previous releases](docs/README.md#previous-releases)
+Online general text, manual notes, permitted activity titles and daily summaries have separate grants. Check the model, destination, purpose and full body each time. **Send once** can incur charges. **Stop** cannot recall transmitted bytes. **Retry** keeps the original scope and requires fresh approval where applicable. An earlier answer is labeled if the replacement fails. **Use built-in once** leaves your selected writer unchanged.
+
+[Verification and rollback](docs/verification.md#phase-6-owner-checks) · [6.7.6 results and limitations](docs/reports/phase-6-7-6.md) · [Architecture](docs/architecture.md#context-across-apps-in-676) · [Previous releases](docs/README.md#previous-releases)
 
 ## Reminder timing
 
@@ -182,13 +197,13 @@ Under **Settings → Answers**, the model controls below apply immediately. The 
 | Local search → Keywords | Default for a new profile. No model process. |
 | Local search → BGE Small English (local) | Requires the [Section 12 files](docs/bge-setup.md). Up to 16 distinct eligible titles per batch. Long discovery can use two time windows and a comparison batch. Missing or invalid files give a keyword answer. |
 | Local search → MiniLM (Ollama) | Optional. Enabling it permits a local batch of the question and up to 12 eligible labels for search, topic timing, first seen or summaries, before reviewing any chat request. Requires a trusted Ollama server on 127.0.0.1 port 11434 with cloud disabled and an already installed `all-minilm:22m`. Choose **Check local readiness** to check the server and selected local models without sending activity. Unavailable embeddings fall back to keywords. |
-| Answer writer | Built-in by default. Choose **Local Ollama**, **NVIDIA direct** or **OpenRouter**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
-| Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
+| Answer writer | Built-in by default. Choose **Local Ollama**, **Google Gemini**, **Anthropic Claude**, **NVIDIA direct**, **OpenRouter** or **OpenAI-compatible**. Doodle uses that provider's saved profile and never switches providers on failure. A local server must report cloud disabled and local model capabilities. Avoid tunnels, proxies and untrusted runtimes. |
+| Allow reviewed hosted questions | Off by default. Enabling it allows a separate review of a real question and up to four projected labels from individually approved apps or the active Context across apps session. Each chat still requires **Send once**. Saved history, a key, All apps and temporary title grants alone cannot authorize sharing. |
 | Also allow reviewed hosted summaries | Off by default. Requires the hosted questions switch too. Enabling both allows review of a real summary for the selected scope. The same four-record, 8 KiB and single-use limits apply. |
 
 For local retrieval with NVIDIA reasoning, first save the NVIDIA profile using the [provider setup](#connect-a-provider). Enable MiniLM and choose NVIDIA direct. Keep hosted sharing off for **Test connection · fictional review**. That test reconstructs a fixed fictional question and observations. Choose **Review** in the bubble to inspect it. It ignores the contents of your question field. Confirming it contacts the selected provider and can cost credits. Each approved send checks current access. For real NVIDIA questions a successful model lookup may be reused for up to five minutes with the same key and model. Enable reviewed sharing only if your provider's terms permit the data and you want to review real questions. No models are installed by Doodle.
 
-The separate **History → Preview local Ollama topics** action stays local. The legacy custom endpoint remains limited to a fictional connection test. To disable all question and summary model use, select Keywords, turn off both hosted switches and set **Reasoning** to **Off**. The legacy topic and test profiles have their own default.
+The separate **History → Preview local Ollama topics** action stays local. To disable Ask Doodle model use, select **Keywords**, disable online sharing and set **Answer writer** to **Built-in**. The legacy topic and test profiles have their own default.
 
 ## Activity awareness · version 11
 
@@ -309,7 +324,7 @@ The panel shows the session status and keeps Pause available. Settings opens fou
 
 ## Choose what to observe
 
-**Browser detail is disabled in ordinary sessions.** GNOME does not give Doodle a trusted indication that a browser window is ordinary. A permitted browser can show its app name and location even during private browsing. Choose **Ignore** to hide its presence. Only the explicit Broader observation switch allows filtered browser window titles. It cannot enumerate tabs or read page content. Missing or ambiguous application metadata can leave a gap. Use a verified native editor or office application for title tests. Use caution with launchers that misrepresent their identity.
+**Browser detail is disabled in ordinary sessions.** GNOME does not give Doodle a trusted indication that a browser window is ordinary. A permitted browser can show its app name and location even during private browsing. Choose **Ignore** to hide its presence. Both Broader observation and Context across apps allow filtered browser window titles. Only Context across apps includes them in Ask. It cannot enumerate tabs or read page content. Missing or ambiguous application metadata can leave a gap. Use a verified native editor or office application for title tests. Use caution with launchers that misrepresent their identity.
 
 **Earlier records.** The updated reader suppresses unsafe details. The original rows may still exist. **Pause observation** preserves the database. To remove records deliberately, open **Settings → History**, choose a date, load the day and review **Delete session**, **Delete app** (all dates) or **Delete day**. The app picker also offers saved permission IDs. A day can be deleted even when hidden records have no visible entry. Review the scope before confirming in the Settings dialog. Ordinary records in that scope are also removed and forensic erasure cannot be guaranteed. Reducing saved permissions also invokes the existing deletion policy.
 
@@ -360,20 +375,54 @@ The standalone window can edit saved access in **Memory**. Open Settings from th
 
 ### Connect a provider
 
-1. Select **Ollama**, **NVIDIA Build (direct)**, **OpenRouter** or **OpenAI-compatible**. Doodle remembers one profile per provider. Select **Local rules · offline** and save to disable the legacy default without removing profiles. Ask Doodle and AI summary share separate controls under **Activity questions**.
+1. Select **Ollama**, **Google Gemini**, **Anthropic Claude**, **NVIDIA Build (direct)**, **OpenRouter** or **OpenAI-compatible**. Doodle remembers one profile per provider. Select **Local rules · offline** and save to disable the legacy default without removing profiles. To use a custom service, enter its HTTPS base URL before storing the key.
 2. For a hosted provider, enter a new key only in the masked **New API key** field and click **Store key**. The key goes to GNOME Keyring through libsecret. The eye reveals only what you just typed. Previously stored keys are never displayed. Do not put keys in chat, model IDs, URLs, configuration files or shell commands.
 3. **Refresh models** contacts the selected service. Search by name, model ID or vendor. Expand the filters to narrow by pricing, context length, text, reasoning, vision or structured output. Filters use reported capabilities. Missing metadata can exclude a model. Doodle sends text only.
 4. Choose a match or enter an exact model ID. **Test connection** checks the endpoint and, when a model is selected, checks the listing. A successful check does not guarantee inference rights, credits or output quality. No chat generation occurs during these checks.
-5. Set temperature (0–2), maximum output tokens (64–8192) and a shared daily attempt limit (1–100). Defaults are 0.3, 1024 and 10. **Save Configuration** makes this profile the default. Switching providers before saving discards unsaved form changes. Saving performs no inference.
+5. Set temperature where available (0–2), maximum output tokens (64–8192) and a shared daily attempt limit (1–100). Defaults are 0.3, 1024 and 10. **Save Configuration** makes this profile the default. Switching providers before saving discards unsaved form changes. Saving performs no inference.
 
 | Provider | How to choose a model | What may leave Doodle |
 |---|---|---|
 | Ollama | Use a trusted, running local server at 127.0.0.1 port 11434. Pick an installed GGUF `name:tag`. The list uses [local tags](https://docs.ollama.com/api/tags). Test checks [model details](https://docs.ollama.com/api/show). | Fictional tests, opted-in local embeddings and reviewed local chat or topics. Doodle rejects cloud tags and remote metadata, never downloads models and cannot audit the runtime. Review [Ollama's cloud controls](https://docs.ollama.com/faq) for strict offline use. |
+| Google Gemini | Store a Gemini API key and select a text-output model from [Google's catalogue](https://ai.google.dev/api/models). Use a model that also accepts images for screen questions. | Reviewed text or one attached image and question via [generateContent](https://ai.google.dev/api/generate-content). Charges may apply. |
+| Anthropic Claude | Store an Anthropic API key and choose a Claude model from the [model list](https://platform.claude.com/docs/en/api/models/list). The temperature control is hidden. | Reviewed text or one attached image and question via the [Messages API](https://platform.claude.com/docs/en/api/messages/create). Charges may apply. |
 | NVIDIA Build (direct) | Store a new key in the masked field. Refresh the catalogue and select a chat model such as `nvidia/nemotron-3.5-lightning-30b-a3b`. Test connection checks the listing. Use Preview fictional test to review a generation request. | Fictional tests and separately opted-in, reviewed questions and summaries. NVIDIA credits may apply. |
 | OpenRouter | Refresh uses the [public model catalogue](https://openrouter.ai/docs/api/api-reference/models/get-models). Test verifies the stored key via [current key information](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key). Search for a vendor or an exact ID. | Fictional tests and separately opted-in, reviewed questions and summaries. Paid routing is disabled unless explicitly allowed for the chosen model. Free variants stay capped at zero. A model can disappear or require credits. |
-| OpenAI-compatible | Enter the trusted HTTPS API prefix, for example `https://api.openai.com/v1`. The adapter appends `/models` and `/chat/completions`. Turn off bearer authentication only for a server that needs no key. If listing is unsupported, enter the ID manually. | Fixed fictional demo only. Charges may apply. Use the exact same base URL to retrieve or remove that endpoint's separate credential. |
+| OpenAI-compatible | Enter the trusted HTTPS API prefix, for example `https://api.openai.com/v1`. The adapter appends `/models` and `/chat/completions`. Turn off bearer authentication only for a server that needs no key. If listing is unsupported, enter the ID manually. | Separately approved text, notes, activity or summaries. Charges may apply. Use the exact same base URL to retrieve or remove that endpoint's separate credential. |
 
 For the NVIDIA trial, check [current availability and disclosure](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) and [trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) first. The free endpoint warns about logging and excludes personal or confidential data. Hosted connections can reveal network and account metadata even with fictional evidence.
+
+### Switch from Nemotron to Gemini or Claude
+
+1. Open **Doodle → Settings → Answers → Connection setup**. Select **Google Gemini** or **Anthropic Claude**. Enter the corresponding key in **New API key** and press **Store key**. Each provider uses its own GNOME Keyring entry.
+2. Choose **Refresh models** and pick the exact chat model, or type the model ID. **Test connection** checks the listing. The list can omit capability details. An empty Vision filter does not prove a model lacks image support.
+3. Choose **Save Configuration**. At the top of Answers set **Answer writer** to **Online · Google Gemini** or **Online · Anthropic Claude**. Your NVIDIA profile remains available. There is no automatic fallback or automatic send.
+4. For ordinary chat enable **Allow general questions online**. Ask “What is a terrarium?” Review the model, destination and text, then choose **Send once** if you accept the possible charge. Check the model and provider under the answer. **Retry** should open a new review. Cancel to avoid another request.
+5. For activity questions, start Context across apps or grant the relevant apps access, then enable reviewed hosted questions. Summaries and note sharing have their own switches. Choose **Local search → BGE Small English (local)** and **Check local readiness** to use installed BGE files. MiniLM uses a verified local Ollama server. No model downloads are automatic.
+
+### Ask about a screenshot
+
+1. Copy a small selection from any app with **Print Screen**. Crop out credentials, private messages, account details and unrelated windows. Your desktop may retain its screenshot file and clipboard independently.
+2. Type `/screen` in Doodle, or open **Settings → Session → Ask about a screenshot**. Press **Paste screenshot**. Doodle shows the resized JPEG. Type a question in the Ask field, for example “What does this error mean?” Press **Review with Gemini or Claude**. Pressing Enter with an image attached also opens review.
+3. Check the image, question and destination. **Remove image** cancels the attachment. **Send once** shares that image and question with the selected provider. Only use a model that accepts images. There is no background screenshot collection. A new image question requires another paste after sending. The image is kept in memory for review and processing, never in Doodle's SQLite database.
+4. To remember a result, enable history and saved notes in **Memory**. Edit **Screen note** before pressing **Save text locally**. The suggested text is the first 160 characters of the answer and can be wrong. You can type an excerpt directly without uploading any image. Screen excerpts are ordinary saved notes, visible in Memory and subject to the same note-sharing, deletion and seven-day expiry rules.
+5. Ask “Show screen notes” or “Search my screens for bicycle repair”. Doodle searches the text of saved screen notes locally across the retention window. Clear date and activity filters first. Up to three results appear, with the retrieval method. BGE and MiniLM compute similarities on demand. Keywords remain available if the embeddings fail. No unsaved image or earlier screen is searchable.
+
+### Use an API key with Ask Doodle
+
+1. In **Settings → Answers → Connection setup**, choose **OpenAI-compatible**. Enter a trusted HTTPS base URL including its API prefix, without `/chat/completions`. Never include a key in the URL.
+2. Leave **Use a bearer key** on, enter the key in **New API key** and click **Store key**. Doodle keeps separate keyring entries for different URLs.
+3. Enter the exact chat model ID. **Refresh models** and **Test connection** need `/models`. Skip those checks if your provider only supports chat. Click **Save Configuration**.
+4. Under **Who answers?**, set **Answer writer** to **Online · OpenAI-compatible**. Enable only the sharing categories you need. For a standalone question, enable **Allow general questions online** and leave title and note sharing off.
+5. Ask “What is a mural?” Inspect the endpoint, model and request. **Send once** may incur a charge. The answer should name the model and OpenAI-compatible writer. Retry requires another review.
+
+One custom profile is active at a time. Doodle uses non-streaming Chat Completions with `messages`, `temperature` and `max_tokens`. The model must return the requested JSON in `choices[0].message.content`. Providers that require another authentication scheme, a different request format, tools or streaming need a separate adapter. There is no automatic provider fallback.
+
+### Local response times
+
+With **Settings → Answers → Keep Ollama models loaded for 5 minutes** enabled, Ask Doodle requests a five-minute model lifetime for local chat and MiniLM searches. This can reduce repeat loading. It uses memory and may retain prompt data in Ollama. The switch defaults to on in 6.7.5. Turn it off to request immediate unloading after future requests. Built-in, BGE and hosted writers do not use this setting. Local chat allows 60 seconds for socket operations, embeddings 25 seconds and discovery 8 seconds. Overall worker deadlines still apply.
+
+A brief observation timeout triggers one same-session check. If it cannot verify the session, restart observation manually after the service recovers. After fixing a storage error, toggle **History** off and on, wait for checks to finish, then start a fresh observation session. A pending deletion still needs resolution.
 
 ### Use the saved model
 
@@ -413,6 +462,8 @@ bash test.sh --shell
 ```
 
 The settings option exercises the GTK window under Xvfb using temporary files, memory settings and mock services. It needs GTK4, Libadwaita, Xvfb and xauth. The bus command repeats the suite and adds isolated service tests. Look for `OK`, `PASS` and any skips. Never run the fake Shell script directly on your desktop bus.
+
+Run `bash test.sh --continuity` to exercise a window switch, refresh an activity review and verify the answer and Retry for at least 100 seconds. This uses a disposable GNOME session, fictional observations and a simulated provider.
 
 The `--shell` option launches a headless GNOME Wayland desktop with a temporary profile and private D-Bus session. It uses a virtual pointer and keyboard inside the disposable session to verify independent input after a missed release. It checks the packaged character, paused answer, app-only and title observation, marking, pause and GTK settings using a synthetic editor. It also confirms a reviewed summary against a simulated transport and checks the exact text on the animated character. It requires GNOME Shell with virtual monitor support, GTK4 and Libadwaita.
 
@@ -493,6 +544,8 @@ printf '%s / %s\n' "$XDG_CURRENT_DESKTOP" "$XDG_SESSION_TYPE"
 /usr/bin/python3 -Bs -c 'from gi.repository import Gio, GLib; print("Gio and GLib OK")'
 command -v node dbus-run-session gjs
 ```
+
+The **Ask Doodle** line in `bash doctor.sh` reads the selected search engine and writer using Ubuntu's system Python and the same preferences as Doodle. A separate `gsettings` on your PATH, for example from Conda, may report defaults. For manual inspection use `/usr/bin/gsettings`. The doctor never runs a model, reads a key or sends a request. To verify an actual response, check its writer and search engine in **Session**. General questions use the writer alone. Try an activity question for local search. A screen lock closes Session and can make the extension appear inactive. Unlock and recheck before restarting anything.
 
 A missing Gio import usually requires Ubuntu's `python3-gi` package. The private bus runner comes from `dbus-daemon`. Node is optional for desktop use. If the session bus is unreachable, open a terminal in your logged-in GNOME desktop as the same user. Avoid sudo, SSH and separate private buses for desktop diagnosis.
 
@@ -612,4 +665,4 @@ Character preferences persist locally through GSettings and can survive removal.
 
 New apps start ignored in Approved only mode. A local settings schema stores scope, login preference and saved app rules. Saving a permission never starts observation. Desktop IDs are Shell's attribution, not proof against malicious applications. Ordinary sessions limit terminal and browser entries to identity and location. An approved non-browser title can still contain private information. Use app-only mode or pause before sensitive work.
 
-The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. Doodle never reads clipboard data, captures pixels, records keystrokes, reads document content or operates applications. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](#seven-day-history).
+The service keeps at most 100 spans, one marker and bounded derived state in RAM. Restarting loses them. The observer does not capture pixels, record keystrokes, read document bodies or operate applications. **Paste screenshot** reads a clipboard image once when pressed. See [screen questions](#ask-about-a-screenshot) for how image and text data are handled. Only the separate opt-in [history](#seven-day-history) can preserve activity across restarts. User-approved preferences, the protected key and the optional daily counter can survive removal. See [retention and limitations](#seven-day-history).

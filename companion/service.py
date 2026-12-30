@@ -49,6 +49,7 @@ class Service:
     def __init__(self, bus, *, history_root=None):
         from .adapters import registered
         self.registry = registered
+        self.context_registry = lambda app, name: registered(app, name, context=True)
         self.bus = bus
         self.core = Recall()
         self.owner = None
@@ -201,6 +202,9 @@ class Service:
                              and app.startswith('window-') and request.get('app') == 'Unregistered window')
                 if not anonymous:
                     cap = registry(app, request.get('app'))
+                    if self.timeline.context_all and request.get('category') == 'Other' and 'pid' not in request:
+                        # A registered desktop entry is required even for uncategorized apps.
+                        cap = self.context_registry(app, request.get('app'))
                     temporary = (self.timeline.broad and cap == 'apps' and
                                  request.get('category') in ('WebBrowser', 'TerminalEmulator')
                                  and 'pid' not in request)
@@ -224,11 +228,10 @@ class Service:
             raise
         op = request['op']
         if hasattr(self, 'hybrid') and op != 'recall':
-            # Opening Settings itself invalidates focus. Cancel live-dependent
-            # tickets/workers while keeping independent general chat and last local subject.
-            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'),
-                               keep_general=op in ('invalidate', 'focus', 'enrich'),
-                               keep_notes=op in ('mark', 'unmark', 'correct', 'notes', 'gap'))
+            if op in ('invalidate', 'focus', 'enrich'):
+                self.hybrid.focus_changed()
+            else:
+                self.hybrid.cancel(keep_notes=op in ('mark', 'unmark', 'correct', 'notes', 'gap'))
         if hasattr(self, 'archive'):
             self.archive.change(op)
             self.archive.accept_return(op, view)
@@ -257,7 +260,7 @@ class Service:
             self.stop_monitor()
         if op in ('preview', 'recall'):
             self.settings_changed()
-        view['build'] = '6.7.2'
+        view['build'] = '6.7.6'
         view['model'] = self.summaries.state.copy()
         if op == 'focus' and self.timeline.lookup:
             self.observe()
@@ -271,9 +274,13 @@ class Service:
             if self.challenge:
                 require(iface == V2 and method == 'History')
             if iface == V2 and method == 'History':
-                require(params.get_size() <= 4096)
+                size = params.get_size()
+                require(size <= 230000)
                 data = json.loads(params.unpack()[0])
                 require(type(data) is dict)
+                if size > 4096:
+                    require(data.get('op') == 'hybrid' and data.get('action') == 'screen'
+                            and type(data.get('image')) is str and size - len(data['image']) <= 4096)
                 json.dumps(data, ensure_ascii=False).encode('utf8')
                 def respond(value):
                     invocation.return_value(GLib.Variant('(s)', (json.dumps(value, ensure_ascii=False),)))

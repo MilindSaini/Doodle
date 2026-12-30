@@ -5,7 +5,7 @@ BROWSERS = {'google-chrome', 'google-chrome-stable', 'com.google.chrome', 'chrom
             'chromium-browser', 'chromium_chromium', 'org.chromium.chromium',
             'firefox', 'firefox_firefox', 'org.mozilla.firefox'}
 EDITORS = {'code', 'code_code', 'com.visualstudio.code'}
-BLOCK = re.compile(r'(?a:\b(?:nvapi|sk)-[\w.-]{16,})|'
+BLOCK = re.compile(r'(?a:\b(?:(?:nvapi|sk)-|AIza|AQ\.)[\w.-]{16,})|'
                    r'incognito|inprivate|private (window|browsing|tab)|password|keyring|'
                    r'bearer |api[_ -]?key|secret[=:]|token[=:]|(?:^|\s)(?:select .+ from |'
                    r'insert into |update .+ set |delete from )|[$#]>? ', re.I)
@@ -62,16 +62,18 @@ DENIED = re.compile(r'--app(?:-id)?[= -]|(?:^|\s)(?:crx_|chrome-[a-p]{32}-)|'
                     r'private (window|browsing|tab)', re.I)
 
 
-def ceiling(app_id, category, name='', metadata=''):
+def ceiling(app_id, category, name='', metadata='', *, context=False):
     fields = f'{app_id} {name} {metadata}'
     if DENIED.search(fields):
         return 'ignore'
+    if context and category in (*DETAIL, 'Other', 'WebBrowser', 'TerminalEmulator'):
+        return 'titles'
     if category in ('WebBrowser','TerminalEmulator','Terminal') or WEB.search(fields):
         return 'apps'
     return 'titles' if category in DETAIL else 'ignore'
 
 
-def registered(app_id, name=None):
+def registered(app_id, name=None, *, context=False):
     """Re-resolve the desktop file on the service side, never trust a window flag."""
     from gi.repository import Gio, GLib
     if type(app_id) is not str or not re.fullmatch(r'[\w+.-]{1,180}\.desktop', app_id, re.ASCII):
@@ -93,6 +95,6 @@ def registered(app_id, name=None):
                              entry.get_startup_wm_class() or '', entry.get_string('X-Flatpak') or '',
                              entry.get_string('X-SnapInstanceName') or '',
                              entry.get_commandline() or '', *(entry.get_supported_types() or ()), *tags])
-        return ceiling(app_id, kind, actual, metadata)
+        return ceiling(app_id, kind or 'Other', actual, metadata, context=context)
     except (AttributeError, TypeError, ValueError, OSError, GLib.Error):
         return 'ignore'

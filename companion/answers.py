@@ -107,6 +107,8 @@ def plan(question, action, data):
     if not quoted and intent in ('after','apps','recent_member','main','overview','largest'):
         topic = set()
     phrase=''
+    if intent == 'summary' and 'session' in words and not quoted:
+        topic -= {'current', 'this', 'session'}
     if english:
         if intent=='relationship' and 'two' in words and not pair:
             intent='choose_pair'
@@ -115,7 +117,6 @@ def plan(question, action, data):
             if not data.get('first') and 'yesterday' not in words and 'session' not in words:
                 words.add('today')
         if intent=='summary' and 'session' in words and not data.get('first'):
-            topic-={'current','this','session'}
             words.discard('today')
             words.discard('yesterday')
         if intent=='continue':
@@ -163,6 +164,8 @@ def route(question, english=False):
         return 'largest'
     if words & {'main','primary','dominant'} and words & {'activity','task','focus','work'}:
         return 'main'
+    if re.fullmatch(r"what am i (?:doing|working on)(?: right now| now)?|what(?: is|'s) my (?:current )?context", q):
+        return 'current'
     if re.search(r'\bwhat am i (?:looking at|viewing|on)\b', q):
         return 'current'
     if re.search(r'\bwhat (?:have i been|was i just) doing\b', q):

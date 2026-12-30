@@ -24,7 +24,7 @@ def integer(n, maximum=2**31 - 1):
 
 def begin(request):
     require({'version', 'op', 'mode', 'permissions'} <= request.keys()
-            <= {'version', 'op', 'mode', 'permissions', 'all_apps', 'matches', 'broad'})
+            <= {'version', 'op', 'mode', 'permissions', 'all_apps', 'matches', 'broad', 'context_all'})
     all_apps = request.get('all_apps', False)
     matches = request.get('matches', [])
     require(type(all_apps) is bool and type(matches) is list and len(matches) <= 16)
@@ -35,6 +35,8 @@ def begin(request):
     policy = policy.copy()
     broad = request.get('broad', False)
     require(type(broad) is bool and (not broad or (all_apps and mode == 'titles' and not matches)))
+    context = request.get('context_all', False)
+    require(type(context) is bool and (not context or broad))
     if all_apps:
         policy['*'] = 'titles'
     for match in matches:
@@ -56,7 +58,7 @@ def envelope(request, session, seq, generation):
     return {key: value for key, value in request.items() if key not in BASE}
 
 
-def normalize(data, policy, mode, now, *, broad=False):
+def normalize(data, policy, mode, now, *, broad=False, context_all=False):
     fields = {'app_id', 'app', 'window_ref', 'title', 'category', 'monitor', 'workspace'}
     require(data.keys() in (fields, fields | {'pid'}))
     app_id, name, category = data['app_id'], data['app'], data['category']
@@ -72,9 +74,11 @@ def normalize(data, policy, mode, now, *, broad=False):
     if (category == 'Other' and mode == 'apps' and name == 'Unregistered window'
             and app_id.startswith('window-') and TOKEN.fullmatch(app_id[7:-8])):
         cap = 'apps'
+    if context_all and broad and category == 'Other' and ceiling(app_id, category, name, context=True) == 'titles':
+        cap = 'apps'
     require(cap != 'ignore')
     temporary = (broad and policy.get('*') == 'titles' and
-                 category in ('WebBrowser', 'TerminalEmulator') and cap == 'apps')
+                 category in ('WebBrowser', 'TerminalEmulator', 'Other') and cap == 'apps')
     titles = mode == 'titles' and level != 'apps' and (cap == 'titles' or temporary)
     labels = titles and level == 'labels' and not temporary
     title = data['title']

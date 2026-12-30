@@ -1,0 +1,214 @@
+{
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        519,
+        520,
+        "            expires=(turn.expires_wall if state == 'answered' else\n"
+      ],
+      [
+        994,
+        1009,
+        ""
+      ],
+      [
+        1305,
+        1306,
+        ""
+      ],
+      [
+        1315,
+        1318,
+        "                require(data.keys() == fields and self.fresh() and self.plan and\n                        (data['session'], data['generation']) == self.context['scope'][1:3])\n                if data['ticket'] != self.plan.nonce:\n"
+      ],
+      [
+        2048,
+        2049,
+        "    def show(self, result, preview=False, decision=None, duration='', reviewed=None):\n"
+      ],
+      [
+        2059,
+        2061,
+        ""
+      ],
+      [
+        2290,
+        2291,
+        "        if state == 'answered':\n"
+      ],
+      [
+        2295,
+        2299,
+        "        out.update(turnId=turn.turn_id, attemptId=turn.attempt_id)\n"
+      ],
+      [
+        2314,
+        2318,
+        "        self.show(c['local'], reviewed=c.get('last_projection'), duration=c.get('duration_line',''))\n"
+      ],
+      [
+        2331,
+        2334,
+        ""
+      ]
+    ],
+    "from": "40d29f46578dcfc301c9547a8212f0322507e28ccd6fcbd413d489cdc3ef418e",
+    "to": "9f14ca3ee7ca316d53f9ea2c7fa2a1f3f085c41c86b8ddacadc82851dd1ccf50"
+  },
+  "companion/service.py": {
+    "changes": [
+      [
+        226,
+        230,
+        "            # Opening Settings itself invalidates focus. Cancel live-dependent\n            # tickets/workers while keeping independent general chat and last local subject.\n            self.hybrid.cancel(preserve=op in ('invalidate', 'focus', 'enrich'),\n                               keep_general=op in ('invalidate', 'focus', 'enrich'),\n                               keep_notes=op in ('mark', 'unmark', 'correct', 'notes', 'gap'))\n"
+      ],
+      [
+        258,
+        259,
+        "        view['build'] = '6.7.2'\n"
+      ]
+    ],
+    "from": "cdd487440a08544ad4fae172c6eebd29d686cda9393ad6118a88c89e945d7645",
+    "to": "b72cb71736942aea97460d2c8c5cd98daf73242689ca28d99abd3b28b5adbc7c"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        706,
+        708,
+        "        self.answered = not pending and r.get('state') == 'answered'\n"
+      ],
+      [
+        748,
+        752,
+        ""
+      ],
+      [
+        788,
+        803,
+        "        if not ticket or time.time() >= expiry:\n"
+      ],
+      [
+        809,
+        809,
+        "\n        def expire():\n            self.chat_expiry = 0\n            self.show_hybrid_review()\n            return False\n"
+      ],
+      [
+        834,
+        834,
+        "        self.chat_expiry = GLib.timeout_add(max(1, min(90000, int((expiry-time.time())*1000))), expire)\n"
+      ],
+      [
+        1223,
+        1226,
+        "                self.away_choice.set_visible(shell == '6.7.2' and service == '6.7.2')\n            versions = f'Settings 6.7.2 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.2' or (message.get('view') and service != '6.7.2'):\n"
+      ]
+    ],
+    "from": "5bc0dd23904edb4be12fff5e362afb36a02746aa7a892073c822d362ef847b50",
+    "to": "c5f672937b2f580526a3c5ba49f6b04d0e775b0a0bcd07cbd47a4549be6f9a7b"
+  },
+  "gnome/character/conversation.js": {
+    "changes": [
+      [
+        324,
+        334,
+        ""
+      ],
+      [
+        806,
+        807,
+        "        if (this.question?.independent || this.question?.pending)\n"
+      ]
+    ],
+    "from": "43567fa946b7547d163d5a1e3c5ae37a1541b538cac5c81ad71f0be8044dfa5b",
+    "to": "fc867d2f9eb8123c33a0ec875d57cf3162e48c4e40923d438766b1a42c8c4d57"
+  },
+  "gnome/extension.js": {
+    "changes": [
+      [
+        496,
+        497,
+        "        if (this._phase.settingsOnly && !this._phase.questionPending && !this._phase.questionResult?.independent)\n            this._phase.stopQuestion();\n"
+      ]
+    ],
+    "from": "6da6f076136313ccbc2d64732b1b32ce7fe02634841d60d9a4c165ddd54f9bdc",
+    "to": "9cdbf9eae53266bfe5ee5587e9006dfd4df4b0e7727dd1e3829df5f341e8eeb3"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 31\n"
+      ]
+    ],
+    "from": "232da4a719923dbd1f9b5b0257f5126d71f622676ae8bd626f14d536022b307d",
+    "to": "c4d0d01bc367cd2ffde14634a166db49ef1b2a2ff14402565cd891e66c1d1806"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        290,
+        312,
+        ""
+      ],
+      [
+        486,
+        488,
+        "        const answered = state.reply?.state === 'answered' && !state.ticket;\n"
+      ],
+      [
+        745,
+        746,
+        "        const active = v?.build === '6.7.2' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        876,
+        877,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.2')\n"
+      ],
+      [
+        927,
+        928,
+        "        if (hard && o._view?.build === '6.7.2' && this.enabled())\n"
+      ],
+      [
+        945,
+        946,
+        "            v.build !== '6.7.2' || v.session !== r.request.session ||\n"
+      ],
+      [
+        1012,
+        1013,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.2')\n"
+      ],
+      [
+        1014,
+        1015,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.2')\n"
+      ],
+      [
+        1456,
+        1457,
+        "            if (!v || v.build !== '6.7.2' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1458,
+        1459,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.2' ? 'unavailable' :\n"
+      ],
+      [
+        1573,
+        1574,
+        "            shellBuild: '6.7.2',\n"
+      ],
+      [
+        1585,
+        1587,
+        "            hybridReview: result?.ticket ? {ticket: result.ticket, preview: result.preview,\n"
+      ]
+    ],
+    "from": "46e51d49d3cf954a1eb3950ce7266e846e2382c443e7894ae151a068b76a7a55",
+    "to": "2eb8d37246a0a056ff0d5f567974839db6c2b1e1e4cf9dd0f3b8d1200458fec3"
+  }
+}

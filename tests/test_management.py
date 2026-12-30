@@ -134,6 +134,29 @@ class PackagingTests(unittest.TestCase):
         self.commands.assert_not_called()
         self.assertEqual(before, {p: p.read_bytes() for p in layout.files.values()})
 
+    def test_doctor_reports_effective_search_and_writer_without_inference(self):
+        from gi.repository import Gio
+        self.layout.apply('install')
+        schema_dir = self.layout.addon / 'schemas'
+        source = Gio.SettingsSchemaSource.new_from_directory(str(schema_dir), None, False)
+        schema = source.lookup('org.gnome.shell.extensions.where-was-i.privacy', False)
+        prefs = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), None)
+        with (patch('companion.history.preferences', return_value=prefs),
+              patch('companion.bge_worker.score', side_effect=AssertionError),
+              patch('companion.credentials.lookup', side_effect=AssertionError),
+              patch('companion.inference.request', side_effect=AssertionError)):
+            self.assertEqual(manage.answer_selections(), ('Keywords', 'Built-in'))
+            prefs.set_boolean('hybrid-minilm', True)
+            self.assertEqual(manage.answer_selections(), ('MiniLM', 'Built-in'))
+            prefs.set_string('hybrid-backend', 'bge')
+            prefs.set_string('hybrid-reasoning', 'nvidia')
+            self.assertEqual(manage.answer_selections(), ('Local BGE Small English', 'NVIDIA'))
+            with patch('manage.output', return_value='b true'), redirect_stdout(io.StringIO()) as log:
+                self.layout.doctor()
+            self.assertIn('Local BGE Small English', log.getvalue())
+            self.assertIn('NVIDIA', log.getvalue())
+            self.assertIn('screen lock', log.getvalue())
+
     def test_unit_contract_and_order(self):
         unit = manage.source_path(manage.UNIT).read_text().splitlines()
         for line in ['PartOf=graphical-session.target', 'After=graphical-session-pre.target',
@@ -210,9 +233,9 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(set(manage.V26)-set(manage.V25), {'companion/reminder_preferences.py'})
         self.assertEqual(set(files)-set(manage.V26), {
             'companion/replies.py', 'companion/answer_policy.py',
-            'companion/conversation_state.py', 'companion/answer_contracts.py',
+            'companion/conversation_state.py', 'companion/answer_contracts.py', 'companion/native.py',
         })
-        self.assertEqual(len(files), 64)
+        self.assertEqual(len(files), 65)
 
     def test_reverse_v21_preserves_extras(self):
         layout = self.layout
@@ -236,7 +259,7 @@ class PackagingTests(unittest.TestCase):
         extra = layout.app/'unowned'
         extra.write_text('sentinel')
         layout.apply('update')
-        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],31)
+        self.assertEqual(json.loads(layout.files['gnome/metadata.json'].read_bytes())['version'],35)
         layout.apply('rollback-v24')
         self.assertEqual(set(layout.validate()),set(prior))
         for name,raw in prior.items():
@@ -283,6 +306,54 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(layout.files[name].read_bytes(), raw)
         self.assertEqual(sentinel.read_text(), 'keep')
 
+    def test_upgrade_and_rollback_v34(self):
+        prior = manage.package(v34=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 34)
+        with patch('manage.package', return_value=prior):
+            self.layout.apply('install')
+        self.layout.apply('update')
+        self.assertEqual(json.loads(self.layout.files['gnome/metadata.json'].read_bytes())['version'], 35)
+        self.layout.apply('rollback-v34')
+        self.assertEqual(set(self.layout.validate()), set(prior))
+        for key, data in prior.items():
+            self.assertEqual(self.layout.files[key].read_bytes(), data, key)
+
+    def test_upgrade_and_rollback_v33(self):
+        prior = manage.package(v33=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 33)
+        with patch('manage.package', return_value=prior):
+            self.layout.apply('install')
+        self.layout.apply('update')
+        self.assertEqual(json.loads(self.layout.files['gnome/metadata.json'].read_bytes())['version'], 35)
+        self.layout.apply('rollback-v33')
+        self.assertEqual(set(self.layout.validate()), set(prior))
+        for key, data in prior.items():
+            self.assertEqual(self.layout.files[key].read_bytes(), data, key)
+
+    def test_upgrade_and_rollback_v32(self):
+        prior = manage.package(v32=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 32)
+        with patch('manage.package', return_value=prior):
+            self.layout.apply('install')
+        self.layout.apply('update')
+        self.assertEqual(json.loads(self.layout.files['gnome/metadata.json'].read_bytes())['version'], 35)
+        self.layout.apply('rollback-v32')
+        self.assertEqual(set(self.layout.validate()), set(prior))
+        for key, data in prior.items():
+            self.assertEqual(self.layout.files[key].read_bytes(), data, key)
+
+    def test_upgrade_and_rollback_v31(self):
+        prior = manage.package(v31=True)
+        self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 31)
+        with patch('manage.package', return_value=prior):
+            self.layout.apply('install')
+        self.layout.apply('update')
+        self.assertEqual(json.loads(self.layout.files['gnome/metadata.json'].read_bytes())['version'], 35)
+        self.layout.apply('rollback-v31')
+        self.assertEqual(set(self.layout.validate()), set(prior))
+        for key, data in prior.items():
+            self.assertEqual(self.layout.files[key].read_bytes(), data, key)
+
     def test_rollback_v30_includes_credential_repair(self):
         prior = manage.package(v30=True)
         self.assertEqual(json.loads(prior['gnome/metadata.json'])['version'], 30)
@@ -290,7 +361,7 @@ class PackagingTests(unittest.TestCase):
         with patch('manage.package', return_value=prior):
             self.layout.apply('install')
         self.layout.apply('update')
-        self.assertEqual(len(self.layout.validate()), len(prior))
+        self.assertEqual(set(self.layout.validate()), set(prior) | {"companion/native.py"})
         self.layout.apply('rollback-v30')
         self.assertEqual(set(self.layout.validate()), set(prior))
         for key, data in prior.items():
@@ -355,7 +426,7 @@ class PackagingTests(unittest.TestCase):
         sentinel.write_text('keep')
         layout.apply('update')
         self.assertEqual(set(layout.validate()), set(manage.RUNTIME))
-        self.assertEqual(json.loads((layout.addon/'metadata.json').read_text())['version'], 31)
+        self.assertEqual(json.loads((layout.addon/'metadata.json').read_text())['version'], 35)
         for mod in ('companion/answer_policy.py', 'companion/conversation_state.py', 'companion/answer_contracts.py'):
             self.assertTrue(layout.files[mod].exists())
         layout.apply('rollback-v28')

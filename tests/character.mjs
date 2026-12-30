@@ -752,6 +752,14 @@ console.log('PASS  Static reminder, intentional Review, Escape and teardown');
             assert.equal(phaseCalls.at(-1)[0], 'open');
         }
     }
+    chat.showQuestion({refreshReview: true, preview: 'frozen request', frozenActivity: true,
+        reply: {message: 'Focus changed', earlier_answer: 'Original text'}, turnId: 't', attemptId: 'a'});
+    chat.invalidate();
+    assert.equal(b.card.preview, 'frozen request');
+    assert(b.card.body.includes('Original text'));
+    assert(!b.buttons.has('send-question') && !b.composerSlot.visible);
+    b.buttons.get('retry-question').emit('clicked');
+    assert.deepEqual({...phaseCalls.at(-1)[1]}, {action: 'retry', turnId: 't', attemptId: 'a'});
     // B03: Review hides composer and never auto-focuses Send once; Escape restores focus only if window unchanged.
     chat.showQuestion({ticket: 't9', provider: 'nvidia', model: 'm', endpoint: 'https://e.invalid',
         question: 'Q', facts: ['item'], preview: '{"ok":true}'});

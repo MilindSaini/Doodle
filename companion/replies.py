@@ -73,6 +73,7 @@ def failure(outcome, writer, warning=''):
         'model_missing': 'Choose an available chat model in Answers.',
         'rate_limited': 'The provider is busy. Wait before retrying.',
         'timeout': 'The connection timed out.',
+        'malformed': 'The response was incomplete or in the wrong format. Check the model and output token limit.',
         'transport_error': 'Check the connection in Answers.',
         'revoked': 'Permissions changed. Review again.',
     }.get(outcome, 'I couldn’t verify the answer. Try again or change model.')
@@ -125,7 +126,7 @@ def build_reply(*, kind, message, qualification='', next_step='', source='activi
                 evidence_refs=(), actions=(), coverage='full', review_required=False,
                 outcome='local_only', turn_id='', attempt_id='', state='answered',
                 provenance=None, retry_allowed=False, earlier_answer=''):
-    safe_source = source if source in ('activity', 'history', 'demo', 'note', 'general', 'none') else 'none'
+    safe_source = source if source in ('activity', 'history', 'demo', 'note', 'general', 'screen', 'none') else 'none'
     safe_coverage = coverage if coverage in ('full', 'partial', 'none') else 'none'
     safe_outcome = outcome if outcome in VALID_OUTCOMES else 'local_only'
     safe_state = state if state in (
@@ -224,7 +225,7 @@ def from_hybrid(*, context, answer, hits, decision=None, duration='', review_tic
     if not refs and context.get('members'):
         refs = [r.ref for r in (context.get('corpus') or ()) if getattr(r, 'ref', '')]
     warning = answer.fallback or context.get('warning', '')
-    hosted = context.get('provider') in ('nvidia', 'openrouter') or context.get('scope', (None,)*7)[-2][1] in ('nvidia', 'openrouter')
+    hosted = context.get('provider') in ('nvidia', 'openrouter', 'custom', 'gemini', 'claude') or context.get('scope', (None,)*7)[-2][1] in ('nvidia', 'openrouter', 'custom', 'gemini', 'claude')
     local_model = bool(context.get('semantic')) or 'minilm' in warning.casefold() or 'bge' in warning.casefold()
     outcome = context.get('outcome') or ('review_pending' if review_ticket else 'valid' if (decision and getattr(decision, 'evidence', ())) else 'local_only')
     qual = friendly_fallback(warning, hosted=hosted, local_model=local_model,
@@ -267,11 +268,17 @@ def from_hybrid(*, context, answer, hits, decision=None, duration='', review_tic
         else:
             visits = ov['visits']
             vword = 'visit' if visits == 1 else 'visits'
-            if visits:
+            if context.get('context_all') and visits:
+                labels = ', '.join(display_label(group['label']) for group in ov['groups'][:3])
+                duration_text = (' over ' + format_duration(ov['seconds']) if ov['seconds'] else '')
+                message = f'I recorded {visits} {vword}{duration_text}.'
+                if labels:
+                    message += ' Windows included ' + labels + '.'
+            elif visits:
                 message = f'You had {visits} {vword} open for {format_duration(ov["seconds"])}.'
             else:
                 message = 'I don’t have any saved visits for that time.'
-            if ov['groups']:
+            if ov['groups'] and (ov['seconds'] or not context.get('context_all')):
                 top = ', '.join(f'{display_label(g["label"])} ({format_duration(g["seconds"])})'
                                 for g in ov['groups'][:2])
                 next_step = f'Most time: {top}.'
@@ -388,6 +395,16 @@ def from_hybrid(*, context, answer, hits, decision=None, duration='', review_tic
         kind = 'answer'
         message = answer.interpretation.replace('\n', ' ')
         next_step = answer.suggestion
+    elif context.get('recent_context') and hits:
+        names = stats.get('apps', {})
+        parts = []
+        for row in hits:
+            app = names.get(row.ref, '')
+            label = _place_name(row)
+            parts.append(f'{app} · {label}' if app and row.kind != 'app' else label)
+        message = 'Recent windows in order\n' + '\n'.join(parts)
+        if intent == 'relationship':
+            qual = 'I couldn’t confirm that these windows were related.'
     elif not hits:
         coverage = 'none'
         if context.get('history_off_day'):

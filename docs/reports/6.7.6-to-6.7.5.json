@@ -1,0 +1,511 @@
+{
+  "companion/adapters.py": {
+    "changes": [
+      [
+        64,
+        65,
+        "def ceiling(app_id, category, name='', metadata=''):\n"
+      ],
+      [
+        68,
+        70,
+        ""
+      ],
+      [
+        75,
+        76,
+        "def registered(app_id, name=None):\n"
+      ],
+      [
+        97,
+        98,
+        "        return ceiling(app_id, kind, actual, metadata)\n"
+      ]
+    ],
+    "from": "7ba177f9e3000fafa82f37e453e37042e652fedab83cebd3549b59775d0d898d",
+    "to": "bcfca53fe121f500e1fa01624bce843108464253f284c0fe25b75f659acae3be"
+  },
+  "companion/answers.py": {
+    "changes": [
+      [
+        109,
+        111,
+        ""
+      ],
+      [
+        119,
+        119,
+        "            topic-={'current','this','session'}\n"
+      ],
+      [
+        166,
+        168,
+        ""
+      ]
+    ],
+    "from": "2d01ea4ab22d7e77e7a13015b2a076afea3c5591019bf30591ea8f2154adf1f9",
+    "to": "98a475f851b76e464e1cbbaacd7e128a56a48847b06c15e3ecbd9a1477354dc3"
+  },
+  "companion/events.py": {
+    "changes": [
+      [
+        26,
+        27,
+        "            <= {'version', 'op', 'mode', 'permissions', 'all_apps', 'matches', 'broad'})\n"
+      ],
+      [
+        37,
+        39,
+        ""
+      ],
+      [
+        60,
+        61,
+        "def normalize(data, policy, mode, now, *, broad=False):\n"
+      ],
+      [
+        76,
+        78,
+        ""
+      ],
+      [
+        80,
+        81,
+        "                 category in ('WebBrowser', 'TerminalEmulator') and cap == 'apps')\n"
+      ]
+    ],
+    "from": "fe8f2e13cfcf18ce2737656545db1775bfc6cc57e33307cb410f4c55e69137ef",
+    "to": "8eade8c0b525c5c89c39a2d70d18a4d65e2c9c8f19eb6d2cd5fbf313ab9daa00"
+  },
+  "companion/history.py": {
+    "changes": [
+      [
+        806,
+        807,
+        "        if app.startswith('window-') and row['app'] == 'Unregistered window':\n"
+      ]
+    ],
+    "from": "f52f67e0616f226d546f98b637532e23253c049eaebf6363f0b4c64ad4936641",
+    "to": "257359fe00f77dec2dca07c948482e7a1e53b0560cf88933ddbb286b813cf238"
+  },
+  "companion/hybrid.py": {
+    "changes": [
+      [
+        38,
+        40,
+        "    view = (timeline.view(restricted=True) if getattr(timeline, 'broad', False) else timeline.view())\n"
+      ],
+      [
+        59,
+        60,
+        "def permitted(rows, *, mode, policy, rules, saved, sharing, action, links, goals, separated, query, registry=None):\n"
+      ],
+      [
+        61,
+        62,
+        ""
+      ],
+      [
+        82,
+        83,
+        "                 and ceiling(app, row.get('category'),row['app']) == 'titles'\n"
+      ],
+      [
+        102,
+        103,
+        "        cloud = bool(sharing and title and not masked and explicit in ('titles','labels') and\n"
+      ],
+      [
+        1514,
+        1515,
+        "                words & {'morning','afternoon','evening'} and not words & {'it','them','that','those'})\n"
+      ],
+      [
+        1631,
+        1632,
+        ""
+      ],
+      [
+        1636,
+        1638,
+        ""
+      ],
+      [
+        1674,
+        1675,
+        "                                periods=query.periods, history_off_day=history_off_day,\n"
+      ],
+      [
+        1717,
+        1722,
+        ""
+      ],
+      [
+        1736,
+        1739,
+        ""
+      ],
+      [
+        1765,
+        1766,
+        "                         registry=getattr(self.service,'registry',None),\n"
+      ],
+      [
+        1790,
+        1800,
+        "                self.process(*job.result())\n"
+      ],
+      [
+        2031,
+        2036,
+        ""
+      ],
+      [
+        2388,
+        2399,
+        "            state = 'blocked'\n            r.update(message=writer.warning or 'No eligible titles for this writer. Check individual access.',\n                     qualification='', next_step='')\n"
+      ],
+      [
+        2462,
+        2463,
+        "        registry = getattr(self.service, 'registry', None)\n"
+      ]
+    ],
+    "from": "a111bba3ab16b247c62f192fd8c1263b885f89415a7d190ad11b14b56127b746",
+    "to": "27de486eac8e7184b651c53ba45f23b353ea83866ec97c9274cb7fcd73700ed0"
+  },
+  "companion/replies.py": {
+    "changes": [
+      [
+        270,
+        277,
+        "            if visits:\n"
+      ],
+      [
+        280,
+        281,
+        "            if ov['groups']:\n"
+      ],
+      [
+        397,
+        407,
+        ""
+      ]
+    ],
+    "from": "b09090852a0df4c59788b4aa60c14e7ae5da14673b735a021027e8859eb5c537",
+    "to": "22fafc61ea1223accb5b1f150baa2c286b6f2602c31f5d4d7067d566d29ceb5a"
+  },
+  "companion/service.py": {
+    "changes": [
+      [
+        51,
+        52,
+        ""
+      ],
+      [
+        204,
+        207,
+        ""
+      ],
+      [
+        262,
+        263,
+        "        view['build'] = '6.7.5'\n"
+      ]
+    ],
+    "from": "08fd02fba6089467515f3f08ca7df5d6845d57ba2dd0eb957c8f852dd2c9497a",
+    "to": "7afbf7756e0767a75fb2121a46b4711a16c8a89ee92183cd626fc3429d962b45"
+  },
+  "companion/settings.py": {
+    "changes": [
+      [
+        489,
+        490,
+        "                     'individually approved apps. Each send needs confirmation. Charges and provider logging '\n"
+      ],
+      [
+        1360,
+        1363,
+        "                self.away_choice.set_visible(shell == '6.7.5' and service == '6.7.5')\n            versions = f'Settings 6.7.5 \u00b7 Shell {shell} \u00b7 service {service}'\n            if shell != '6.7.5' or (message.get('view') and service != '6.7.5'):\n"
+      ],
+      [
+        1405,
+        1409,
+        ""
+      ],
+      [
+        1410,
+        1411,
+        "        self.broad_switch.set_active(bool(message.get('broad')))\n"
+      ],
+      [
+        1412,
+        1413,
+        "        self.broad_switch.set_sensitive(type(self.broad_revision) is int)\n"
+      ],
+      [
+        1703,
+        1710,
+        ""
+      ],
+      [
+        1726,
+        1728,
+        "        modes = ['off', 'apps', 'titles']\n        self.startup = combo('At login', ['Stay paused', 'Start with app names', 'Start with titles'])\n"
+      ]
+    ],
+    "from": "8806882d57fdae0323bdf05ed8d82dc39bafdb7de182858b5f643f717b8d0e44",
+    "to": "fef829583c3f78a2e277811d9f52ad3ed799ad3df5e5013185de9a5d50b3c30a"
+  },
+  "companion/timeline.py": {
+    "changes": [
+      [
+        21,
+        22,
+        ""
+      ],
+      [
+        53,
+        55,
+        "            row, self.lookup = normalize(data, self.policy, self.mode, self.wall(), broad=self.broad)\n"
+      ],
+      [
+        128,
+        129,
+        "            # Session-only titles must not enter activity storage or model evidence.\n"
+      ],
+      [
+        130,
+        131,
+        "                if row and row['category'] in ('WebBrowser', 'TerminalEmulator'):\n"
+      ],
+      [
+        165,
+        166,
+        ""
+      ]
+    ],
+    "from": "24748c06a366ca18aa60e8c1da4b9c49df8e45bb43d7dbf5faaeefa72f6d2d8e",
+    "to": "2a340ed604589b0376da8127df93238e87dfa65f3c7c05ee009387e86fae9bbc"
+  },
+  "gnome/extension.js": {
+    "changes": [
+      [
+        317,
+        318,
+        "    _setMode(mode, retry = false, matches = [], sessionAll = false, broad = false) {\n"
+      ],
+      [
+        333,
+        334,
+        ""
+      ],
+      [
+        680,
+        682,
+        ""
+      ],
+      [
+        779,
+        782,
+        "                if (['apps', 'titles'].includes(mode) && this._canStart())\n"
+      ],
+      [
+        940,
+        941,
+        ""
+      ]
+    ],
+    "from": "b821d9a4301064504ab9b5dfdecd4c7b3a8df60615aa06f32565e4e5317d07ac",
+    "to": "53432f62be978bc682b1bf6b2702c1e7b39519b1e4f524ff85b241310643d478"
+  },
+  "gnome/metadata.json": {
+    "changes": [
+      [
+        7,
+        8,
+        "    \"version\": 34\n"
+      ]
+    ],
+    "from": "8d3ffbbde92757d9e934a9c3c45684304a0526285a09c86bfc392f8db840c3a0",
+    "to": "8a28d7651d3a7ba25207b0d3608010d8e5d0f701e788a022ac27a3d840625bb7"
+  },
+  "gnome/observer.js": {
+    "changes": [
+      [
+        10,
+        11,
+        "export function ceiling(app) {\n"
+      ],
+      [
+        13,
+        15,
+        ""
+      ],
+      [
+        31,
+        32,
+        "export function identify(win, tracker) {\n"
+      ],
+      [
+        59,
+        60,
+        "        return category === 'Other' ? null : {id, name, category, generic};\n"
+      ],
+      [
+        72,
+        73,
+        ""
+      ],
+      [
+        99,
+        101,
+        "        if (level === 'ignore' || ceiling(app) === 'ignore')\n"
+      ],
+      [
+        104,
+        105,
+        "        if (ceiling(app) === 'apps')\n"
+      ],
+      [
+        127,
+        128,
+        "    const app = identify(win, tracker);\n"
+      ],
+      [
+        129,
+        130,
+        "    if (level === 'ignore' || ceiling(app) === 'ignore')\n"
+      ]
+    ],
+    "from": "c48ad8d44ded88130dbf96baf91af59af4c5266da4d303f6aee23ba208261740",
+    "to": "5384476fda6f23f2dd8019119bc7d9af24d070f71c56dc7a4b564644320d7f1d"
+  },
+  "gnome/panel.js": {
+    "changes": [
+      [
+        49,
+        50,
+        ""
+      ],
+      [
+        120,
+        121,
+        "            const app = identify(focused(), tracker());\n"
+      ],
+      [
+        203,
+        208,
+        ""
+      ],
+      [
+        217,
+        219,
+        ""
+      ],
+      [
+        236,
+        237,
+        "            const app = identify(win, tracker());\n"
+      ],
+      [
+        253,
+        254,
+        "            const app = identify(win, tracker());\n"
+      ],
+      [
+        769,
+        770,
+        "        const active = v?.build === '6.7.5' && v.active && stats?.away?.selectable && stats.choice;\n"
+      ],
+      [
+        900,
+        901,
+        "        if ((switched || changed) && this.owner._view?.build === '6.7.5')\n"
+      ],
+      [
+        951,
+        952,
+        "        if (hard && o._view?.build === '6.7.5' && this.enabled())\n"
+      ],
+      [
+        969,
+        970,
+        "            v.build !== '6.7.5' || v.session !== r.request.session ||\n"
+      ],
+      [
+        1036,
+        1037,
+        "        if (stats && stats.mode === this.assistance() && view.build === '6.7.5')\n"
+      ],
+      [
+        1038,
+        1039,
+        "        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.5')\n"
+      ],
+      [
+        1441,
+        1453,
+        ""
+      ],
+      [
+        1492,
+        1493,
+        "            if (!v || v.build !== '6.7.5' || v.mode !== 'titles' ||\n"
+      ],
+      [
+        1494,
+        1495,
+        "                return show({reason:!v ? 'paused' : v.build !== '6.7.5' ? 'unavailable' :\n"
+      ],
+      [
+        1609,
+        1610,
+        "            shellBuild: '6.7.5',\n"
+      ],
+      [
+        1629,
+        1630,
+        ""
+      ],
+      [
+        1678,
+        1679,
+        "        const app = identify(focused(), tracker());\n"
+      ],
+      [
+        1703,
+        1704,
+        "            const app = identify(win, tracker());\n"
+      ],
+      [
+        1721,
+        1722,
+        "        this.sampledApp = event?.app_id ?? identify(win, this.windowTracker ?? tracker())?.id ?? null;\n"
+      ],
+      [
+        1736,
+        1737,
+        "        if (ceiling({id:place.app_id, name:place.app, category:place.category}) === 'apps' &&\n"
+      ],
+      [
+        1769,
+        1770,
+        "        this.permissions.broad = false;\n"
+      ]
+    ],
+    "from": "7ab23c28000590dc987033679424661985afbd781ecb6021e84a4602192bf8c4",
+    "to": "7fab9cf7239d5492c7ff5d0005df816b2d2d2afac4d6e1d8b05974a3a649bf23"
+  },
+  "gnome/schemas/org.gnome.shell.extensions.where-was-i.privacy.gschema.xml": {
+    "changes": [
+      [
+        24,
+        25,
+        "      <choices><choice value=\"off\"/><choice value=\"apps\"/><choice value=\"titles\"/></choices>\n"
+      ]
+    ],
+    "from": "43a2f236a0a5382e5f86336b7355008b3789ddada6df1153c978b3b99a4a60a2",
+    "to": "381a03c6ebfcd624cf5ea6127927c677486102ee7ff1313f9bd28158925cf793"
+  }
+}

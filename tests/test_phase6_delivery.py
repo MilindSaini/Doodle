@@ -9,6 +9,96 @@ from tests.test_phase6_complete import Phase6Harness
 
 
 class ActivityDelivery(HybridHarness, unittest.TestCase):
+    def test_focus_preserves_frozen_review_but_revokes_dispatch(self):
+        self.provider = 'nvidia'
+        self.options['hybrid-sharing'] = True
+        self.visit(title='Orchard inventory')
+        review = self.ask(question='Orchard')
+        deadline = self.h.context['deadline']
+        self.visit(title='Orchard new activity')
+        self.assertIsNotNone(self.h.context)
+        self.assertTrue(review['frozenActivity'])
+        self.assertIsNone(self.h.plan)
+        self.assertEqual(deadline, self.h.context['deadline'])
+        stale = self.ask('confirm', ticket=review['ticket'])
+        self.assertNotIn('ticket', stale)
+        refreshed = self.ask('retry', turnId=review['turnId'], attemptId=review['attemptId'])
+        self.assertNotEqual(refreshed['ticket'], review['ticket'])
+        self.assertEqual(refreshed['preview'], review['preview'])
+        self.assertLessEqual(refreshed['expires'], time.time()+90)
+        self.step('invalidate')
+        self.step('gap')
+        self.assertIsNone(self.h.context)
+        self.http.assert_not_called()
+        self.keys.assert_not_called()
+
+    def test_earlier_today_stays_frozen_but_current_focus_does_not(self):
+        self.provider = 'nvidia'
+        self.options.update({'hybrid-sharing': True, 'hybrid-summaries': True})
+        self.visit(title='Orchard inventory')
+        self.clock += 12
+        self.pulse('boundary')
+        self.visit(title='Harbour timetable')
+        review = self.ask(question='What was I working on earlier today?', englishVersion=1)
+        self.assertTrue(review['frozenActivity'])
+        self.visit(title='New unrelated window')
+        again = self.ask('retry', turnId=review['turnId'], attemptId=review['attemptId'])
+        self.assertEqual(again['preview'], review['preview'])
+        self.assertNotIn('New unrelated window', again['preview'])
+        live = self.ask('current')
+        self.assertFalse(live['frozenActivity'])
+        self.step('invalidate')
+        self.assertIsNone(self.h.context)
+        self.http.assert_not_called()
+
+    def test_retry_cannot_restore_last_excluded_title(self):
+        self.provider = 'nvidia'
+        self.options['hybrid-sharing'] = True
+        self.visit(title='Orchard inventory')
+        review = self.ask(question='Orchard')
+        removed = self.ask('exclude', ticket=review['ticket'], index=0)
+        self.assertNotIn('ticket', removed)
+        again = self.ask('retry', turnId=removed['turnId'], attemptId=removed['attemptId'])
+        self.assertNotIn('preview', again)
+        self.assertNotIn('ticket', again)
+        self.http.assert_not_called()
+
+    def test_focus_during_dispatch_still_revokes_worker(self):
+        self.provider = 'nvidia'
+        self.options['hybrid-sharing'] = True
+        self.visit()
+        review = self.ask()
+        timeline = self.s.timeline
+        received = []
+        self.h.worker.start = Mock()
+        self.h.request(dict(op='hybrid', action='confirm', ticket=review['ticket'],
+                            session=timeline.session, generation=timeline.generation), received.append)
+        self.h.worker.start.assert_called_once()
+        authorized = self.h.worker.authorize
+        self.assertTrue(authorized())
+        self.step('invalidate')
+        self.assertFalse(authorized())
+        self.assertIsNone(self.h.context)
+        self.assertIn('cancelled', received[0]['status'])
+        self.http.assert_not_called()
+
+    def test_focus_cannot_rebind_changed_policy_or_expired_review(self):
+        self.provider = 'nvidia'
+        self.options['hybrid-sharing'] = True
+        self.visit()
+        review = self.ask()
+        self.assertIn('ticket', review)
+        self.h.context['deadline'] = time.monotonic() - 1
+        self.step('invalidate')
+        self.assertIsNone(self.h.context)
+        self.visit()
+        review = self.ask()
+        self.assertIn('ticket', review)
+        self.options['hybrid-sharing'] = False
+        self.step('invalidate')
+        self.assertIsNone(self.h.context)
+        self.http.assert_not_called()
+
     def test_B02_C01_D01_typed_duration_and_retry(self):
         self.provider = 'nvidia'
         self.options['hybrid-sharing'] = True
@@ -50,8 +140,10 @@ class ActivityDelivery(HybridHarness, unittest.TestCase):
         self.assertGreater(valid['expires'], time.time()+300)
         self.assertGreater(self.h.context['deadline'], time.monotonic()+300)
         self.assertEqual(valid['reply']['provenance']['actual_writer'],'nvidia')
+        self.visit(title='New orchard document')
         retry = self.ask('retry', turnId=valid['turnId'],attemptId=valid['attemptId'])
         self.assertEqual(valid['turnId'],retry['turnId'])
+        self.assertEqual(retry['preview'], reviewed['preview'])
         self.assertNotIn('Orchard records', retry['preview'])
         self.assertNotIn(prose, retry['preview'])
         self.assertEqual(self.http.call_count,2)
@@ -60,6 +152,8 @@ class ActivityDelivery(HybridHarness, unittest.TestCase):
         self.assertEqual(failed['reply']['state'],'failed',failed)
         self.assertEqual(failed['reply']['earlier_answer'],valid['reply']['message'])
         self.assertNotIn('booking',str(failed))
+        self.assertEqual(valid['expires'], failed['expires'])
+        self.assertGreater(self.h.context['deadline'], time.monotonic()+300)
 
     def test_dispatch_cutoff_does_not_discard_activity_already_sent(self):
         self.provider = 'nvidia'
@@ -225,6 +319,12 @@ class Conversations(Phase6Harness, unittest.TestCase):
         self.assertGreater(answer['expires'], time.time()+300)
         self.assertLessEqual(answer['expires'], time.time()+600)
         self.assertNotIn('ticket', answer)
+        retry = self.ask_hybrid(action='retry', turnId=answer['turnId'], attemptId=answer['attemptId'])
+        self.assertLessEqual(retry['expires'], time.time()+90)
+        self.assertEqual(retry['preview'], rev['preview'])
+        stopped = self.ask_hybrid(action='stop')
+        self.assertEqual(stopped['reply']['earlier_answer'], answer['reply']['message'])
+        self.assertEqual(stopped['expires'], answer['expires'])
 
     def test_A03_undo_of_prior_edit_keeps_the_new_note(self):
         self.settings.set_boolean('history', True)

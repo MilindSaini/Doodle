@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from .events import integer, require
 
 PROVIDERS = {'openrouter': 'OpenRouter', 'ollama': 'Ollama', 'custom': 'OpenAI-compatible',
-             'nvidia': 'NVIDIA Build (direct)'}
+             'nvidia': 'NVIDIA Build (direct)', 'gemini': 'Google Gemini', 'claude': 'Anthropic Claude'}
 NVIDIA_URL = 'https://integrate.api.nvidia.com/v1'
 TRIAL = 'nvidia/nemotron-3.5-lightning:free'
 
@@ -28,9 +28,11 @@ def check_model(provider, model):
     require(provider in PROVIDERS and type(model) is str and len(model) <= 150 and
             re.fullmatch(r'[\w.-]+(?:/[\w.-]+)*(?::[\w.-]+)?', model, re.ASCII) and
             not {'..', '.'}.intersection(model.split('/')) and
-            not model.lower().startswith(('nvapi-', 'sk-', 'key-', 'bearer')))
+            not model.lower().startswith(('nvapi-', 'sk-', 'key-', 'bearer', 'aiza', 'aq.')))
     if provider == 'ollama':
         require(':' in model and 'cloud' not in model.lower())
+    if provider in ('gemini', 'claude'):
+        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', model))
     if provider == 'nvidia':
         require('/' in model and ':' not in model)
     if provider == 'openrouter':
@@ -48,7 +50,7 @@ def profile(provider, model, temperature=0.3, max_tokens=1024, url='', auth=True
         endpoint(url)
     else:
         require(url == '')
-        auth = provider in ('openrouter', 'nvidia')
+        auth = provider in ('openrouter', 'nvidia', 'gemini', 'claude')
     if provider != 'openrouter' or model.endswith(':free'):
         paid = False
     return dict(model=model, temperature=temperature, max_tokens=max_tokens,

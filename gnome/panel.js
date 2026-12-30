@@ -47,6 +47,7 @@ class Panel {
             this.settings.connect('changed::' + key, reload));
 
         const manage = observation;
+        this.contextItem = manage.addAction('Start fresh · Context across apps', () => this.startContext());
         this.monitorAll = manage.addAction('Start fresh · all apps and titles this session', () => {
             if (extension._canStart() && !this.permissions.sessionAll)
                 extension._setMode('titles', false, [], true);
@@ -117,7 +118,7 @@ class Panel {
         manage.connect('open-state-changed', (_menu, open) => {
             if (!open)
                 return;
-            const app = identify(focused(), tracker());
+            const app = identify(focused(), tracker(), this.permissions.contextAll);
             this.requestId = app?.id;
             this.requestWindow = focused();
             this.anonymous.visible = Boolean(!app && unregistered(this.requestWindow, tracker()) && !this.owns(this.requestWindow));
@@ -149,7 +150,7 @@ class Panel {
         extension._more.menu.addAction('Switch activity', () => this.showActivities('switch'));
         extension._more.menu.addAction('Ask Doodle', () => this.askDoodle());
         for (const key of ['hybrid-sharing', 'hybrid-summaries', 'hybrid-reasoning', 'hybrid-minilm', 'hybrid-backend',
-            'general-cloud-text', 'share-notes-cloud', 'ollama-auto-local', 'ollama-auto-model', 'credential-revision', 'brief-answers'])
+            'general-cloud-text', 'share-notes-cloud', 'ollama-keep-warm', 'ollama-auto-local', 'ollama-auto-model', 'credential-revision', 'brief-answers'])
             this.settingIds.push(this.settings.connect('changed::' + key, () => {
                 if (this.questionOpen)
                     this.closeQuestion();
@@ -200,6 +201,11 @@ class Panel {
         });
     }
 
+    startContext() {
+        if (this.owner._canStart() && !this.permissions.contextAll)
+            this.owner._setMode('titles', false, [], true, true, true);
+    }
+
     get broad() {
         return Boolean(this.permissions?.broad && this.permissions.sessionAll);
     }
@@ -209,6 +215,8 @@ class Panel {
         const active = this.matches.filter(m => m.win).length;
         if (this.matches.some(m => m.anonymous))
             return 'Temporary window identity only';
+        if (this.permissions.contextAll)
+            return 'Context across apps · live titles · review before sharing online';
         if (this.broad)
             return 'Broader observation · window reminders allowed';
         if (this.permissions.sessionAll)
@@ -226,7 +234,7 @@ class Panel {
             const win = actor.meta_window;
             if (!win || win.skip_taskbar || this.owns(win))
                 continue;
-            const app = identify(win, tracker());
+            const app = identify(win, tracker(), this.permissions.contextAll);
             if (app)
                 apps.set(app.id, app.name);
             if (apps.size >= 128)
@@ -243,7 +251,7 @@ class Panel {
             return;
         const win = o._window;
         if (win && win === focused() && !o._timer && !o._idle && !Main.overview.visible) {
-            const app = identify(win, tracker());
+            const app = identify(win, tracker(), this.permissions.contextAll);
             if (!this.matches.some(m => m.win === win) && (app?.id ?? null) !== this.sampledApp)
                 o._schedule(win);
         }
@@ -288,6 +296,28 @@ class Panel {
             this.owner._character?.conversation?.clear(true);
     }
 
+    questionFocusChanged() {
+        const result = this.questionResult;
+        if (this.questionPending || result?.independent)
+            return;
+        if (!result?.frozenActivity) {
+            if (this.settingsOnly)
+                this.stopQuestion();
+            return;
+        }
+        if (!result.ticket)
+            return;
+        // Keep the exact preview and original timeout. Neither renderer may
+        // approve this generation's ticket after focus has moved.
+        const message = 'Focus changed. Refresh the review before sending.';
+        this.questionResult = {...result, ticket: null, refreshReview: true,
+            reply: {...result.reply, message}};
+        this.hybridStatus = message;
+        this.publish(this.owner._view);
+        if (!this.settingsOnly)
+            this.owner._character?.conversation?.showQuestion(this.questionResult);
+    }
+
     stopQuestion() {
         this.questionPending = false;
         this.sending = false;
@@ -313,6 +343,12 @@ class Panel {
         // Only direct composer submissions may request a local control.
         if (data.action === 'search' && (fromSettings || data.fromBubble) && !data.reminderRef) {
             const typed = data.question?.trim().toLowerCase();
+            if (['/screen', 'ask about my screen', "what's on my screen", 'what is on my screen']
+                .includes(typed?.replace(/\?$/, ''))) {
+                this.focusQuestion = true;
+                this.focusScreen = true;
+                return this.open();
+            }
             if (['pause', 'pause observation'].includes(typed)) {
                 if (o._mode !== 'off')
                     return this.pause();
@@ -371,7 +407,9 @@ class Panel {
                 this.closeQuestion();
             return;
         }
-        const hidden = !chat || !pet.active || !pet.settings.get_boolean('bubbles');
+        if (!fromSettings && (data.action === 'screen' || this.questionResult?.imageHash))
+            return;
+        const hidden = data.action === 'screen' || !chat || !pet.active || !pet.settings.get_boolean('bubbles');
         if (!o._canStart() || (hidden && !(fromSettings && this.child)) || pet?.fullscreen) {
             this.hybridStatus = 'Enable Doodle and speech bubbles outside fullscreen first.';
             this.publish(o._view);
@@ -387,7 +425,7 @@ class Panel {
         const adjusting = ['adjust', 'undo-adjust'].includes(payload.action);
         const continuation = retry || adjusting || ['confirm', 'exclude', 'confirm-gen'].includes(payload.action);
         const independent = ['policy-status', 'note-list', 'note-save-session', 'note-delete-session',
-            'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'].includes(payload.action);
+            'note-save-saved', 'screen', 'general', 'draft', 'retry', 'stop', 'confirm-gen'].includes(payload.action);
         if (continuation) {
             const field = retry ? 'attemptId' : adjusting ? 'revision' : 'ticket';
             if (!this.questionOpen || !payload[field] || this.questionResult?.[field] !== payload[field])
@@ -445,12 +483,20 @@ class Panel {
             if (serial !== this.questionSerial || !this.questionOpen)
                 return;
             this.questionPending = false;
-            if (!o._canStart() || (generation !== o._generation && !state.independent) || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
+            if (!o._canStart() || (!this.settingsOnly && !pet?.active) || pet?.fullscreen ||
                 (state.expires && state.expires * 1000 <= Date.now()))
                 return this.closeQuestion();
+            if (generation !== o._generation && !state.independent) {
+                // Drop stale evidence even if a worker completed during the switch.
+                const caution = this.sending ? ' The request may already have been sent.' : '';
+                state = {status: 'Focus changed. Activity question cancelled.' + caution + ' Ask again when ready.'};
+            }
             this.armQuestion(state);
             this.sending = false;
             this.questionResult = state;
+            if (state.reply?.source === 'screen' && state.reply.state === 'answered' &&
+                pet?.active && chat && pet.settings.get_boolean('bubbles'))
+                this.settingsOnly = false;
             this.hybridStatus = state.ticket ? 'Review before sending' :
                 state.reply ? (state.reply.state === 'answered' ? 'Answer ready' : 'Ask Doodle') : state.status;
             this.publish(o._view);
@@ -462,7 +508,8 @@ class Panel {
     armQuestion(state) {
         if (this.questionTimer)
             GLib.Source.remove(this.questionTimer);
-        const answered = state.reply?.state === 'answered' && !state.ticket;
+        const answered = !state.ticket && !state.refreshReview &&
+            (state.reply?.state === 'answered' || state.reply?.earlier_answer);
         const limit = answered ? 600000 : 90000;
         const remaining = state.expires ? state.expires * 1000 - Date.now() : 15000;
         this.questionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
@@ -720,7 +767,7 @@ class Panel {
 
     captureChoice() {
         const v = this.owner._view, stats = this.reminderStats;
-        const active = v?.build === '6.7.2' && v.active && stats?.away?.selectable && stats.choice;
+        const active = v?.build === '6.7.6' && v.active && stats?.away?.selectable && stats.choice;
         this.choiceScope = v ? {session:v.session,generation:v.generation,
             event:v.current?.event_id, candidate:stats?.choice, window:this.owner._window} : null;
         this.relationHelp.visible = Boolean(active || stats?.away?.onBreak);
@@ -851,7 +898,7 @@ class Panel {
             this.activityItem.label.text = 'Current activity';
         }
         // Drop pending time even when no window changed at the quiet boundary.
-        if ((switched || changed) && this.owner._view?.build === '6.7.2')
+        if ((switched || changed) && this.owner._view?.build === '6.7.6')
             this.command({op:'reminder-stats', session:this.owner._view.session});
         if (this.quietRange) {
             const minute = this.quietRange[quiet ? 1 : 0];
@@ -902,7 +949,7 @@ class Panel {
         if (this.returnTimer)
             GLib.Source.remove(this.returnTimer);
         this.returnTimer = 0;
-        if (hard && o._view?.build === '6.7.2' && this.enabled())
+        if (hard && o._view?.build === '6.7.6' && this.enabled())
             this.history({op:'reminder',action:'cancel',reason,session:o._view.session,
                 generation:o._generation}, () => {});
         else if (r)
@@ -920,7 +967,7 @@ class Panel {
             return false;
         };
         if (!o._live || o._sleeping || o._locked || o._blank || !v?.active ||
-            v.build !== '6.7.2' || v.session !== r.request.session ||
+            v.build !== '6.7.6' || v.session !== r.request.session ||
             o._generation !== r.request.generation || v.current?.event_id !== r.request.event ||
             !o._window || o._window !== focused() || this.assistance(r.away) !== r.mode)
             return veto('focus_changed');
@@ -987,9 +1034,9 @@ class Panel {
         this.cancelReturn();
         const away = hint?.kind === 'away';
         const mode = this.assistance(away);
-        if (stats && stats.mode === this.assistance() && view.build === '6.7.2')
+        if (stats && stats.mode === this.assistance() && view.build === '6.7.6')
             this.setReturnStats(stats);
-        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.2')
+        if (!hint || this.quietHours() || !this.owner._character || mode === 'off' || view.build !== '6.7.6')
             return;
         const r = this.returning = {mode, away, limit:hint.limit, window:hint.window === true, quick:Boolean(stats?.quick), revision:this.owner._character.conversation.revision,
             request:{op:'reminder', ...(away ? {kind:'away'} : {}), session:view.session, generation:view.generation,
@@ -1375,7 +1422,7 @@ class Panel {
     command({op, data, session, anchor}) {
         if (op === 'hybrid') {
             const phase6Ops = ['policy-status', 'note-list', 'note-save-session', 'note-delete-session',
-                'note-save-saved', 'general', 'draft', 'retry', 'stop', 'confirm-gen'];
+                'note-save-saved', 'screen', 'general', 'draft', 'retry', 'stop', 'confirm-gen'];
             const allowed = ['adjust', 'undo-adjust', 'abort', 'focus-review', 'confirm', 'exclude',
                 'cancel', 'clear-thread', 'summary', 'search', 'demo', 'last', 'mark', 'object',
                 'duration', 'compare', ...phase6Ops];
@@ -1390,6 +1437,18 @@ class Panel {
             this.refreshApps();
             if (this.appPage && session === (this.owner._view?.session ?? null))
                 this.refreshHealth();
+            return;
+        }
+        if (op === 'context-all') {
+            const o = this.owner;
+            if (this.appPage && session === (o._view?.session ?? null) &&
+                o._live && data?.revision === this.accessRevision) {
+                if (data.enabled === true)
+                    this.startContext();
+                else if (data.enabled === false && this.permissions.contextAll)
+                    this.pause();
+            }
+            this.publish(o._view);
             return;
         }
         if (op === 'broad') {
@@ -1431,9 +1490,9 @@ class Panel {
                 this.setReturnStats(result?.reason ? result : {reason:'unavailable'});
                 this.publish(o._view);
             };
-            if (!v || v.build !== '6.7.2' || v.mode !== 'titles' ||
+            if (!v || v.build !== '6.7.6' || v.mode !== 'titles' ||
                 (!this.enabled() && op.startsWith('quick-')))
-                return show({reason:!v ? 'paused' : v.build !== '6.7.2' ? 'unavailable' :
+                return show({reason:!v ? 'paused' : v.build !== '6.7.6' ? 'unavailable' :
                     v.mode !== 'titles' ? 'titles_required' : 'off'});
             if (op === 'unmute-work') {
                 if (data?.revision && data.revision === this.reminderStats?.muteRevision)
@@ -1548,7 +1607,7 @@ class Panel {
         const result = this.questionOpen ? this.questionResult : null;
         this.next = {view, hybridStatus: this.hybridStatus,
             reminderStats: this.reminderStats ? {...this.reminderStats,choice:undefined} : null,
-            shellBuild: '6.7.2',
+            shellBuild: '6.7.6',
             observationHealth: this.owner ? this.observationHealth(view) : undefined,
             hybridAnswer: result?.answer ?? null,
             hybridReply: result?.reply ?? null, hybridPending: Boolean(this.questionPending),
@@ -1560,18 +1619,21 @@ class Panel {
             focusMemory: this.focusMemory || this.next?.focusMemory,
             hybridWhy: result?.answer ? {revision: result.revision, members: result.members,
                 undo: result.canUndo, details: result.details, expires: result.expires} : null,
-            hybridReview: result?.ticket ? {ticket: result.ticket, preview: result.preview,
+            hybridReview: result?.ticket || result?.refreshReview ? {
+                ticket: result.ticket, imageHash: result.imageHash, refreshReview: result.refreshReview, preview: result.preview,
                 provider: result.provider, model: result.model, endpoint: result.endpoint,
                 direct: !result.demo, confirmAction: result.confirmAction, review: result.review, expires: result.expires, bubble: !this.settingsOnly} : null,
             clearQuestion: this.clearQuestion || this.next?.clearQuestion,
+            focusScreen: this.focusScreen || this.next?.focusScreen,
             focusQuestion: this.focusQuestion || this.next?.focusQuestion,
             focusHistory: this.focusHistory || this.next?.focusHistory,
+            contextAll: Boolean(view && this.permissions?.contextAll),
             broad: Boolean(view && this.broad), accessRevision:this.accessRevision,
             sessionAll: Boolean(view && this.permissions?.sessionAll),
             activities: activities ?? this.next?.activities,
             focusGoals: this.focusGoals || this.next?.focusGoals, summary: this.showSummary || this.next?.summary, history: history ?? this.next?.history, apps: apps ?? this.next?.apps, present: present || Boolean(this.next?.present)};
         this.focusNotes = this.focusReminders = this.focusHome = this.focusAnswers = this.focusMemory = false;
-        this.clearQuestion = this.focusQuestion = this.focusHistory = this.showSummary = this.focusGoals = false;
+        this.clearQuestion = this.focusScreen = this.focusQuestion = this.focusHistory = this.showSummary = this.focusGoals = false;
         if (this.writingView)
             return;
         const send = () => {
@@ -1614,7 +1676,7 @@ class Panel {
     }
 
     requested() {
-        const app = identify(focused(), tracker());
+        const app = identify(focused(), tracker(), this.permissions.contextAll);
         return app?.id === this.requestId ? app : null;
     }
 
@@ -1639,7 +1701,7 @@ class Panel {
         const mode = this.owner._mode;
         const grants = this.matches.filter(m => m.win === win);
         if (grants.length) {
-            const app = identify(win, tracker());
+            const app = identify(win, tracker(), this.permissions.contextAll);
             if (grants[0].anonymous)
                 return app || !unregistered(win, tracker()) || win.minimized || mode !== 'apps' ? null : {
                     app_id: grants[0].app_id, app: 'Unregistered window', title: '', category: 'Other',
@@ -1657,7 +1719,7 @@ class Panel {
         if (this.matches.some(m => m.anonymous))
             return null;
         const event = sample(win, tracker(), this.permissions, mode);
-        this.sampledApp = event?.app_id ?? identify(win, this.windowTracker ?? tracker())?.id ?? null;
+        this.sampledApp = event?.app_id ?? identify(win, this.windowTracker ?? tracker(), this.permissions.contextAll)?.id ?? null;
         if (event)
             event.window_ref = this.windows.ref(win);
         return event;
@@ -1672,7 +1734,7 @@ class Panel {
             m.window_ref === place.window_ref && m.title === place.title);
         const level = matched ? 'titles' :
             this.permissions.effective({id: place.app_id, name: place.app, category: place.category}, mode);
-        if (ceiling({id:place.app_id, name:place.app, category:place.category}) === 'apps' &&
+        if (ceiling({id:place.app_id, name:place.app, category:place.category}, this.permissions.contextAll) === 'apps' &&
             (place.tab_ref || place.tab_label || place.filename || place.project))
             return false;
         return level !== 'ignore' && typeof place.app === 'string' && place.app.length <= 100 &&
@@ -1705,7 +1767,7 @@ class Panel {
             GLib.Source.remove(this.choiceSource);
         this.choiceSource = 0;
         this.choiceScope = null;
-        this.permissions.broad = false;
+        this.permissions.broad = this.permissions.contextAll = false;
         this.permissions.sessionAll = false;
         for (const timer of [this.suggestionTimer, this.loginTimer])
             if (timer)

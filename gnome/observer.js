@@ -8,9 +8,11 @@ const web = /browser|chrom(?:e|ium)|firefox|webkit|webapp|epiphany|brave|vivaldi
 const denied = /--app(?:-id)?[= -]|(?:^|\s)(?:crx_|chrome-[a-p]{32}-)|password|keyring|keepass|bitwarden|credential|incognito|inprivate|private (window|browsing|tab)/i;
 const detailCategories = ['TextEditor', 'Development', 'Office', 'AudioVideo', 'Graphics', 'Science', 'Education', 'FileManager'];
 
-export function ceiling(app) {
+export function ceiling(app, contextAll = false) {
     if (!app || denied.test(app.id + ' ' + (app.name ?? '')))
         return 'ignore';
+    if (contextAll && app.category === 'Other')
+        return 'apps';
     if (['WebBrowser', 'TerminalEmulator'].includes(app.category) || web.test(app.id + ' ' + (app.name ?? '')))
         return 'apps';
     return detailCategories.includes(app.category) ? 'titles' : 'ignore';
@@ -27,7 +29,7 @@ export function unregistered(win, tracker) {
     }
 }
 
-export function identify(win, tracker) {
+export function identify(win, tracker, contextAll = false) {
     try {
         if (win.is_private?.() || win.is_password?.())
             return null;
@@ -55,7 +57,7 @@ export function identify(win, tracker) {
             category = 'TerminalEmulator';
         if (web.test(metadata))
             category = 'WebBrowser';
-        return category === 'Other' ? null : {id, name, category, generic};
+        return category === 'Other' && !contextAll ? null : {id, name, category, generic};
     } catch {
         return null;
     }
@@ -68,6 +70,7 @@ export class Permissions {
         this.savedAll = all;
         this.sessionAll = false;
         this.broad = false;
+        this.contextAll = false;
         this.entries = new Map(Object.entries(saved).filter(([id, level]) =>
             desktopId(id) && levels.includes(level)).slice(0, 128));
     }
@@ -94,11 +97,12 @@ export class Permissions {
         if (!app || !['apps', 'titles'].includes(mode))
             return 'ignore';
         const level = this.entries.get(app.id) ?? (this.all ? 'titles' : 'ignore');
-        if (level === 'ignore' || ceiling(app) === 'ignore')
+        const cap = ceiling(app, this.contextAll && this.broad && this.sessionAll);
+        if (level === 'ignore' || cap === 'ignore')
             return 'ignore';
         if (mode === 'apps' || level === 'apps')
             return 'apps';
-        if (ceiling(app) === 'apps')
+        if (cap === 'apps')
             return this.broad && this.sessionAll ? 'titles' : 'apps';
         return level;
     }
@@ -108,7 +112,7 @@ export function filterTitle(value) {
     if (typeof value !== 'string' || value.length > 4096)
         return null;
     const raw = value.replace(/[\p{C}\s]+/gu, ' ').trim();
-    if (/\b(?:nvapi|sk)-[\w.-]{16,}/i.test(raw))
+    if (/\b(?:(?:nvapi|sk)-|AIza|AQ\.)[\w.-]{16,}/i.test(raw))
         return null;
     if (/incognito|inprivate|private (window|browsing|tab)|password|keyring|bearer |api[_ -]?key|secret[=:]|token[=:]|(?:^|\s)(?:select .+ from |insert into |update .+ set |delete from )|[$#]>? /i.test(raw))
         return null;
@@ -121,9 +125,9 @@ export function filterTitle(value) {
 export function sample(win, tracker, permissions, mode, exactOnly = false) {
     if (!win || win.minimized || mode === 'off')
         return null;
-    const app = identify(win, tracker);
+    const app = identify(win, tracker, permissions.contextAll);
     const level = permissions.effective(app, mode);
-    if (level === 'ignore' || ceiling(app) === 'ignore')
+    if (level === 'ignore')
         return null;
     const raw = level === 'apps' ? '' : win.get_title() ?? '';
     const title = filterTitle(raw);

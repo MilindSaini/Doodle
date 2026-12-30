@@ -302,7 +302,7 @@ export class Conversation {
     _sourceLabel(q) {
         const p = q?.reply?.provenance;
         if (p?.actual_writer && p.actual_writer !== 'off')
-            return p.model + ' · ' + ({ollama:'On this device', nvidia:'NVIDIA', openrouter:'OpenRouter'}[p.actual_writer]);
+            return p.model + ' · ' + ({ollama:'On this device', nvidia:'NVIDIA', openrouter:'OpenRouter', custom:'OpenAI-compatible', gemini:'Google Gemini', claude:'Anthropic Claude'}[p.actual_writer]);
         if (!p)
             return q?.reply?.source === 'note' ? 'Built-in · Your note' : q?.ai ? 'AI answer' : null;
         if (q.reply?.state !== 'answered')
@@ -322,6 +322,16 @@ export class Conversation {
             if (q.earlier)
                 card.body = 'Earlier answer\n' + q.earlier;
             card.footer = [['stop-question', 'Stop']];
+            return card;
+        }
+        if (q.refreshReview) {
+            card.heading = 'Review request';
+            card.intro = q.reply.message;
+            card.preview = q.preview;
+            if (q.reply.earlier_answer)
+                card.body = 'Earlier answer\n' + q.reply.earlier_answer;
+            card.footer = [['stop-question', 'Cancel'],
+                ['retry-question', 'Refresh review', null, null, false, q.turnId]];
             return card;
         }
         card.footer = [['edit-question', 'Edit'], ['cancel', q.ticket ? 'Cancel' : 'Close']];
@@ -794,7 +804,7 @@ export class Conversation {
     }
 
     invalidate() {
-        if (this.question?.independent || this.question?.pending)
+        if (this.question?.independent || this.question?.pending || this.question?.frozenActivity)
             return;
         if (this.resume || this.question || this.state || this.promptTimer)
             return this.clear();
